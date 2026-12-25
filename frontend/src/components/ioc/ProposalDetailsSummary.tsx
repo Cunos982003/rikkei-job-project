@@ -41,14 +41,14 @@ export function ProposalDetailsSummary({
   return (
     <div className="space-y-3">
       {showCompanyAndHr && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-border bg-background/60 p-3.5 text-xs">
           <div>
-            <span className="text-slate-500">Doanh nghiệp:</span>
-            <p className="font-semibold text-slate-900 mt-0.5">{proposal.companyName}</p>
+            <span className="text-muted">Doanh nghiệp:</span>
+            <p className="font-semibold text-foreground mt-0.5">{proposal.companyName}</p>
           </div>
           <div>
-            <span className="text-slate-500">HR tiếp nhận:</span>
-            <p className="font-semibold text-slate-900 mt-0.5">
+            <span className="text-muted">HR tiếp nhận:</span>
+            <p className="font-semibold text-foreground mt-0.5">
               {proposal.targetHrName || proposal.targetHrEmail || "HR doanh nghiệp"}
               {proposal.targetHrName && proposal.targetHrEmail ? ` (${proposal.targetHrEmail})` : ""}
             </p>
@@ -64,7 +64,7 @@ export function ProposalDetailsSummary({
               <span>Thông tin Khóa thực tập IOC</span>
             </div>
             {highlightReadOnlyInternship && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
                 <Lock className="h-3 w-3" />
                 Chỉ xem — do Staff thiết lập
               </span>
@@ -73,7 +73,7 @@ export function ProposalDetailsSummary({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
-              <span className="text-slate-500">Đợt thực tập IOC:</span>
+              <span className="text-muted">Đợt thực tập IOC:</span>
               <p className="font-semibold text-indigo-900 mt-0.5">
                 {proposal.iocBatchId ? (
                   <>
@@ -84,43 +84,43 @@ export function ProposalDetailsSummary({
                     {proposal.durationWeeks ? ` • ${proposal.durationWeeks} tuần` : ""}
                   </>
                 ) : (
-                  <span className="italic font-normal text-slate-500">Chờ Staff chọn đợt IOC</span>
+                  <span className="italic font-normal text-muted">Chờ Staff chọn đợt IOC</span>
                 )}
               </p>
             </div>
 
             <div>
-              <span className="text-slate-500 flex items-center gap-1">
+              <span className="text-muted flex items-center gap-1">
                 <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
                 Giảng viên / Mentor:
               </span>
-              <p className="font-semibold text-slate-900 mt-0.5">
+              <p className="font-semibold text-foreground mt-0.5">
                 {proposal.mentorName || proposal.mentorEmail ? (
                   <>
                     {proposal.mentorName || proposal.mentorEmail}
                     {proposal.mentorName && proposal.mentorEmail ? ` (${proposal.mentorEmail})` : ""}
                   </>
                 ) : (
-                  <span className="italic font-normal text-slate-500">Chờ Staff phân công</span>
+                  <span className="italic font-normal text-muted">Chờ Staff phân công</span>
                 )}
               </p>
             </div>
 
             <div>
-              <span className="text-slate-500 flex items-center gap-1">
+              <span className="text-muted flex items-center gap-1">
                 <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
                 Mẫu đánh giá:
               </span>
-              <p className="font-semibold text-slate-900 mt-0.5">
+              <p className="font-semibold text-foreground mt-0.5">
                 {proposal.evaluationTemplateName || (
-                  <span className="italic font-normal text-slate-500">Không áp dụng / Tự chọn</span>
+                  <span className="italic font-normal text-muted">Không áp dụng / Tự chọn</span>
                 )}
               </p>
             </div>
           </div>
 
           <div>
-            <span className="text-slate-500 flex items-center gap-1 mb-1">
+            <span className="text-muted flex items-center gap-1 mb-1">
               <Users className="h-3.5 w-3.5 text-indigo-600" />
               Danh sách ứng viên tham gia ({proposal.candidates.length}):
             </span>
@@ -129,65 +129,65 @@ export function ProposalDetailsSummary({
                 {proposal.candidates.map((c) => (
                   <span
                     key={c.userId}
-                    className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800"
+                    className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-surface px-2.5 py-1 text-[11px] font-medium text-foreground"
                   >
                     <strong>{c.candidateName || c.candidateEmail || c.userId.slice(0, 8)}</strong>
                     {c.candidateName && c.candidateEmail ? (
-                      <span className="text-slate-500">({c.candidateEmail})</span>
+                      <span className="text-muted">({c.candidateEmail})</span>
                     ) : null}
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="italic text-slate-500">Chờ Staff chọn danh sách ứng viên</p>
+              <p className="italic text-muted">Chờ Staff chọn danh sách ứng viên</p>
             )}
           </div>
         </div>
       )}
 
       {showJd && (
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900">
+        <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5 text-xs">
+          <div className="flex items-center gap-1.5 font-bold text-foreground">
             <FileText className="h-4 w-4 text-primary" />
             <span>Thông tin JD Thực tập Nội bộ</span>
           </div>
 
           {!draft ? (
-            <p className="italic text-slate-500">
+            <p className="italic text-muted">
               Chưa có nội dung JD — đang chờ HR kiểm tra và tạo JD.
             </p>
           ) : (
             <div className="space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 <div>
-                  <span className="text-slate-500">Tiêu đề JD:</span>
-                  <p className="font-semibold text-slate-900 mt-0.5">{draft.title || "—"}</p>
+                  <span className="text-muted">Tiêu đề JD:</span>
+                  <p className="font-semibold text-foreground mt-0.5">{draft.title || "—"}</p>
                 </div>
                 <div>
-                  <span className="text-slate-500">Vị trí &amp; Cấp bậc:</span>
-                  <p className="font-semibold text-slate-900 mt-0.5">
+                  <span className="text-muted">Vị trí &amp; Cấp bậc:</span>
+                  <p className="font-semibold text-foreground mt-0.5">
                     {draft.position || "—"}
                     {draft.level ? ` • ${getJobLevelLabel(draft.level)}` : ""}
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500">Số lượng &amp; Hình thức:</span>
-                  <p className="font-semibold text-slate-900 mt-0.5">
+                  <span className="text-muted">Số lượng &amp; Hình thức:</span>
+                  <p className="font-semibold text-foreground mt-0.5">
                     {draft.quantity ?? 1} vị trí
                     {draft.workMode ? ` • ${getWorkModeLabel(draft.workMode)}` : ""}
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500 flex items-center gap-1">
+                  <span className="text-muted flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5 text-slate-400" />
                     Địa điểm làm việc:
                   </span>
-                  <p className="font-medium text-slate-800 mt-0.5">
+                  <p className="font-medium text-foreground mt-0.5">
                     {[draft.address, draft.city].filter(Boolean).join(", ") || "Chưa cập nhật"}
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500 flex items-center gap-1">
+                  <span className="text-muted flex items-center gap-1">
                     <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" />
                     Mức lương / Trợ cấp:
                   </span>
@@ -196,41 +196,41 @@ export function ProposalDetailsSummary({
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500 flex items-center gap-1">
+                  <span className="text-muted flex items-center gap-1">
                     <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
                     Hạn nộp hồ sơ:
                   </span>
-                  <p className="font-semibold text-slate-900 mt-0.5">
+                  <p className="font-semibold text-foreground mt-0.5">
                     {draft.deadline ? formatDate(draft.deadline) : "—"}
                   </p>
                 </div>
               </div>
 
               {(draft.description || draft.requirements || draft.benefits) && (
-                <div className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50 p-2.5">
+                <div className="space-y-1.5 rounded-lg border border-slate-100 bg-background/60 p-2.5">
                   {draft.description && (
                     <div>
-                      <span className="font-semibold text-slate-700">Mô tả công việc: </span>
-                      <span className="text-slate-600 whitespace-pre-line">{draft.description}</span>
+                      <span className="font-semibold text-foreground/90">Mô tả công việc: </span>
+                      <span className="text-muted whitespace-pre-line">{draft.description}</span>
                     </div>
                   )}
                   {draft.requirements && (
                     <div>
-                      <span className="font-semibold text-slate-700">Yêu cầu ứng viên: </span>
-                      <span className="text-slate-600 whitespace-pre-line">{draft.requirements}</span>
+                      <span className="font-semibold text-foreground/90">Yêu cầu ứng viên: </span>
+                      <span className="text-muted whitespace-pre-line">{draft.requirements}</span>
                     </div>
                   )}
                   {draft.benefits && (
                     <div>
-                      <span className="font-semibold text-slate-700">Phúc lợi &amp; Quyền lợi: </span>
-                      <span className="text-slate-600 whitespace-pre-line">{draft.benefits}</span>
+                      <span className="font-semibold text-foreground/90">Phúc lợi &amp; Quyền lợi: </span>
+                      <span className="text-muted whitespace-pre-line">{draft.benefits}</span>
                     </div>
                   )}
                 </div>
               )}
 
               <div>
-                <span className="text-slate-500 flex items-center gap-1 mb-1">
+                <span className="text-muted flex items-center gap-1 mb-1">
                   <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                   Kỹ năng yêu cầu ({draft.skills?.length ?? 0}):
                 </span>
@@ -243,7 +243,7 @@ export function ProposalDetailsSummary({
                           "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
                           s.required
                             ? "border-amber-200 bg-amber-50 text-amber-900"
-                            : "border-slate-200 bg-slate-100 text-slate-700"
+                            : "border-border bg-slate-100 text-foreground/90"
                         )}
                       >
                         <strong>{s.skillName || s.skillCode || s.skillId}</strong>
@@ -253,7 +253,7 @@ export function ProposalDetailsSummary({
                     ))}
                   </div>
                 ) : (
-                  <p className="italic text-slate-500">Chưa có kỹ năng nào</p>
+                  <p className="italic text-muted">Chưa có kỹ năng nào</p>
                 )}
               </div>
             </div>

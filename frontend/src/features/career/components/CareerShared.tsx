@@ -9,7 +9,7 @@ import { formatDate } from '../../../utils/formatters'
 import { formatScore, useCareerData } from '../careerUtils'
 
 export function ChartLoading() {
-  return <div className="h-[245px] w-full animate-pulse rounded-xl bg-slate-50" aria-label="Đang tải biểu đồ" />
+  return <div className="h-[245px] w-full animate-pulse rounded-xl bg-background/60" aria-label="Đang tải biểu đồ" />
 }
 
 export function PageIntro({
@@ -27,8 +27,8 @@ export function PageIntro({
     <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">{eyebrow}</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-[30px]">{title}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{description}</p>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-[30px]">{title}</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{description}</p>
       </div>
       {action}
     </div>
@@ -48,8 +48,8 @@ export function RequestState() {
             <RefreshCw className="animate-spin" size={19} />
           </div>
           <div>
-            <p className="text-sm font-semibold text-slate-800">Đang tải gợi ý việc làm</p>
-            <p className="mt-1 text-xs text-slate-500">Đang lấy dữ liệu phù hợp từ AI Career Service…</p>
+            <p className="text-sm font-semibold text-foreground">Đang tải gợi ý việc làm</p>
+            <p className="mt-1 text-xs text-muted">Đang lấy dữ liệu phù hợp từ AI Career Service…</p>
           </div>
         </CardContent>
       </Card>
@@ -62,20 +62,20 @@ export function RequestState() {
   const isUnavailable = apiError.status === 503
 
   return (
-    <Card className="border-amber-200/80 bg-white">
+    <Card className="border-amber-200/80 bg-surface">
       <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-start">
         <div className={`grid size-11 shrink-0 place-items-center rounded-xl ${isUnavailable ? 'bg-orange-50 text-orange-600' : 'bg-amber-50 text-amber-600'}`}>
           <AlertCircle size={20} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900">
+          <p className="text-sm font-semibold text-foreground">
             {isAuthError
               ? 'Cần xác thực để xem đề xuất'
               : isUnavailable
                 ? 'Dữ liệu gợi ý chưa sẵn sàng'
                 : 'Chưa thể tải dữ liệu từ máy chủ'}
           </p>
-          <p className="mt-1 text-sm leading-6 text-slate-500">{apiError.message}</p>
+          <p className="mt-1 text-sm leading-6 text-muted">{apiError.message}</p>
           {isAuthError && (
             <p className="mt-2 text-xs leading-5 text-slate-400">
               Vui lòng đăng nhập lại để tiếp tục.
@@ -103,8 +103,8 @@ export function EmptyRecommendations() {
         <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary-50 text-primary">
           <BriefcaseBusiness size={20} />
         </div>
-        <p className="mt-4 text-sm font-semibold text-slate-800">Chưa có việc làm phù hợp</p>
-        <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-slate-500">
+        <p className="mt-4 text-sm font-semibold text-foreground">Chưa có việc làm phù hợp</p>
+        <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-muted">
           API đã phản hồi thành công nhưng chưa tìm thấy vị trí phù hợp. Hãy quay lại sau khi hồ sơ hoặc dữ liệu việc làm được cập nhật.
         </p>
       </CardContent>
@@ -141,8 +141,8 @@ export function MetricCard({
     <Card className="p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-medium text-slate-500">{label}</p>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+          <p className="text-xs font-medium text-muted">{label}</p>
+          <p className="mt-3 text-2xl font-bold tracking-tight text-foreground">{value}</p>
         </div>
         <div className={`grid size-10 place-items-center rounded-xl ${tones[tone]}`}>
           <Icon size={19} />
@@ -212,7 +212,7 @@ export function RecommendationCard({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-900 transition-colors group-hover:text-primary" title={jobTitle}>
+                <h3 className="text-sm font-semibold text-foreground transition-colors group-hover:text-primary" title={jobTitle}>
                   {jobTitle}
                 </h3>
               {missing === 0 ? (
@@ -222,7 +222,7 @@ export function RecommendationCard({
               )}
             </div>
             {item.companyName && (
-              <p className="mt-1 text-xs font-medium text-slate-600">
+              <p className="mt-1 text-xs font-medium text-muted">
                 {item.companyName}
               </p>
             )}
@@ -231,7 +231,7 @@ export function RecommendationCard({
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary">
                   <Sparkles size={11} /> Do AI tạo
                 </span>
-                <p className="text-sm leading-6 text-slate-600">{item.explanation}</p>
+                <p className="text-sm leading-6 text-muted">{item.explanation}</p>
               </div>
             )}
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
@@ -243,12 +243,12 @@ export function RecommendationCard({
             {item.skillGaps.length > 0 && (
               <div className="mt-4 flex flex-wrap gap-2">
                 {item.skillGaps.slice(0, 4).map((skill) => (
-                  <span key={skill.skillName} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                  <span key={skill.skillName} className="rounded-lg bg-background/60 px-2.5 py-1.5 text-[11px] text-muted">
                     {skill.skillName}
                   </span>
                 ))}
                 {item.skillGaps.length > 4 && (
-                  <span className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-500">
+                  <span className="rounded-lg bg-background/60 px-2.5 py-1.5 text-[11px] font-medium text-muted">
                     +{item.skillGaps.length - 4} kỹ năng
                   </span>
                 )}
@@ -278,8 +278,8 @@ export function RecommendationList({
       <Card>
         <CardContent className="py-12 text-center">
           <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-400"><Search size={20} /></div>
-          <p className="mt-4 text-sm font-semibold text-slate-800">Không tìm thấy kết quả</p>
-          <p className="mt-1 text-xs text-slate-500">Thử một từ khóa khác để tìm theo tên vị trí, công ty, kỹ năng hoặc giải thích.</p>
+          <p className="mt-4 text-sm font-semibold text-foreground">Không tìm thấy kết quả</p>
+          <p className="mt-1 text-xs text-muted">Thử một từ khóa khác để tìm theo tên vị trí, công ty, kỹ năng hoặc giải thích.</p>
         </CardContent>
       </Card>
     )

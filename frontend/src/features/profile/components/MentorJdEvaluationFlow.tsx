@@ -495,7 +495,7 @@ export function MentorJdEvaluationFlow({
                 ? "bg-emerald-50/70 border-emerald-200"
                 : item.active
                   ? "bg-red-50/60 border-primary/40 shadow-xs"
-                  : "bg-slate-50 border-slate-200 opacity-75"
+                  : "bg-background/60 border-border opacity-75"
             )}
           >
             <div
@@ -505,14 +505,14 @@ export function MentorJdEvaluationFlow({
                   ? "bg-emerald-600 text-white"
                   : item.active
                     ? "bg-primary text-white"
-                    : "bg-slate-200 text-slate-500"
+                    : "bg-slate-200 text-muted"
               )}
             >
               {item.done ? <CheckCircle2 className="w-4 h-4" /> : item.step}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-900">{item.title}</p>
-              <p className="text-xs text-slate-500 truncate mt-0.5">{item.subtitle}</p>
+              <p className="text-xs font-bold text-foreground">{item.title}</p>
+              <p className="text-xs text-muted truncate mt-0.5">{item.subtitle}</p>
             </div>
           </div>
         ))}
@@ -534,7 +534,7 @@ export function MentorJdEvaluationFlow({
                   value={jdSearch}
                   onChange={(e) => setJdSearch(e.target.value)}
                   placeholder="Tìm theo tên JD, công ty, đợt..."
-                  className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
+                  className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-border bg-surface outline-none focus:border-primary"
                 />
               </div>
             </div>
@@ -542,7 +542,7 @@ export function MentorJdEvaluationFlow({
             {/* Batch selector pills */}
             {assignedBatches.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 pt-2">
-                <span className="text-xs font-semibold text-slate-500 mr-1 flex items-center gap-1">
+                <span className="text-xs font-semibold text-muted mr-1 flex items-center gap-1">
                   <Layers className="w-3.5 h-3.5" /> Đợt IOC:
                 </span>
                 <button
@@ -552,7 +552,7 @@ export function MentorJdEvaluationFlow({
                     "px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer",
                     !selectedBatchFilter
                       ? "bg-primary text-white border-primary"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                      : "bg-surface text-muted border-border hover:bg-background/60"
                   )}
                 >
                   Tất cả đợt ({assignedBatches.reduce((sum, b) => sum + b.jdCount, 0) || (assignedJdsData?.jds ?? []).length})
@@ -566,7 +566,7 @@ export function MentorJdEvaluationFlow({
                       "px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer",
                       selectedBatchFilter === batch.batchId
                         ? "bg-primary text-white border-primary"
-                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                        : "bg-surface text-muted border-border hover:bg-background/60"
                     )}
                   >
                     {batch.batchName || batch.batchId} ({batch.jdCount} JD • {batch.candidateCount} HV)
@@ -577,17 +577,17 @@ export function MentorJdEvaluationFlow({
           </CardHeader>
           <CardContent>
             {jdsLoading ? (
-              <div className="py-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+              <div className="py-6 text-center text-sm text-muted flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách đợt thực tập và JD được phân công...
               </div>
             ) : filteredJds.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center space-y-2">
-                <p className="text-sm font-semibold text-slate-700">
+              <div className="rounded-xl border border-dashed border-border bg-background/60 p-6 text-center space-y-2">
+                <p className="text-sm font-semibold text-foreground/90">
                   {selectedBatchFilter
                     ? `Chưa có JD nào trong đợt ${selectedBatchFilter} được phân công cho bạn`
                     : "Chưa có JD nào được phân công cho bạn"}
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted">
                   Bạn có thể đề xuất mở đợt thực tập nội bộ (Private JD) tới HR để gắn danh sách ứng viên tham gia.
                 </p>
                 <Button
@@ -612,7 +612,7 @@ export function MentorJdEvaluationFlow({
                         "text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2",
                         selected
                           ? "border-primary bg-red-50/50 ring-2 ring-primary/20"
-                          : "border-slate-200 bg-white hover:border-primary/40 hover:bg-slate-50"
+                          : "border-border bg-surface hover:border-primary/40 hover:bg-background/60"
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -623,7 +623,7 @@ export function MentorJdEvaluationFlow({
                                 "px-2 py-0.5 rounded-full text-[11px] font-semibold border",
                                 isPrivate
                                   ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                  : "bg-slate-100 text-slate-700 border-slate-200"
+                                  : "bg-slate-100 text-foreground/90 border-border"
                               )}
                             >
                               {isPrivate ? "JD Nội bộ (Private)" : "JD Công khai"}
@@ -634,15 +634,15 @@ export function MentorJdEvaluationFlow({
                               </span>
                             )}
                           </div>
-                          <p className="text-sm font-bold text-slate-900">{jd.jobTitle}</p>
-                          <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                          <p className="text-sm font-bold text-foreground">{jd.jobTitle}</p>
+                          <p className="text-xs text-muted flex items-center gap-1 mt-0.5">
                             <Building2 className="w-3.5 h-3.5" /> {jd.companyName}
                           </p>
                         </div>
                         {selected && <CheckCircle2 className="w-5 h-5 text-primary shrink-0" />}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-muted">
                         <span className="font-medium">
                           {jd.candidateCount} ứng viên • {jd.jdSkillCount} kỹ năng JD
                         </span>
@@ -687,7 +687,7 @@ export function MentorJdEvaluationFlow({
                     value={candidateSearch}
                     onChange={(e) => setCandidateSearch(e.target.value)}
                     placeholder="Tìm ứng viên theo tên, email..."
-                    className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
+                    className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-border bg-surface outline-none focus:border-primary"
                   />
                 </div>
               )}
@@ -695,20 +695,20 @@ export function MentorJdEvaluationFlow({
           </CardHeader>
           <CardContent>
             {!step1Done ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-border bg-background/60 p-6 text-center text-sm text-muted">
                 Vui lòng chọn <strong>Đợt thực tập &amp; JD ở Bước 1</strong> trước để xem danh sách ứng viên đang tham gia JD đó.
               </div>
             ) : candidatesLoading ? (
-              <div className="py-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+              <div className="py-6 text-center text-sm text-muted flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách ứng viên trong JD...
               </div>
             ) : filteredCandidates.length === 0 ? (
               <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/50 p-6 text-center space-y-2.5">
                 <AlertTriangle className="w-6 h-6 text-amber-600 mx-auto" />
-                <p className="text-sm font-semibold text-slate-800">
+                <p className="text-sm font-semibold text-foreground">
                   Chưa có ứng viên nào trong JD này thuộc phạm vi bạn phụ trách
                 </p>
-                <p className="text-xs text-slate-600 max-w-md mx-auto">
+                <p className="text-xs text-muted max-w-md mx-auto">
                   Hãy kiểm tra bộ lọc Đợt IOC hoặc đề xuất bổ sung ứng viên vào JD nội bộ với HR.
                 </p>
                 <Button
@@ -733,18 +733,18 @@ export function MentorJdEvaluationFlow({
                         "text-left rounded-xl border p-3.5 transition-all cursor-pointer",
                         selected
                           ? "border-primary bg-red-50/50 ring-2 ring-primary/20"
-                          : "border-slate-200 bg-white hover:border-primary/40 hover:bg-slate-50"
+                          : "border-border bg-surface hover:border-primary/40 hover:bg-background/60"
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 truncate">{cand.fullName}</p>
-                          <p className="text-xs text-slate-500 truncate">{cand.email || cand.userId.slice(0, 8)}</p>
+                          <p className="text-sm font-bold text-foreground truncate">{cand.fullName}</p>
+                          <p className="text-xs text-muted truncate">{cand.email || cand.userId.slice(0, 8)}</p>
                         </div>
                         {selected && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2.5 text-[11px]">
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-foreground/90 font-medium">
                           {cand.acceptedTasksCount} task IOC
                         </span>
                         <span
@@ -754,7 +754,7 @@ export function MentorJdEvaluationFlow({
                               ? "bg-emerald-100 text-emerald-800"
                               : cand.latestEvaluationStatus === "DRAFT"
                                 ? "bg-amber-100 text-amber-800"
-                                : "bg-slate-100 text-slate-600"
+                                : "bg-slate-100 text-muted"
                           )}
                         >
                           {cand.latestEvaluationStatus === "SUBMITTED"
@@ -798,11 +798,11 @@ export function MentorJdEvaluationFlow({
 
         <CardContent className="space-y-6">
           {!step2Done ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+            <div className="rounded-xl border border-dashed border-border bg-background/60 p-6 text-center text-sm text-muted">
               Vui lòng chọn <strong>Đợt &amp; JD (Bước 1)</strong> và <strong>Ứng viên (Bước 2)</strong> để hiển thị danh sách kỹ năng của JD.
             </div>
           ) : contextLoading ? (
-            <div className="py-10 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+            <div className="py-10 text-center text-sm text-muted flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin" /> Đang tải kỹ năng yêu cầu của JD và dữ liệu đợt thực tập IOC...
             </div>
           ) : contextError ? (
@@ -865,7 +865,7 @@ export function MentorJdEvaluationFlow({
                       </h4>
                     </div>
                     {evalContext.iocSummary.finalScore != null && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-xs font-bold text-indigo-700">
+                      <span className="px-2.5 py-0.5 rounded-full bg-surface border border-indigo-200 text-xs font-bold text-indigo-700">
                         Điểm tổng kết IOC: {evalContext.iocSummary.finalScore}
                       </span>
                     )}
@@ -880,9 +880,9 @@ export function MentorJdEvaluationFlow({
                       {evalContext.iocSummary.tasks.map((t, idx) => (
                         <div
                           key={t.taskId || idx}
-                          className="rounded-lg bg-white border border-indigo-100 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                          className="rounded-lg bg-surface border border-indigo-100 px-3 py-2 text-xs flex items-center justify-between gap-2"
                         >
-                          <span className="text-slate-700 truncate">{t.title}</span>
+                          <span className="text-foreground/90 truncate">{t.title}</span>
                           {t.acceptedScore != null && (
                             <span className="font-bold text-indigo-700 shrink-0">{t.acceptedScore}đ</span>
                           )}
@@ -894,11 +894,11 @@ export function MentorJdEvaluationFlow({
               )}
 
               {/* Period label selector */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5">
+              <div className="rounded-xl border border-border bg-background/60 p-4 space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">Kỳ / Giai đoạn đánh giá</p>
-                    <p className="text-xs text-slate-500">Phân biệt đánh giá giữa kỳ, cuối kỳ hoặc bổ sung cho cùng đợt IOC</p>
+                    <p className="text-sm font-semibold text-foreground">Kỳ / Giai đoạn đánh giá</p>
+                    <p className="text-xs text-muted">Phân biệt đánh giá giữa kỳ, cuối kỳ hoặc bổ sung cho cùng đợt IOC</p>
                   </div>
                   <input
                     type="text"
@@ -908,7 +908,7 @@ export function MentorJdEvaluationFlow({
                       setPeriodLabel(e.target.value);
                       setIsDirty(true);
                     }}
-                    className="h-9 px-3 text-sm rounded-lg border border-slate-200 bg-white w-full sm:w-64 outline-none focus:border-primary disabled:bg-slate-100"
+                    className="h-9 px-3 text-sm rounded-lg border border-border bg-surface w-full sm:w-64 outline-none focus:border-primary disabled:bg-slate-100"
                   />
                 </div>
                 {!isExistingSubmitted && (
@@ -925,7 +925,7 @@ export function MentorJdEvaluationFlow({
                           "px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer",
                           periodLabel === preset
                             ? "bg-red-50 text-primary border-primary/40 font-semibold"
-                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                            : "bg-surface text-muted border-border hover:bg-slate-100"
                         )}
                       >
                         {preset}
@@ -941,8 +941,8 @@ export function MentorJdEvaluationFlow({
                   <div className="flex items-center gap-2.5">
                     <Award className="w-5 h-5 text-amber-600" />
                     <div>
-                      <p className="text-sm font-bold text-slate-900">Điểm trung bình kỹ năng JD</p>
-                      <p className="text-xs text-slate-600">
+                      <p className="text-sm font-bold text-foreground">Điểm trung bình kỹ năng JD</p>
+                      <p className="text-xs text-muted">
                         Xếp mức: <strong>{FIVE_SCALE_LABELS[scoreToFiveLevel(liveWeightedAvg)]}</strong> • Kỹ năng bắt buộc có trọng số x2
                       </p>
                     </div>
@@ -951,7 +951,7 @@ export function MentorJdEvaluationFlow({
                     <p className="text-xl font-bold text-emerald-700">
                       {scoreToFiveScale(liveWeightedAvg).toFixed(2)} / 5
                     </p>
-                    <p className="text-xs text-slate-500">{liveWeightedAvg} / 100 điểm</p>
+                    <p className="text-xs text-muted">{liveWeightedAvg} / 100 điểm</p>
                   </div>
                 </div>
               )}
@@ -974,19 +974,19 @@ export function MentorJdEvaluationFlow({
                         key={sk.jobSkillRef}
                         className={cn(
                           "rounded-xl border p-4 space-y-3 transition-colors",
-                          hasScore ? "border-slate-200 bg-white" : "border-amber-200/80 bg-amber-50/20"
+                          hasScore ? "border-border bg-surface" : "border-amber-200/80 bg-amber-50/20"
                         )}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-slate-900">{sk.skillName}</span>
+                              <span className="text-sm font-bold text-foreground">{sk.skillName}</span>
                               <span
                                 className={cn(
                                   "px-2 py-0.5 rounded-full text-[11px] font-semibold border",
                                   sk.required
                                     ? "bg-red-50 text-red-700 border-red-200"
-                                    : "bg-slate-100 text-slate-600 border-slate-200"
+                                    : "bg-slate-100 text-muted border-border"
                                 )}
                               >
                                 {sk.required ? "Bắt buộc" : "Ưu tiên"}
@@ -1033,9 +1033,9 @@ export function MentorJdEvaluationFlow({
                                   saveDraftMutation.mutate(true);
                                 }
                               }}
-                              className="w-20 h-9 px-2.5 text-center font-bold text-sm rounded-lg border border-slate-300 bg-white outline-none focus:border-primary disabled:bg-slate-100"
+                              className="w-20 h-9 px-2.5 text-center font-bold text-sm rounded-lg border border-border bg-surface outline-none focus:border-primary disabled:bg-slate-100"
                             />
-                            <span className="text-xs font-semibold text-slate-500">/100</span>
+                            <span className="text-xs font-semibold text-muted">/100</span>
                             {hasScore && (
                               <span
                                 className={cn(
@@ -1084,7 +1084,7 @@ export function MentorJdEvaluationFlow({
                                     "px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer",
                                     currentFive === lvl
                                       ? "bg-primary text-white border-primary"
-                                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                                      : "bg-background/60 text-muted border-border hover:bg-slate-100"
                                   )}
                                 >
                                   {lvl}★ • {FIVE_SCALE_LABELS[lvl]}
@@ -1106,7 +1106,7 @@ export function MentorJdEvaluationFlow({
                             setIsDirty(true);
                           }}
                           placeholder={`Nhận xét cụ thể về kỹ năng ${sk.skillName}...`}
-                          className="w-full h-9 px-3 text-xs rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white outline-none focus:border-primary disabled:bg-slate-100"
+                          className="w-full h-9 px-3 text-xs rounded-lg border border-border bg-background/60 focus:bg-surface outline-none focus:border-primary disabled:bg-slate-100"
                         />
                       </div>
                     );
@@ -1116,7 +1116,7 @@ export function MentorJdEvaluationFlow({
 
               {/* Overall comment */}
               <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-900">Nhận xét tổng quan của Mentor</label>
+                <label className="text-sm font-semibold text-foreground">Nhận xét tổng quan của Mentor</label>
                 <textarea
                   rows={3}
                   disabled={isExistingSubmitted}
@@ -1126,14 +1126,14 @@ export function MentorJdEvaluationFlow({
                     setIsDirty(true);
                   }}
                   placeholder="Nhận xét tổng thể về năng lực đáp ứng JD, thái độ làm việc trong đợt thực tập IOC và định hướng phát triển..."
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white outline-none focus:border-primary disabled:bg-slate-100"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-border bg-surface outline-none focus:border-primary disabled:bg-slate-100"
                 />
               </div>
 
               {/* Action bar */}
               {!isExistingSubmitted && displayedSkills.length > 0 && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200">
-                  <div className="text-xs text-slate-500">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-border">
+                  <div className="text-xs text-muted">
                     {missingSkillNames.length > 0 ? (
                       <span className="text-amber-700 font-medium">
                         Còn {missingSkillNames.length} kỹ năng chưa chấm: {missingSkillNames.join(", ")}
@@ -1178,7 +1178,7 @@ export function MentorJdEvaluationFlow({
         size="sm"
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <p className="text-sm text-muted leading-relaxed">
             Sau khi gửi, phiếu đánh giá sẽ chuyển sang trạng thái <strong>Đã gửi (SUBMITTED)</strong> và{" "}
             <strong className="text-danger">không thể chỉnh sửa</strong>. Điểm từng kỹ năng sẽ được ghi nhận là{" "}
             <strong>bằng chứng xác thực từ Mentor</strong> và cập nhật trực tiếp vào hồ sơ năng lực của ứng viên.

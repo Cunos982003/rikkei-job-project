@@ -50,11 +50,11 @@ export function UpskillingFilterBar({
   isExporting,
 }: UpskillingFilterBarProps) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div className="bg-surface rounded-xl border border-border p-4 shadow-sm">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
         {/* Lọc theo lớp */}
         <div className="lg:col-span-3">
-          <label className="block text-xs font-semibold text-slate-600 mb-1">
+          <label className="block text-xs font-semibold text-muted mb-1">
             Mã lớp
           </label>
           <select
@@ -62,7 +62,7 @@ export function UpskillingFilterBar({
             onChange={(e) =>
               onChangeFilters({ ...filters, classCode: e.target.value, page: 0 })
             }
-            className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+            className="w-full h-9 rounded-lg border border-border bg-surface px-3 text-sm text-foreground focus:border-blue-500 focus:outline-none"
           >
             {CLASS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -74,7 +74,7 @@ export function UpskillingFilterBar({
 
         {/* Lọc theo tên khoá */}
         <div className="lg:col-span-3">
-          <label className="block text-xs font-semibold text-slate-600 mb-1">
+          <label className="block text-xs font-semibold text-muted mb-1">
             Khoá đào tạo
           </label>
           <div className="relative">
@@ -86,14 +86,14 @@ export function UpskillingFilterBar({
                 onChangeFilters({ ...filters, courseName: e.target.value, page: 0 })
               }
               placeholder="Tìm tên khoá học..."
-              className="w-full h-9 rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="w-full h-9 rounded-lg border border-border bg-surface pl-8 pr-3 text-sm text-foreground focus:border-blue-500 focus:outline-none"
             />
           </div>
         </div>
 
         {/* Lọc theo trạng thái */}
         <div className="lg:col-span-2">
-          <label className="block text-xs font-semibold text-slate-600 mb-1">
+          <label className="block text-xs font-semibold text-muted mb-1">
             Trạng thái
           </label>
           <select
@@ -101,7 +101,7 @@ export function UpskillingFilterBar({
             onChange={(e) =>
               onChangeFilters({ ...filters, status: e.target.value, page: 0 })
             }
-            className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+            className="w-full h-9 rounded-lg border border-border bg-surface px-3 text-sm text-foreground focus:border-blue-500 focus:outline-none"
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -113,7 +113,7 @@ export function UpskillingFilterBar({
 
         {/* Lọc theo kỹ năng thiếu */}
         <div className="lg:col-span-2">
-          <label className="block text-xs font-semibold text-slate-600 mb-1">
+          <label className="block text-xs font-semibold text-muted mb-1">
             Kỹ năng còn thiếu
           </label>
           <select
@@ -121,7 +121,7 @@ export function UpskillingFilterBar({
             onChange={(e) =>
               onChangeFilters({ ...filters, skillId: e.target.value, page: 0 })
             }
-            className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+            className="w-full h-9 rounded-lg border border-border bg-surface px-3 text-sm text-foreground focus:border-blue-500 focus:outline-none"
           >
             {SKILL_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -136,7 +136,7 @@ export function UpskillingFilterBar({
           <button
             type="button"
             onClick={onReset}
-            className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-sm font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-9 px-3 rounded-lg border border-border bg-surface text-foreground/90 hover:bg-background/60 text-sm font-medium inline-flex items-center gap-1.5 transition-colors"
             title="Đặt lại bộ lọc"
           >
             <RotateCcw className="w-4 h-4" />

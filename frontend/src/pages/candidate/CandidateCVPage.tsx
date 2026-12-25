@@ -233,8 +233,8 @@ function SortableSectionRow({
           isDragging
             ? "bg-primary/5 border-primary shadow-md"
             : isIncluded
-              ? "bg-white border-border hover:border-primary/40"
-              : "bg-slate-50 border-dashed border-slate-300 opacity-75"
+              ? "bg-surface border-border hover:border-primary/40"
+              : "bg-background/60 border-dashed border-border opacity-75"
         }`}
       >
         <button
@@ -256,7 +256,7 @@ function SortableSectionRow({
           <div className="flex items-center gap-1.5">
             <span className="font-medium text-xs sm:text-sm text-foreground truncate">{label}</span>
             {!isIncluded && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 shrink-0">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-muted shrink-0">
                 Đã ẩn
               </span>
             )}
@@ -1619,7 +1619,7 @@ export function CandidateCVPage() {
           </div>
 
           {cvs.length > 0 && (
-            <div className="flex flex-wrap items-center gap-4 text-sm text-muted bg-slate-50 rounded-lg p-4">
+            <div className="flex flex-wrap items-center gap-4 text-sm text-muted bg-background/60 rounded-lg p-4">
               <span className="flex items-center gap-1">
                 <FileText className="h-4 w-4" />
                 <strong className="text-foreground">{cvs.length}</strong> / 5 CV
@@ -1948,7 +1948,7 @@ export function CandidateCVPage() {
 
                 {/* Actions: Public Toggle + Xem trước + Lưu CV + Tải PDF */}
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-slate-50 cursor-pointer text-sm">
+                  <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-background/60 cursor-pointer text-sm">
                     <input
                       type="checkbox"
                       checked={Boolean(cvForm.isPublic)}
@@ -2037,7 +2037,7 @@ export function CandidateCVPage() {
                     </div>
                   </CardHeader>
                   <CardContent className="pt-4 space-y-4">
-                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-border cursor-pointer">
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-background/60 border border-border cursor-pointer">
                       <input
                         type="checkbox"
                         checked={sectionForm.included ?? true}
@@ -2059,7 +2059,7 @@ export function CandidateCVPage() {
                     </label>
 
                     {sectionForm.sectionType === "SUMMARY" ? (
-                      <div className="space-y-3 p-3.5 rounded-lg border border-border bg-slate-50">
+                      <div className="space-y-3 p-3.5 rounded-lg border border-border bg-background/60">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-foreground">
                             Nội dung Mục tiêu nghề nghiệp (từ Hồ sơ)
@@ -2294,7 +2294,7 @@ export function CandidateCVPage() {
                         {/* TopCV 2-Column Layout Blocks */}
                         <div className="grid grid-cols-1 gap-4">
                           {/* Left Sidebar Column Sections */}
-                          <div className="p-3 rounded-xl bg-slate-50 border border-border space-y-2.5">
+                          <div className="p-3 rounded-xl bg-background/60 border border-border space-y-2.5">
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-bold uppercase tracking-wider text-[#463532]">
                                 Cột trái (Sidebar nâu)
@@ -2337,7 +2337,7 @@ export function CandidateCVPage() {
                           </div>
 
                           {/* Right Main Column Sections */}
-                          <div className="p-3 rounded-xl bg-slate-50 border border-border space-y-2.5">
+                          <div className="p-3 rounded-xl bg-background/60 border border-border space-y-2.5">
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-bold uppercase tracking-wider text-[#55403E]">
                                 Cột phải (Nội dung chính)
@@ -2382,7 +2382,7 @@ export function CandidateCVPage() {
 
                         {/* Unused Sections ("Mục chưa sử dụng" like TopCV) */}
                         {unusedSectionTypes.length > 0 && (
-                          <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 space-y-2">
+                          <div className="p-3 rounded-xl border border-dashed border-border bg-background/60 space-y-2">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted text-center">
                               Mục chưa sử dụng
                             </p>
@@ -2392,7 +2392,7 @@ export function CandidateCVPage() {
                                   key={meta.type}
                                   type="button"
                                   onClick={() => openSectionModal(undefined, editingCV, meta.type)}
-                                  className="flex items-center gap-2 p-2.5 rounded-lg border border-border bg-white hover:border-primary/60 hover:bg-primary/5 text-left transition-colors"
+                                  className="flex items-center gap-2 p-2.5 rounded-lg border border-border bg-surface hover:border-primary/60 hover:bg-primary/5 text-left transition-colors"
                                 >
                                   <Plus className="h-3.5 w-3.5 text-primary shrink-0" />
                                   <span className="text-xs font-medium text-foreground truncate">{meta.label}</span>
@@ -2435,7 +2435,7 @@ export function CandidateCVPage() {
       {/* Preview View ("Xem CV vừa tạo") */}
       {activeTab === "preview" && selectedCVForPreview && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-border shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-4 rounded-xl border border-border shadow-2xs">
             <div className="flex items-center gap-3 min-w-0">
               <Button variant="ghost" size="sm" onClick={closePreview} leftIcon={<ChevronLeft className="h-4 w-4" />}>
                 Danh sách
@@ -2520,7 +2520,7 @@ export function CandidateCVPage() {
             <CardContent className="p-4">
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                  <div className="p-2 bg-white rounded-lg border border-border shrink-0">
+                  <div className="p-2 bg-surface rounded-lg border border-border shrink-0">
                     <QRCodeSVG
                       value={`${publicBaseUrl}/p/${selectedCVForPreview.publicToken}`}
                       size={72}

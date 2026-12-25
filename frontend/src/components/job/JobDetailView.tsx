@@ -114,7 +114,7 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
                   </span>
                 )}
               </div>
-              {job.companyName && <p className="text-sm font-semibold text-slate-800">{job.companyName}</p>}
+              {job.companyName && <p className="text-sm font-semibold text-foreground">{job.companyName}</p>}
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
                 {locationText && <span className="flex items-center gap-1.5"><MapPin className="h-4 w-4" />{locationText}</span>}
@@ -129,17 +129,17 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
                   Mức lương / Trợ cấp: {formatSalaryVND(job.salaryMin, job.salaryMax)}
                 </span>
                 {level && (
-                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-foreground/90">
                     Cấp bậc: {level}
                   </span>
                 )}
                 {type && (
-                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-foreground/90">
                     Hình thức: {type}
                   </span>
                 )}
                 {workMode && (
-                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-foreground/90">
                     Chế độ: {workMode}
                   </span>
                 )}
@@ -158,25 +158,25 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
                 <BadgeDollarSign className="h-3.5 w-3.5" />
                 Mức lương / Trợ cấp
               </p>
-              <p className="mt-1 font-bold text-slate-900">
+              <p className="mt-1 font-bold text-foreground">
                 {formatSalaryVND(job.salaryMin, job.salaryMax)}
               </p>
             </div>
-            <div className="rounded-2xl border border-border bg-slate-50/70 p-3">
+            <div className="rounded-2xl border border-border bg-background/60 p-3">
               <p className="text-[11px] font-medium text-muted flex items-center gap-1.5">
                 <BriefcaseBusiness className="h-3.5 w-3.5" />
                 Vị trí &amp; Số lượng
               </p>
-              <p className="mt-1 font-bold text-slate-900">
+              <p className="mt-1 font-bold text-foreground">
                 {job.position || "Chưa cập nhật"} • {job.quantity != null ? `${job.quantity} người` : "—"}
               </p>
             </div>
-            <div className="rounded-2xl border border-border bg-slate-50/70 p-3">
+            <div className="rounded-2xl border border-border bg-background/60 p-3">
               <p className="text-[11px] font-medium text-muted flex items-center gap-1.5">
                 <MapPin className="h-3.5 w-3.5" />
                 Địa điểm &amp; Làm việc
               </p>
-              <p className="mt-1 font-bold text-slate-900 truncate" title={locationText || "Chưa cập nhật"}>
+              <p className="mt-1 font-bold text-foreground truncate" title={locationText || "Chưa cập nhật"}>
                 {locationText || "Chưa cập nhật"}
                 {workMode ? ` (${workMode})` : ""}
               </p>
@@ -186,7 +186,7 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
                 <CalendarDays className="h-3.5 w-3.5" />
                 {job.visibility === "PRIVATE" ? "Đợt IOC & Thời lượng" : "Hạn nộp hồ sơ"}
               </p>
-              <p className="mt-1 font-bold text-slate-900">
+              <p className="mt-1 font-bold text-foreground">
                 {job.visibility === "PRIVATE"
                   ? `${job.iocBatchId || job.preferredBatch || "Chưa gắn đợt"}${job.durationWeeks ? ` • ${job.durationWeeks} tuần` : ""}`
                   : job.deadline
@@ -197,10 +197,10 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="rounded-2xl border border-border bg-slate-50/60 p-3.5 space-y-1.5">
+            <div className="rounded-2xl border border-border bg-background/60 p-3.5 space-y-1.5">
               <p className="font-bold text-foreground">Mô tả công việc</p>
               {job.description?.trim() ? (
-                <p className="text-slate-700 whitespace-pre-line line-clamp-3 leading-relaxed">
+                <p className="text-foreground/90 whitespace-pre-line line-clamp-3 leading-relaxed">
                   {job.description.trim()}
                 </p>
               ) : (
@@ -210,10 +210,10 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
               )}
             </div>
 
-            <div className="rounded-2xl border border-border bg-slate-50/60 p-3.5 space-y-1.5">
+            <div className="rounded-2xl border border-border bg-background/60 p-3.5 space-y-1.5">
               <p className="font-bold text-foreground">Yêu cầu ứng viên</p>
               {job.requirements?.trim() ? (
-                <p className="text-slate-700 whitespace-pre-line line-clamp-3 leading-relaxed">
+                <p className="text-foreground/90 whitespace-pre-line line-clamp-3 leading-relaxed">
                   {job.requirements.trim()}
                 </p>
               ) : (
@@ -226,7 +226,7 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
             <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-3.5 space-y-1.5">
               <p className="font-bold text-emerald-900">Phúc lợi &amp; Quyền lợi được hưởng</p>
               {job.benefits?.trim() ? (
-                <p className="text-slate-700 whitespace-pre-line line-clamp-3 leading-relaxed">
+                <p className="text-foreground/90 whitespace-pre-line line-clamp-3 leading-relaxed">
                   {job.benefits.trim()}
                 </p>
               ) : (
@@ -266,7 +266,7 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
             </div>
           )}
           {(job.reviewedBy || job.reviewedAt) && (
-            <div className="rounded-lg border border-border bg-slate-50 p-3 text-xs">
+            <div className="rounded-lg border border-border bg-background/60 p-3 text-xs">
               {job.reviewedBy && <p className="font-medium text-foreground">Người kiểm duyệt: <span className="font-semibold text-primary">{job.reviewedBy}</span></p>}
               {job.reviewedAt && <p className="mt-1 text-muted">Thời gian duyệt: {formatDateTime(job.reviewedAt)}</p>}
             </div>
@@ -281,20 +281,20 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
           <CardContent className="space-y-8 p-6 sm:p-8">
             <div className="space-y-3">
               <SectionTitle title="Mô tả công việc" />
-              <p className="whitespace-pre-line pl-4 text-sm leading-relaxed text-slate-700">{job.description?.trim() || "Chưa có nội dung"}</p>
+              <p className="whitespace-pre-line pl-4 text-sm leading-relaxed text-foreground/90">{job.description?.trim() || "Chưa có nội dung"}</p>
             </div>
             <div className="space-y-3">
               <SectionTitle title="Yêu cầu ứng viên" />
-              <p className="whitespace-pre-line pl-4 text-sm leading-relaxed text-slate-700">{job.requirements?.trim() || "Chưa có nội dung"}</p>
+              <p className="whitespace-pre-line pl-4 text-sm leading-relaxed text-foreground/90">{job.requirements?.trim() || "Chưa có nội dung"}</p>
             </div>
             <div className="space-y-3">
               <SectionTitle title="Quyền lợi được hưởng" emerald />
-              <p className="whitespace-pre-line pl-4 text-sm leading-relaxed text-slate-700">{job.benefits?.trim() || "Chưa có nội dung"}</p>
+              <p className="whitespace-pre-line pl-4 text-sm leading-relaxed text-foreground/90">{job.benefits?.trim() || "Chưa có nội dung"}</p>
             </div>
             {locationText && (
               <div className="space-y-3">
                 <SectionTitle title="Địa điểm làm việc" />
-                <p className="flex items-start gap-2 pl-4 text-sm text-slate-700"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted" />{locationText}</p>
+                <p className="flex items-start gap-2 pl-4 text-sm text-foreground/90"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted" />{locationText}</p>
               </div>
             )}
           </CardContent>
@@ -323,7 +323,7 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
                   {skills.map((skill) => {
                     const score = Math.max(0, Math.min(100, skill.minScore || 0));
                     return (
-                      <div key={skill.skillId || skill.skillCode || skill.skillName} className="rounded-2xl border border-border bg-slate-50/70 p-3">
+                      <div key={skill.skillId || skill.skillCode || skill.skillName} className="rounded-2xl border border-border bg-background/60 p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="text-xs font-bold text-foreground">{skill.skillName || skill.skillCode}</p>

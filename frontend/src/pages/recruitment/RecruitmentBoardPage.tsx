@@ -226,7 +226,6 @@ export const RecruitmentBoardPage: React.FC = () => {
       return;
     }
     const nextJobId = jobs[0].id;
-    setJobSelection({ urlId: nextJobId, jobId: nextJobId });
     navigate(`/staff/jobs/${nextJobId}/board`, { replace: true });
   }, [isStaff, selectedCompanyOverride, explicitJobId, jobs, navigate]);
 
@@ -492,7 +491,7 @@ export const RecruitmentBoardPage: React.FC = () => {
         roundScoreEditCount: round.scoreEditCount,
         maxRoundScoreEdits: round.maxScoreEdits,
         roundScoreLocked: round.scoreLocked,
-        recruitmentStatus: cardStatus,
+        recruitmentStatus: getCardStatus(selectedCard),
         recordingStatus: schedule.recordingStatus,
         recordingDurationSeconds: schedule.recordingDurationSeconds,
         recordingSizeBytes: schedule.recordingSizeBytes,
@@ -501,7 +500,7 @@ export const RecruitmentBoardPage: React.FC = () => {
     } else {
       setFallbackRoundDetail(round);
     }
-  }, [selectedCard, selectedJobId, reviewDetails?.candidateEmail]);
+  }, [selectedCard, selectedJobId, reviewDetails?.candidateEmail, getCardStatus]);
 
   // Handle sidebar close
   const handleSidebarClose = useCallback(() => {
@@ -865,9 +864,9 @@ export const RecruitmentBoardPage: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-50 p-3 sm:p-4 rounded-xl">
+    <div className="flex-1 flex flex-col bg-background/60 p-3 sm:p-4 rounded-xl">
       {/* Header - Modern SaaS/ATS Design */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4 flex-shrink-0 p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4 flex-shrink-0 p-4 bg-surface rounded-xl border border-border shadow-sm">
         <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 bg-orange-100 rounded-lg shrink-0">
@@ -875,7 +874,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-bold text-slate-900 truncate">Bảng Kanban Tuyển Dụng</h1>
+                <h1 className="text-xl font-bold text-foreground truncate">Bảng Kanban Tuyển Dụng</h1>
                 {isStaff && (
                   <Badge variant="outline" size="sm" className="bg-blue-50 border-blue-200 text-blue-700 shrink-0">
                     Chế độ chỉ đọc (STAFF)
@@ -883,7 +882,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                 )}
               </div>
               <div className="flex items-center gap-3 mt-1 flex-wrap">
-                <p className="text-sm text-slate-500 truncate max-w-[300px]">
+                <p className="text-sm text-muted truncate max-w-[300px]">
                   {boardData?.data?.jobTitle || jobs.find((j) => j.id === selectedJobId)?.title || "Tin tuyển dụng"}
                 </p>
                 <span className="flex items-center gap-1 text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded font-mono whitespace-nowrap shrink-0 cursor-pointer hover:bg-slate-200/70 transition-colors"
@@ -893,14 +892,14 @@ export const RecruitmentBoardPage: React.FC = () => {
                       tabIndex={0}
                       onKeyDown={(e) => e.key === 'Enter' && copyToClipboard(selectedJobId, "ID tin tuyển dụng")}>
                   <span>JD:</span>
-                  <span className="text-slate-600">{formatJobId(selectedJobId)}</span>
+                  <span className="text-muted">{formatJobId(selectedJobId)}</span>
                   <Copy className="h-3 w-3 opacity-50 hover:opacity-100 transition-opacity" />
                 </span>
               </div>
             </div>
           </div>
           {isStaff && selectedCompanyId && (
-            <Badge variant="outline" size="sm" className="bg-slate-50 border-slate-200 text-slate-600 shrink-0">
+            <Badge variant="outline" size="sm" className="bg-background/60 border-border text-muted shrink-0">
               <Building2 className="h-3 w-3 mr-1" />
               {companies.find((c) => c.id === selectedCompanyId)?.name || "Công ty"}
             </Badge>
@@ -914,7 +913,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             size="sm"
             onClick={handleExportCsv}
             disabled={!boardData?.data}
-            className="bg-white text-red-700 hover:bg-red-50 border-red-300"
+            className="bg-surface text-red-700 hover:bg-red-50 border-red-300"
           >
             <Download className="h-4 w-4 mr-1" />
             Xuất báo cáo
@@ -952,8 +951,8 @@ export const RecruitmentBoardPage: React.FC = () => {
                   "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-all duration-200",
                   "shadow-sm border",
                   isActive
-                    ? "bg-white border-orange-300 text-orange-700 shadow-orange-100/50"
-                    : "bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                    ? "bg-surface border-orange-300 text-orange-700 shadow-orange-100/50"
+                    : "bg-surface border-border text-muted hover:border-border hover:bg-background/60"
                 )}
               >
                 {!isAll && (
@@ -961,14 +960,14 @@ export const RecruitmentBoardPage: React.FC = () => {
                 )}
                 <span>{status === "ALL" ? "Tất cả" : BOARD_COLUMN_LABELS[status as RecruitmentStatus] || status}</span>
                 <span className={cn("px-1.5 py-0.5 text-[10px] font-semibold rounded-full",
-                  isActive ? "bg-orange-100 text-orange-700" : "bg-slate-100 text-slate-500"
+                  isActive ? "bg-orange-100 text-orange-700" : "bg-slate-100 text-muted"
                 )}>
                   {count}
                 </span>
               </button>
             );
           })}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-sm font-medium text-slate-500 ml-auto">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border text-sm font-medium text-muted ml-auto">
             <Users className="h-3.5 w-3.5" />
             <span>Tổng: {boardData?.data?.columns.reduce((sum, c) => sum + c.count, 0) || 0}</span>
           </div>
@@ -1176,7 +1175,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             minDateTime={scheduleMinDateTime}
           />
           <div className="flex justify-end gap-3 pt-4 border-t border-border">
-            <Button variant="outline" onClick={() => setScheduleInterviewDialogOpen(false)} className="px-5 bg-white text-red-700 hover:bg-red-50 border-red-300">
+            <Button variant="outline" onClick={() => setScheduleInterviewDialogOpen(false)} className="px-5 bg-surface text-red-700 hover:bg-red-50 border-red-300">
               Hủy
             </Button>
             <Button
@@ -1327,7 +1326,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                   </div>
                 )}
                 <div className="flex justify-end gap-2 pt-4 border-t">
-                  <Button variant="outline" onClick={() => setRecordResultDialogOpen(false)} className="bg-white text-red-700 hover:bg-red-50 border-red-300">
+                  <Button variant="outline" onClick={() => setRecordResultDialogOpen(false)} className="bg-surface text-red-700 hover:bg-red-50 border-red-300">
                     Hủy
                   </Button>
                   {!targetMeta.isLocked && (
@@ -1430,7 +1429,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             rows={3}
           />
           <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button variant="outline" onClick={() => setSendOfferDialogOpen(false)} className="bg-white text-red-700 hover:bg-red-50 border-red-300">
+            <Button variant="outline" onClick={() => setSendOfferDialogOpen(false)} className="bg-surface text-red-700 hover:bg-red-50 border-red-300">
               Hủy
             </Button>
             <Button
@@ -1574,7 +1573,7 @@ const PipelineStatsDashboard: React.FC<PipelineStatsDashboardProps> = ({ boardDa
         <Card
           key={stat.label}
           className={cn(
-            "p-3 hover:shadow-md transition-shadow border-slate-200 relative group",
+            "p-3 hover:shadow-md transition-shadow border-border relative group",
             stat.filterStatus && "cursor-pointer"
           )}
           onClick={() => {
@@ -1585,17 +1584,17 @@ const PipelineStatsDashboard: React.FC<PipelineStatsDashboardProps> = ({ boardDa
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">
+              <p className="text-[10px] font-medium text-muted uppercase tracking-wider mb-1">
                 {stat.label}
                 {stat.tooltip && (
-                  <span className="ml-1 inline-flex items-center justify-center w-4 h-4 text-[9px] text-slate-400 hover:text-slate-600 bg-slate-100 rounded-full cursor-help transition-colors"
+                  <span className="ml-1 inline-flex items-center justify-center w-4 h-4 text-[9px] text-slate-400 hover:text-muted bg-slate-100 rounded-full cursor-help transition-colors"
                     title={stat.tooltip}
                   >
                     <Info className="h-3 w-3" />
                   </span>
                 )}
               </p>
-              <p className="text-2xl font-bold text-slate-900">{stat.value}</p>
+              <p className="text-2xl font-bold text-foreground">{stat.value}</p>
               <p className={`text-[10px] ${stat.trendColor} mt-1`}>{stat.trend}</p>
             </div>
             <div className={cn("p-2 rounded-lg shrink-0", stat.color)}>

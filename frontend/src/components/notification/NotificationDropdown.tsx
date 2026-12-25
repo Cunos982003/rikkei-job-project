@@ -30,6 +30,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
         size: 30,
       }),
     refetchInterval: 10 * 1000,
+    refetchIntervalInBackground: false,
     staleTime: 5 * 1000,
   });
 

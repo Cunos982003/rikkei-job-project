@@ -7,6 +7,7 @@ import axios, {
 } from "axios";
 import { toast } from "sonner";
 import type { ApiResponse, CustomRequestConfig, ApiErrorDetail } from "./types/api";
+import { localizeErrorMessage } from "../utils/viErrorMessages";
 
 declare module "axios" {
   export interface AxiosRequestConfig extends CustomRequestConfig {
@@ -331,41 +332,13 @@ axiosInstance.interceptors.response.use(
       });
     }
 
-    // Lấy message chuẩn từ Backend Envelope hoặc ProblemDetail nếu có
+    // Lấy message chuẩn từ Backend Envelope hoặc ProblemDetail và chuẩn hóa về tiếng Việt
     const errorDetail = (errorData as { detail?: string } | undefined)?.detail;
-    if (errorData?.message) {
-      errorMessage = errorData.message;
-    } else if (errorDetail) {
-      errorMessage = errorDetail;
-    } else {
-      switch (status) {
-        case 400:
-          errorMessage = "Dữ liệu yêu cầu không hợp lệ hoặc sai định dạng";
-          break;
-        case 401:
-          errorMessage = "Phiên đăng nhập đã hết hạn hoặc bạn chưa được xác thực";
-          break;
-        case 403:
-          errorMessage = "Bạn không có quyền thực hiện thao tác này";
-          break;
-        case 404:
-          errorMessage = "Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu đã bị xóa";
-          break;
-        case 409:
-          errorMessage = "Dữ liệu đã tồn tại hoặc đang bị xung đột trạng thái";
-          break;
-        case 422:
-          errorMessage = "Không thể thực hiện thao tác do vi phạm điều kiện nghiệp vụ";
-          break;
-        case 429:
-          errorMessage = "Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút";
-          break;
-        case 500:
-        case 502:
-        case 503:
-          errorMessage = "Đã xảy ra sự cố trên hệ thống máy chủ, vui lòng thử lại sau";
-          break;
-      }
+    const rawMessage = errorData?.message || errorDetail;
+    errorMessage = localizeErrorMessage(rawMessage, status);
+
+    if (errorData && typeof errorData === "object" && "message" in errorData) {
+      errorData.message = errorMessage;
     }
 
     // Xử lý riêng mã 401 Unauthorized (bỏ qua các endpoint xác thực hoặc request khi đang đăng xuất)
@@ -376,8 +349,9 @@ axiosInstance.interceptors.response.use(
     // Hiển thị Toast tiếng Việt nếu không cấu hình silentError
     if (!isSilent) {
       // Nếu có lỗi validation theo từng field, hiển thị lỗi trường đầu tiên hoặc thông báo chung
-      const firstFieldError = errorData?.data?.errors?.[0]?.message;
-      showDeduplicatedErrorToast(firstFieldError || errorMessage);
+      const rawFieldError = errorData?.data?.errors?.[0]?.message;
+      const localizedFieldError = rawFieldError ? localizeErrorMessage(rawFieldError, status) : null;
+      showDeduplicatedErrorToast(localizedFieldError || errorMessage);
     }
 
     return Promise.reject(error);
