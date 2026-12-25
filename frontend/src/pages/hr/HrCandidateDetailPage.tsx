@@ -193,6 +193,7 @@ export function HrCandidateDetailPage() {
 
                 {userId && (
                   <ContactAccessSection
+                    key={userId}
                     candidateId={userId}
                     jobId={jobId || undefined}
                     hasApplied={Boolean(profile?.email || profile?.phone)}

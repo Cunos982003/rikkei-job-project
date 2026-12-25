@@ -295,7 +295,7 @@ export function NotificationsPage() {
                       <button
                         type="button"
                         onClick={() => deleteMutation.mutate(item.id)}
-                        disabled={deleteMutation.isPending}
+                        disabled={deleteMutation.isPending && deleteMutation.variables === item.id}
                         title="Xóa thông báo"
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-surface hover:bg-danger/10 text-[11px] font-medium text-muted hover:text-danger hover:border-danger/30 transition-colors cursor-pointer"
                       >
