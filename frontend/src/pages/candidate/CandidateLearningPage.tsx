@@ -478,7 +478,7 @@ export const CandidateLearningPage: React.FC = () => {
                         Bạn chưa có lộ trình học tập bổ sung
                       </h3>
                       <p className="text-xs text-muted mt-2 leading-relaxed">
-                        Hệ thống sẽ tổng hợp khoảng thiếu hụt kỹ năng (DT-01) và khóa học gợi ý LMS (DT-02), sắp xếp các bước học theo thứ tự tối ưu (kỹ năng bắt buộc trước, thiếu nhiều trước) để bạn từng bước chinh phục mục tiêu!
+                        Hệ thống sẽ tổng hợp khoảng thiếu hụt kỹ năng và khóa học gợi ý trên LMS, sắp xếp các bước học theo thứ tự tối ưu (kỹ năng bắt buộc trước, thiếu nhiều trước) để bạn từng bước chinh phục mục tiêu!
                       </p>
                     </div>
 

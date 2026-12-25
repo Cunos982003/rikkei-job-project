@@ -332,7 +332,7 @@ export const QuickCompetenceDrawer: React.FC<QuickCompetenceDrawerProps> = ({
                   <div className="relative z-10 flex items-center justify-between gap-4">
                     <div>
                       <span className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">
-                        Mức độ sẵn sàng kỹ năng (DT-01)
+                        Mức độ sẵn sàng kỹ năng
                       </span>
                       <div className="flex items-baseline gap-2 mt-1">
                         <span className="text-4xl font-extrabold tracking-tight">

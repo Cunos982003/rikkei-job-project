@@ -260,12 +260,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Briefcase,
           },
           {
-            title: "Tổng quan JD",
-            description: "Theo dõi đơn, quan tâm và lời mời theo từng tin tuyển dụng",
-            path: "/hr/jobs/overview",
-            icon: LayoutDashboard,
-          },
-          {
             title: "Đăng tin mới",
             description: "Tạo tin tuyển dụng mới để tiếp cận nhân tài IT",
             path: "/hr/jobs/new",

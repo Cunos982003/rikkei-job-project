@@ -138,12 +138,9 @@ export function HrCandidatesPage() {
 
         {/* Badge đo thời gian phản hồi */}
         {responseTimeMs !== null && (
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs font-semibold self-start sm:self-auto">
-            <Clock className="h-4 w-4 text-emerald-600" />
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-600 dark:text-emerald-400 text-xs font-semibold self-start sm:self-auto">
+            <Clock className="h-4 w-4 shrink-0" />
             <span>Thời gian tìm kiếm: {responseTimeMs}ms</span>
-            <span className="text-[10px] bg-emerald-200 text-emerald-900 px-1.5 py-0.5 rounded font-mono">
-              NT-16 &lt; 1s
-            </span>
           </div>
         )}
       </div>

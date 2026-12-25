@@ -120,7 +120,6 @@ const HrJobDetailPage = lazy(() => import("../pages/hr/HrJobDetailPage").then(m 
 const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage").then(m => ({ default: m.StaffJobDetailPage })));
 
 // DN-03: HR và candidate pages
-const HrJobsOverviewPage = lazy(() => import("../pages/hr/HrJobsOverviewPage").then(m => ({ default: m.HrJobsOverviewPage })));
 const HrJobCandidatesPage = lazy(() => import("../pages/hr/HrJobCandidatesPage").then(m => ({ default: m.HrJobCandidatesPage })));
 const CandidateInvitationsPage = lazy(() => import("../pages/candidate/CandidateInvitationsPage").then(m => ({ default: m.CandidateInvitationsPage })));
 
@@ -403,7 +402,7 @@ export function AppRoutes() {
 
                             <Route
                                 path="/hr/jobs/overview"
-                                element={<HrJobsOverviewPage />}
+                                element={<Navigate to="/hr/jobs" replace />}
                             />
 
                             <Route
