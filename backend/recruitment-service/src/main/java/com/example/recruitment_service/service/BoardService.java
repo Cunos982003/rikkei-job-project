@@ -8,7 +8,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.dto.BoardDto.ApplicationBoardProjection;
@@ -38,7 +37,6 @@ public class BoardService {
         this.userClient = userClient;
     }
 
-    @Transactional(readOnly = true)
     public BoardResponseDto getBoard(UUID jobId, UserPrincipal actor, String authorization, String userId, String userRole) {
         // Check authorization and reuse fetched job metadata (REC-08)
         JobServiceClient.JobDetails cachedJob = null;

@@ -2,6 +2,7 @@ export const LEVEL_LABELS: Record<string, string> = {
   INTERN: "Thực tập",
   FRESHER: "Fresher",
   JUNIOR: "Junior",
+  MID: "Mid-level",
   MIDDLE: "Middle",
   SENIOR: "Senior",
 };

@@ -384,7 +384,6 @@ public class RecruitmentService {
                 employmentRecord);
     }
 
-    @Transactional(readOnly = true)
     public Page<RecruitmentStaffSummary> listForHr(
             UserPrincipal actor,
             UUID jobId,
@@ -401,8 +400,8 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.FORBIDDEN, JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
         }
         PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
-        return recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable)
-                .map(RecruitmentStaffSummary::from);
+        return runInTx(() -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable)
+                .map(RecruitmentStaffSummary::from));
     }
 
     @Transactional(readOnly = true)

@@ -993,26 +993,39 @@ export function useInterviewRecorder({
       }
       if (cancelled) return;
 
+      const existingSegments = await listRecordingSegments(scheduleId);
+      if (cancelled) return;
+      let nextSegmentIdx = existingSegments.reduce(
+        (maxIdx, seg) => Math.max(maxIdx, seg.segmentIndex + 1),
+        serverCount
+      );
+
       const liveChunks = await listLiveChunks(scheduleId);
       if (cancelled) return;
 
       if (liveChunks.length > 0) {
         const recoveredBlob = new Blob(liveChunks, { type: "video/webm" });
         if (recoveredBlob.size > 0) {
-          await saveRecordingSegment(scheduleId, serverCount, recoveredBlob);
+          const targetIdx = nextSegmentIdx;
+          await saveRecordingSegment(scheduleId, targetIdx, recoveredBlob);
+          await clearLiveChunks(scheduleId);
+          nextSegmentIdx = targetIdx + 1;
           try {
             await interviewsApi.uploadRecordingSegment(
               scheduleId,
-              serverCount,
+              targetIdx,
               recoveredBlob
             );
-            await clearLiveChunks(scheduleId);
-            serverCount += 1;
+            failedSegmentIndicesRef.current.delete(targetIdx);
+            serverCount = Math.max(serverCount, targetIdx + 1);
             toast.success(
-              `Đã khôi phục đoạn ghi hình #${serverCount} trước khi tải lại trang`
+              `Đã khôi phục đoạn ghi hình #${targetIdx + 1} trước khi tải lại trang`
             );
           } catch {
-            // Keep live chunks in IndexedDB if upload failed
+            failedSegmentIndicesRef.current.add(targetIdx);
+            toast.warning(
+              `Đã lưu tạm đoạn ghi hình #${targetIdx + 1} cục bộ và sẽ tự tải lên lại khi tổng hợp`
+            );
           }
         } else {
           await clearLiveChunks(scheduleId);
@@ -1020,8 +1033,8 @@ export function useInterviewRecorder({
       }
 
       if (cancelled) return;
-      nextSegmentIndexRef.current = serverCount;
-      setSegmentCount(serverCount);
+      nextSegmentIndexRef.current = nextSegmentIdx;
+      setSegmentCount(Math.max(serverCount, nextSegmentIdx));
 
       const rawRecActive = localStorage.getItem(`rikkei_meet_rec_active_${scheduleId}`);
       const recStartedAt = rawRecActive ? Number(rawRecActive) : 0;
