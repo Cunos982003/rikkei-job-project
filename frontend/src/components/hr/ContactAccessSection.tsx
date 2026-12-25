@@ -102,7 +102,7 @@ export function ContactAccessSection({
       </CardHeader>
       <CardContent className="space-y-4">
         {effectiveStatus === "unlocked" && contactData && (
-          <div className="space-y-2.5 p-3.5 bg-slate-50 rounded-xl border border-slate-200/70">
+          <div className="space-y-2.5 p-3.5 bg-background/60 rounded-xl border border-border">
             <div className="flex items-center justify-between gap-2">
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-2">
@@ -128,7 +128,7 @@ export function ContactAccessSection({
         )}
 
         {effectiveStatus === "unlocked" && !contactData && (
-          <div className="flex flex-wrap items-center gap-3 p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200/70">
+          <div className="flex flex-wrap items-center gap-3 p-3.5 bg-emerald-500/10 rounded-xl border border-emerald-500/30">
             <Unlock className="h-5 w-5 text-emerald-600 shrink-0" />
             <div className="flex-1 min-w-[200px]">
               <p className="text-sm font-medium text-foreground">Đã được phép xem liên hệ</p>
@@ -149,7 +149,7 @@ export function ContactAccessSection({
         )}
 
         {effectiveStatus === "locked" && (
-          <div className="flex flex-wrap items-center gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200/70">
+          <div className="flex flex-wrap items-center gap-3 p-3.5 bg-background/60 rounded-xl border border-border">
             <Lock className="h-5 w-5 text-muted shrink-0" />
             <div className="flex-1 min-w-[200px]">
               <p className="text-sm font-medium text-foreground">Liên hệ đã ẩn</p>
@@ -159,38 +159,25 @@ export function ContactAccessSection({
                   : "Ứng viên chưa ứng tuyển công ty bạn. Gửi yêu cầu để Cán bộ vận hành phê duyệt mở liên hệ."}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              {!hasApplied && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => viewContactMutation.mutate()}
-                  isLoading={viewContactMutation.isPending}
-                  leftIcon={<Eye className="h-3.5 w-3.5" />}
-                >
-                  Xem liên hệ
-                </Button>
-              )}
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleRequestAccess}
-                isLoading={requestMutation.isPending || viewContactMutation.isPending}
-                leftIcon={hasApplied ? <Eye className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-              >
-                {hasApplied ? "Xem liên hệ" : "Yêu cầu mở liên hệ"}
-              </Button>
-            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleRequestAccess}
+              isLoading={requestMutation.isPending || viewContactMutation.isPending}
+              leftIcon={hasApplied ? <Eye className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+            >
+              {hasApplied ? "Xem liên hệ" : "Yêu cầu mở liên hệ"}
+            </Button>
           </div>
         )}
 
         {effectiveStatus === "pending" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-amber-50 rounded-xl border border-amber-200/70">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-amber-500/10 rounded-xl border border-amber-500/30">
             <div className="flex items-center gap-3">
-              <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
+              <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
               <div>
-                <p className="text-sm font-medium text-amber-900">Yêu cầu mở liên hệ đang chờ duyệt</p>
-                <p className="text-xs text-amber-700">Cán bộ vận hành sẽ xem xét và thông báo ngay khi phê duyệt.</p>
+                <p className="text-sm font-medium text-foreground">Yêu cầu mở liên hệ đang chờ duyệt</p>
+                <p className="text-xs text-muted">Cán bộ vận hành sẽ xem xét và thông báo ngay khi phê duyệt.</p>
               </div>
             </div>
             <Button
