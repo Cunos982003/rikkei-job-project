@@ -4,6 +4,7 @@ import com.example.jobservice.candidatesearch.client.PublicCandidateClient;
 import com.example.jobservice.candidatesearch.dto.CandidateSearchItem;
 import com.example.jobservice.candidatesearch.dto.PublicCandidate;
 import com.example.jobservice.common.PageResult;
+import com.example.jobservice.invitation.client.RecruitmentSyncClient;
 import com.example.jobservice.invitation.domain.InvitationStatus;
 import com.example.jobservice.invitation.domain.JobInvitation;
 import com.example.jobservice.invitation.domain.JobInvitationRepository;
@@ -48,6 +49,7 @@ public class CandidateSearchService {
     private final JobInvitationRepository invitations;
     private final MatchScoreRepository matchScoreRepository;
     private final ObjectMapper objectMapper;
+    private final RecruitmentSyncClient recruitmentSyncClient;
 
     public CandidateSearchService(
             JobOwnershipGuard ownershipGuard,
@@ -55,7 +57,18 @@ public class CandidateSearchService {
             PublicCandidateClient candidates,
             JobShortlistRepository shortlists,
             JobInvitationRepository invitations) {
-        this(ownershipGuard, jobSkills, candidates, shortlists, invitations, null, null);
+        this(ownershipGuard, jobSkills, candidates, shortlists, invitations, null, null, null);
+    }
+
+    public CandidateSearchService(
+            JobOwnershipGuard ownershipGuard,
+            JobSkillRepository jobSkills,
+            PublicCandidateClient candidates,
+            JobShortlistRepository shortlists,
+            JobInvitationRepository invitations,
+            MatchScoreRepository matchScoreRepository,
+            ObjectMapper objectMapper) {
+        this(ownershipGuard, jobSkills, candidates, shortlists, invitations, matchScoreRepository, objectMapper, null);
     }
 
     @Autowired
@@ -66,7 +79,8 @@ public class CandidateSearchService {
             JobShortlistRepository shortlists,
             JobInvitationRepository invitations,
             @Autowired(required = false) MatchScoreRepository matchScoreRepository,
-            @Autowired(required = false) ObjectMapper objectMapper) {
+            @Autowired(required = false) ObjectMapper objectMapper,
+            @Autowired(required = false) RecruitmentSyncClient recruitmentSyncClient) {
         this.ownershipGuard = ownershipGuard;
         this.jobSkills = jobSkills;
         this.candidates = candidates;
@@ -74,6 +88,7 @@ public class CandidateSearchService {
         this.invitations = invitations;
         this.matchScoreRepository = matchScoreRepository;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
+        this.recruitmentSyncClient = recruitmentSyncClient;
     }
 
     public PageResult<CandidateSearchItem> search(
@@ -198,6 +213,10 @@ public class CandidateSearchService {
         int from = Math.min(safePage * safeSize, matchedList.size());
         int to = Math.min(from + safeSize, matchedList.size());
         List<ScoredCandidate> pageSlice = matchedList.subList(from, to);
+        List<UUID> pageUserIds = pageSlice.stream()
+                .map(entry -> entry.candidate().userId())
+                .toList();
+        Map<UUID, String> applicationStatusByUser = fetchVisibleApplicationStatuses(jobId, pageUserIds);
 
         List<CandidateSearchItem> items = new ArrayList<>(pageSlice.size());
         for (ScoredCandidate entry : pageSlice) {
@@ -224,7 +243,8 @@ public class CandidateSearchService {
                     met,
                     missing,
                     shortlistedIds.contains(c.userId()),
-                    invitationStatusByUser.get(c.userId())));
+                    invitationStatusByUser.get(c.userId()),
+                    applicationStatusByUser.get(c.userId())));
         }
 
         return PageResult.of(items, safePage, safeSize, matchedList.size());
@@ -323,6 +343,7 @@ public class CandidateSearchService {
         Map<UUID, PublicCandidate> summaryMap = summaries != null
                 ? summaries.stream().collect(Collectors.toMap(PublicCandidate::userId, Function.identity(), (a, b) -> a))
                 : Collections.emptyMap();
+        Map<UUID, String> applicationStatusByUser = fetchVisibleApplicationStatuses(jobId, pageIds);
 
         List<CandidateSearchItem> items = new ArrayList<>(scoresOnPage.size());
         for (MatchScore ms : scoresOnPage) {
@@ -340,7 +361,8 @@ public class CandidateSearchService {
                     parsed.met(),
                     parsed.missing(),
                     shortlistedIds.contains(c.userId()),
-                    invitationStatusByUser.get(c.userId())));
+                    invitationStatusByUser.get(c.userId()),
+                    applicationStatusByUser.get(c.userId())));
         }
 
         return PageResult.of(items, safePage, safeSize, pageScores.getTotalElements());
@@ -371,6 +393,30 @@ public class CandidateSearchService {
                 merged.subList(from, to),
                 PageRequest.of(safePage, safeSize),
                 totalElements);
+    }
+
+    private Map<UUID, String> fetchVisibleApplicationStatuses(UUID jobId, List<UUID> userIds) {
+        if (recruitmentSyncClient == null || userIds == null || userIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, String> raw = recruitmentSyncClient.getApplicationStatusesByJob(jobId, userIds);
+        if (raw == null || raw.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, String> visible = new HashMap<>(raw.size());
+        for (Map.Entry<UUID, String> entry : raw.entrySet()) {
+            String status = entry.getValue();
+            if (status == null || status.isBlank()) {
+                continue;
+            }
+            String normalized = status.trim().toUpperCase(Locale.ROOT);
+            // Ẩn trạng thái REJECTED và WITHDRAWN để HR không thấy dấu vết ứng viên đã bị từ chối hoặc rút đơn
+            if ("REJECTED".equals(normalized) || "WITHDRAWN".equals(normalized)) {
+                continue;
+            }
+            visible.put(entry.getKey(), normalized);
+        }
+        return visible;
     }
 
     private boolean matchesKeyword(PublicCandidate c, String kw) {

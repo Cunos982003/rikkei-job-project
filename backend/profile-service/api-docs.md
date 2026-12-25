@@ -45,7 +45,7 @@
 | `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT: HR | JSON body (`reason`, `jobId?`) | HR gửi yêu cầu mở khóa liên hệ (chặn trùng `PENDING`/`APPROVED` ở cấp doanh nghiệp) |
 | `GET` | `/api/v1/candidates/{userId}/contact` | JWT: HR | — | HR mở xem Email & SĐT ứng viên khi đủ quyền (`APPLICATION` hoặc `APPROVED_REQUEST`) và ghi nhật ký truy cập |
 | `GET` | `/api/v1/me/contact-access-logs` | JWT: CANDIDATE | — | Ứng viên xem nhật ký các HR/doanh nghiệp đã mở thông tin liên hệ của mình (kèm `companyName`, `hrName`, `hrEmail`) |
-| `GET` | `/api/v1/staff/contact-requests` | JWT: STAFF, ADMIN | query: `status?` | Cán bộ vận hành xem danh sách yêu cầu mở liên hệ từ doanh nghiệp |
+| `GET` | `/api/v1/staff/contact-requests` | JWT: STAFF, ADMIN | query: `status?` | Cán bộ vận hành xem danh sách yêu cầu mở liên hệ (enrich batch `companyName`, `hrName`/`hrEmail`, `candidateName`/`candidateEmail`) |
 | `POST` | `/api/v1/staff/contact-requests/{id}/approve` | JWT: STAFF, ADMIN | — | Cán bộ vận hành phê duyệt yêu cầu mở liên hệ |
 | `POST` | `/api/v1/staff/contact-requests/{id}/reject` | JWT: STAFF, ADMIN | JSON body (`reason`) | Cán bộ vận hành từ chối yêu cầu mở liên hệ kèm lý do |
 | `GET` | `/api/v1/staff/contact-access-logs` | JWT: STAFF, ADMIN | query: `companyId`, `userId`, `from`, `to` | Cán bộ vận hành tra cứu nhật ký mở liên hệ (enrich batch `companyName`, `hrName`/`hrEmail` từ `auth-service`, `candidateName`/`candidateEmail`) |

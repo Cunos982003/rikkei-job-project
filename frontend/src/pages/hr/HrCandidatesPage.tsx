@@ -16,7 +16,11 @@ import {
   Heart,
 } from "lucide-react";
 import { hrJobsApi, type JobListItem } from "../../api/endpoints/hrJobs.api";
-import { jobCandidatesApi, type JobCandidateItem } from "../../api/endpoints/jobCandidates.api";
+import {
+  jobCandidatesApi,
+  getVisibleApplicationStatusMeta,
+  type JobCandidateItem,
+} from "../../api/endpoints/jobCandidates.api";
 import { useDebounce } from "../../hooks/useDebounce";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
@@ -30,6 +34,7 @@ export function HrCandidatesPage() {
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [searchInput, setSearchInput] = useState<string>("");
   const [minScoreFilter, setMinScoreFilter] = useState<number>(0);
+  const [applicationFilter, setApplicationFilter] = useState<"ALL" | "NOT_APPLIED" | "APPLIED">("ALL");
   const [sortBy, setSortBy] = useState<"score_desc" | "score_asc" | "name_asc">("score_desc");
   const [page, setPage] = useState<number>(0);
   const [pageSize] = useState<number>(20);
@@ -109,14 +114,26 @@ export function HrCandidatesPage() {
 
   const candidatesList: JobCandidateItem[] = useMemo(() => {
     const raw = candidatesData?.items || [];
-    const list = minScoreFilter > 0 ? raw.filter((c) => (c.score ?? 0) >= minScoreFilter) : [...raw];
+    const list = raw.filter((c) => {
+      if (minScoreFilter > 0 && (c.score ?? 0) < minScoreFilter) {
+        return false;
+      }
+      const hasVisibleApp = Boolean(getVisibleApplicationStatusMeta(c.applicationStatus));
+      if (applicationFilter === "APPLIED" && !hasVisibleApp) {
+        return false;
+      }
+      if (applicationFilter === "NOT_APPLIED" && hasVisibleApp) {
+        return false;
+      }
+      return true;
+    });
     list.sort((a, b) => {
       if (sortBy === "score_asc") return (a.score ?? 0) - (b.score ?? 0);
       if (sortBy === "name_asc") return (a.fullName || "").localeCompare(b.fullName || "", "vi");
       return (b.score ?? 0) - (a.score ?? 0);
     });
     return list;
-  }, [candidatesData?.items, minScoreFilter, sortBy]);
+  }, [candidatesData?.items, minScoreFilter, applicationFilter, sortBy]);
   const totalElements = candidatesData?.pagination?.totalElements || 0;
   const totalPages = candidatesData?.pagination?.totalPages || 0;
 
@@ -232,7 +249,7 @@ export function HrCandidatesPage() {
             </div>
           </div>
 
-          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
+          <div className="mt-3 pt-3 border-t border-border flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <label htmlFor="hr-cand-min-score" className="text-xs font-medium text-muted">
                 Điểm khớp tối thiểu:
@@ -247,6 +264,21 @@ export function HrCandidatesPage() {
                 <option value={50}>Từ 50% trở lên</option>
                 <option value={70}>Từ 70% trở lên</option>
                 <option value={85}>Từ 85% trở lên</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="hr-cand-app-filter" className="text-xs font-medium text-muted">
+                Ứng tuyển:
+              </label>
+              <select
+                id="hr-cand-app-filter"
+                value={applicationFilter}
+                onChange={(e) => setApplicationFilter(e.target.value as typeof applicationFilter)}
+                className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+              >
+                <option value="ALL">Tất cả ứng viên</option>
+                <option value="NOT_APPLIED">Chưa ứng tuyển</option>
+                <option value="APPLIED">Đã ứng tuyển</option>
               </select>
             </div>
             <div className="flex items-center gap-2">
@@ -352,6 +384,7 @@ export function HrCandidatesPage() {
               const scoreNum = Number(cand.score) || 0;
               const isHighMatch = scoreNum >= 80;
               const isMediumMatch = scoreNum >= 50 && scoreNum < 80;
+              const appStatusMeta = getVisibleApplicationStatusMeta(cand.applicationStatus);
 
               return (
                 <Card
@@ -375,12 +408,19 @@ export function HrCandidatesPage() {
                         </div>
 
                         <div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <h3 className="text-base font-bold text-foreground leading-snug">
                               {cand.fullName}
                             </h3>
                             {cand.shortlisted && (
                               <Heart className="h-3.5 w-3.5 text-rose-500 fill-rose-500" />
+                            )}
+                            {appStatusMeta && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${appStatusMeta.className}`}
+                              >
+                                {appStatusMeta.label}
+                              </span>
                             )}
                           </div>
                           <p className="text-xs text-muted font-medium">
@@ -460,7 +500,7 @@ export function HrCandidatesPage() {
                     </div>
 
                     {/* Nút thao tác */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                       {cand.invitationStatus ? (
                         <span className="text-[11px] text-muted">
                           Lời mời: <strong>{cand.invitationStatus}</strong>
@@ -493,7 +533,7 @@ export function HrCandidatesPage() {
                             })
                           }
                         >
-                          Chi tiết & Mời ứng tuyển
+                          {appStatusMeta ? "Xem hồ sơ" : "Chi tiết & Mời ứng tuyển"}
                         </Button>
                       </div>
                     </div>

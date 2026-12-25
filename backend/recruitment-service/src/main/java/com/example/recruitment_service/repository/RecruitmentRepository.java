@@ -76,6 +76,13 @@ public interface RecruitmentRepository
             @Param("userIds") Collection<UUID> userIds,
             @Param("excludedStatuses") Collection<RecruitmentStatus> excludedStatuses);
 
+    @Query("select r from Recruitment r "
+            + "where r.job_id = :jobId and r.user_id in :userIds "
+            + "order by r.created_at desc")
+    List<Recruitment> findByJobIdAndUserIds(
+            @Param("jobId") UUID jobId,
+            @Param("userIds") Collection<UUID> userIds);
+
     default Page<Recruitment> findForHr(
             UUID companyId,
             UUID jobId,

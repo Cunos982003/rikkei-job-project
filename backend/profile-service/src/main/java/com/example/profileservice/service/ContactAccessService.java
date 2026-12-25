@@ -504,11 +504,63 @@ public class ContactAccessService {
 
     private List<ContactAccessLogDto> enrichAccessLogs(List<ContactAccessLog> logs) {
         if (logs.isEmpty()) return List.of();
-        Map<UUID, String> remoteNames = fetchCompanyNames(
+        Map<UUID, String> companyNames = resolveCompanyNamesMap(
                 logs.stream().map(ContactAccessLog::getCompanyId).toList());
+        Map<UUID, CandidateProfile> profilesById = loadCandidateProfilesMap(
+                logs.stream().map(ContactAccessLog::getUserId).toList());
+        Map<UUID, com.example.profileservice.dto.AuthUserDto> hrUsersById = loadAuthUsersMap(
+                logs.stream().map(ContactAccessLog::getHrId).toList());
 
-        List<UUID> candidateIds = logs.stream()
-                .map(ContactAccessLog::getUserId)
+        return logs.stream()
+                .map(logItem -> {
+                    CandidateProfile cp = profilesById.get(logItem.getUserId());
+                    com.example.profileservice.dto.AuthUserDto hr = hrUsersById.get(logItem.getHrId());
+                    return ContactAccessLogDto.from(
+                            logItem,
+                            companyNames.get(logItem.getCompanyId()),
+                            hr != null ? hr.fullName() : null,
+                            hr != null ? hr.email() : null,
+                            cp != null ? cp.getFullName() : null,
+                            cp != null ? cp.getEmail() : null);
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestDtos(
+            ContactRequest.ContactRequestStatus status) {
+        List<ContactRequest> requests = status != null ? getRequestsByStatus(status) : getAllRequests();
+        if (requests.isEmpty()) return List.of();
+        Map<UUID, String> companyNames = resolveCompanyNamesMap(
+                requests.stream().map(ContactRequest::getCompanyId).toList());
+        Map<UUID, CandidateProfile> profilesById = loadCandidateProfilesMap(
+                requests.stream().map(ContactRequest::getUserId).toList());
+        Map<UUID, com.example.profileservice.dto.AuthUserDto> hrUsersById = loadAuthUsersMap(
+                requests.stream().map(ContactRequest::getHrId).toList());
+
+        return requests.stream()
+                .map(req -> {
+                    CandidateProfile cp = profilesById.get(req.getUserId());
+                    com.example.profileservice.dto.AuthUserDto hr = hrUsersById.get(req.getHrId());
+                    return com.example.profileservice.dto.ContactRequestDto.from(
+                            req,
+                            companyNames.get(req.getCompanyId()),
+                            hr != null ? hr.fullName() : null,
+                            hr != null ? hr.email() : null,
+                            cp != null ? cp.getFullName() : null,
+                            cp != null ? cp.getEmail() : null);
+                })
+                .toList();
+    }
+
+    private Map<UUID, String> resolveCompanyNamesMap(List<UUID> companyIds) {
+        Map<UUID, String> resolved = new java.util.HashMap<>(COMPANY_NAMES);
+        resolved.putAll(fetchCompanyNames(companyIds));
+        return resolved;
+    }
+
+    private Map<UUID, CandidateProfile> loadCandidateProfilesMap(List<UUID> rawUserIds) {
+        List<UUID> candidateIds = rawUserIds.stream()
                 .filter(java.util.Objects::nonNull)
                 .distinct()
                 .toList();
@@ -520,36 +572,26 @@ public class ContactAccessService {
                 }
             }
         }
+        return profilesById;
+    }
 
-        Map<UUID, com.example.profileservice.dto.AuthUserDto> hrUsersById = new java.util.HashMap<>();
-        if (authClient != null && StringUtils.hasText(internalServiceToken)) {
-            List<UUID> hrIds = logs.stream()
-                    .map(ContactAccessLog::getHrId)
-                    .filter(java.util.Objects::nonNull)
-                    .distinct()
-                    .toList();
-            if (!hrIds.isEmpty()) {
-                try {
-                    hrUsersById.putAll(authClient.getUsersByIds(hrIds, internalServiceToken));
-                } catch (Exception ex) {
-                    log.debug("Unable to batch enrich HR info for {} users: {}", hrIds.size(), ex.getMessage());
-                }
+    private Map<UUID, com.example.profileservice.dto.AuthUserDto> loadAuthUsersMap(List<UUID> rawUserIds) {
+        Map<UUID, com.example.profileservice.dto.AuthUserDto> usersById = new java.util.HashMap<>();
+        if (authClient == null || !StringUtils.hasText(internalServiceToken)) {
+            return usersById;
+        }
+        List<UUID> distinctIds = rawUserIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (!distinctIds.isEmpty()) {
+            try {
+                usersById.putAll(authClient.getUsersByIds(distinctIds, internalServiceToken));
+            } catch (Exception ex) {
+                log.debug("Unable to batch enrich HR info for {} users: {}", distinctIds.size(), ex.getMessage());
             }
         }
-
-        return logs.stream()
-                .map(logItem -> {
-                    CandidateProfile cp = profilesById.get(logItem.getUserId());
-                    com.example.profileservice.dto.AuthUserDto hr = hrUsersById.get(logItem.getHrId());
-                    return ContactAccessLogDto.from(
-                            logItem,
-                            COMPANY_NAMES.getOrDefault(logItem.getCompanyId(), remoteNames.get(logItem.getCompanyId())),
-                            hr != null ? hr.fullName() : null,
-                            hr != null ? hr.email() : null,
-                            cp != null ? cp.getFullName() : null,
-                            cp != null ? cp.getEmail() : null);
-                })
-                .toList();
+        return usersById;
     }
 
     @Transactional(readOnly = true)

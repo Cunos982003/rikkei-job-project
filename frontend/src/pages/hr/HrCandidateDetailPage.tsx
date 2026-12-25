@@ -23,7 +23,11 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
 import { ContactAccessSection } from "@/components/hr/ContactAccessSection";
 import { candidatesApi, type CandidateSearchItem } from "@/api/endpoints/candidates.api";
-import { jobCandidatesApi, type JobCandidateItem } from "@/api/endpoints/jobCandidates.api";
+import {
+  jobCandidatesApi,
+  getVisibleApplicationStatusMeta,
+  type JobCandidateItem,
+} from "@/api/endpoints/jobCandidates.api";
 import { useSmartBack } from "@/hooks/useSmartBack";
 
 interface LocationState {
@@ -107,6 +111,7 @@ export function HrCandidateDetailPage() {
   const displayAvatar = profile?.avatarUrl || matchedCandidate?.avatarUrl;
   const matchScore = matchedCandidate?.score ?? profile?.overallScore ?? null;
   const belowMinimum = matchedCandidate?.belowMinimum ?? false;
+  const appStatusMeta = getVisibleApplicationStatusMeta(matchedCandidate?.applicationStatus);
 
   return (
     <div className="container mx-auto py-6 px-4 max-w-6xl space-y-6">
@@ -309,11 +314,17 @@ export function HrCandidateDetailPage() {
                     <Button
                       variant="primary"
                       className="w-full"
-                      disabled={localInvitationStatus === "APPLIED" || localInvitationStatus === "PENDING"}
+                      disabled={
+                        Boolean(appStatusMeta) ||
+                        localInvitationStatus === "APPLIED" ||
+                        localInvitationStatus === "PENDING"
+                      }
                       onClick={() => setInviteOpen(true)}
                       leftIcon={<Send className="h-4 w-4" />}
                     >
-                      {localInvitationStatus === "PENDING"
+                      {appStatusMeta
+                        ? `Trạng thái: ${appStatusMeta.label}`
+                        : localInvitationStatus === "PENDING"
                         ? "Đã gửi lời mời ứng tuyển"
                         : localInvitationStatus === "APPLIED"
                         ? "Ứng viên đã nộp đơn"

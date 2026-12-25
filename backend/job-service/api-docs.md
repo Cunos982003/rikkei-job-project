@@ -18,7 +18,7 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/{jobId}/candidates` | JWT: HR | query: `minScore`, `skills`, `keyword`, `page`, `size` | Lấy thông tin has vai trò |
+| `GET` | `/api/v1/jobs/{jobId}/candidates` | JWT: HR | query: `minScore`, `skills`, `keyword`, `page`, `size` | Tìm kiếm & xếp hạng ứng viên công khai khớp theo JD, trả kèm `applicationStatus` (`SUBMITTED`/`SCREENING`/`INTERVIEW`/`OFFER`/`HIRED`; che `null` nếu `REJECTED`/`WITHDRAWN`) |
 
 ### 2. Companies (`CompanyController`)
 *API quản lý hồ sơ doanh nghiệp dành cho HR*

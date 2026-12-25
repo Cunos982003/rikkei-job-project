@@ -64,6 +64,7 @@
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/recruitment/applications/check` | `X-Internal-Service-Token` (Internal) | query: `companyId`, `userId` | Lấy thông tin has đang hoạt động đơn ứng tuyển |
 | `POST` | `/api/v1/recruitment/applications/check-batch` | `X-Internal-Service-Token` (Internal) | JSON body | Kiểm tra hàng loạt ứng viên có đơn ứng tuyển đang hoạt động (loại trừ `WITHDRAWN`/`REJECTED`, tối đa 500 IDs) (nội bộ) |
+| `POST` | `/api/v1/recruitment/applications/statuses-by-job` | `X-Internal-Service-Token` (Internal) | JSON body (`jobId`, `userIds`) | Lấy map trạng thái ứng tuyển mới nhất theo tin tuyển dụng cho danh sách ứng viên (tối đa 500 IDs, phục vụ `job-service` gắn badge trạng thái) |
 
 ### 7b. `InternalRecruitmentErasureController`
 

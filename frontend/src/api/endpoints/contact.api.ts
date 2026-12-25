@@ -6,7 +6,13 @@ export type ContactAccessVia = "APPLICATION" | "APPROVED_REQUEST";
 export interface ContactRequest {
   id: string;
   companyId: string;
+  companyName?: string | null;
+  hrId?: string | null;
+  hrName?: string | null;
+  hrEmail?: string | null;
   userId: string;
+  candidateName?: string | null;
+  candidateEmail?: string | null;
   jobId?: string;
   reason: string;
   status: ContactRequestStatus;
