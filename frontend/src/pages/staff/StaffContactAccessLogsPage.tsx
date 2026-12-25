@@ -1,12 +1,11 @@
 import { useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Search, Calendar, Download } from "lucide-react";
+import { RefreshCw, Search, Download, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/common/Button";
 import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
-import { Input } from "@/components/common/Input";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ListErrorState } from "@/components/feedback/ListErrorState";
@@ -152,88 +151,127 @@ export function StaffContactAccessLogsPage() {
     toast.success(`Đã xuất ${filteredLogs.length} bản ghi nhật ký.`);
   };
 
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || viaFilter || fromFilter || toFilter || companyIdFilter.trim() || userIdFilter.trim() || sortBy !== "newest"
+  );
+
+  const handleResetAllFilters = () => {
+    setSearchQuery("");
+    setCompanyIdFilter("");
+    setUserIdFilter("");
+    setFromFilter("");
+    setToFilter("");
+    setViaFilter("");
+    setSortBy("newest");
+    setPage(0);
+    setSearchParams(new URLSearchParams(), { replace: true });
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
         <div>
-          <h1 className="text-xl font-bold">Nhật ký xem thông tin liên hệ</h1>
-          <p className="text-sm text-muted">Theo dõi lịch sử HR xem email/số điện thoại ứng viên</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground">Nhật ký xem thông tin liên hệ</h1>
+          <p className="text-xs sm:text-sm text-muted mt-0.5">Theo dõi lịch sử HR xem email và số điện thoại của ứng viên</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-access-logs"] })}>
-            <RefreshCw className="h-3.5 w-3.5" /> Làm mới
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />}
+            onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-access-logs"] })}
+          >
+            Làm mới
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={filteredLogs.length === 0}>
-            <Download className="h-3.5 w-3.5" /> Xuất Excel
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+            onClick={handleExportCsv}
+            disabled={filteredLogs.length === 0}
+          >
+            Xuất Excel
           </Button>
         </div>
       </div>
 
       <Card>
-        <CardContent className="space-y-4">
-          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
-            <div className="flex-1 min-w-0">
-              <Input
-                type="search"
-                placeholder="Tìm kiếm HR, ứng viên, email, công ty..."
-                value={searchQuery}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                leftIcon={<Search className="h-4 w-4" />}
-              />
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          {/* Unified Filter & Sort Toolbar */}
+          <div className="rounded-xl border border-border bg-background/50 p-3 space-y-2.5">
+            <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center">
+              <div className="relative flex-1 min-w-0">
+                <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  placeholder="Tìm kiếm tên/email/ID của HR, ứng viên hoặc công ty..."
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  className="w-full h-9 pl-9 pr-3 rounded-lg border border-border bg-surface text-sm text-foreground placeholder:text-muted outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                <select
+                  aria-label="Lọc cách thức truy cập"
+                  value={viaFilter}
+                  onChange={(e) => { setViaFilter(e.target.value as ContactAccessVia | ""); setPage(0); }}
+                  className="h-9 flex-1 sm:flex-none sm:w-44 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none focus:border-primary"
+                >
+                  <option value="">Tất cả cách thức</option>
+                  <option value="APPLICATION">Ứng tuyển</option>
+                  <option value="APPROVED_REQUEST">Yêu cầu được duyệt</option>
+                </select>
+
+                <select
+                  aria-label="Sắp xếp nhật ký"
+                  value={sortBy}
+                  onChange={(e) => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}
+                  className="h-9 flex-1 sm:flex-none sm:w-36 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none focus:border-primary"
+                >
+                  <option value="newest">Mới nhất</option>
+                  <option value="oldest">Cũ nhất</option>
+                  <option value="company_asc">Công ty A → Z</option>
+                </select>
+
+                {hasActiveFilters && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<X className="h-3.5 w-3.5" />}
+                    onClick={handleResetAllFilters}
+                    className="h-9 shrink-0 text-muted hover:text-foreground"
+                  >
+                    Xóa lọc
+                  </Button>
+                )}
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex gap-2 flex-wrap">
-              <Input
-                type="text"
-                placeholder="Công ty (ID hoặc tên)"
-                value={companyIdFilter}
-                onChange={(e) => { setCompanyIdFilter(e.target.value); handleFilterChange(); }}
-                className="w-full lg:w-44"
-              />
-              <Input
-                type="text"
-                placeholder="User ID (ứng viên)"
-                value={userIdFilter}
-                onChange={(e) => { setUserIdFilter(e.target.value); handleFilterChange(); }}
-                className="w-full lg:w-44"
-              />
-              <div className="w-full lg:w-40">
-                <Input
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-border-subtle">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span className="font-medium text-foreground">Khoảng thời gian:</span>
+                <input
                   type="date"
-                  placeholder="Từ ngày"
+                  aria-label="Từ ngày"
                   value={fromFilter}
                   onChange={(e) => { setFromFilter(e.target.value); handleFilterChange(); }}
-                  leftIcon={<Calendar className="h-4 w-4" />}
+                  className="h-8 rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground outline-none focus:border-primary"
                 />
-              </div>
-              <div className="w-full lg:w-40">
-                <Input
+                <span>đến</span>
+                <input
                   type="date"
-                  placeholder="Đến ngày"
+                  aria-label="Đến ngày"
                   value={toFilter}
                   onChange={(e) => { setToFilter(e.target.value); handleFilterChange(); }}
-                  leftIcon={<Calendar className="h-4 w-4" />}
+                  className="h-8 rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground outline-none focus:border-primary"
                 />
               </div>
-              <select
-                aria-label="Lọc cách thức truy cập"
-                value={viaFilter}
-                onChange={(e) => { setViaFilter(e.target.value as ContactAccessVia | ""); setPage(0); }}
-                className="rounded-lg border border-border bg-surface px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
-              >
-                <option value="">Tất cả cách thức</option>
-                <option value="APPLICATION">Ứng tuyển</option>
-                <option value="APPROVED_REQUEST">Yêu cầu được duyệt</option>
-              </select>
-              <select
-                aria-label="Sắp xếp nhật ký"
-                value={sortBy}
-                onChange={(e) => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}
-                className="rounded-lg border border-border bg-surface px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
-              >
-                <option value="newest">Mới nhất</option>
-                <option value="oldest">Cũ nhất</option>
-                <option value="company_asc">Công ty A → Z</option>
-              </select>
+
+              <span className="text-xs text-muted tabular-nums">
+                Hiển thị <strong className="text-foreground">{filteredLogs.length}</strong> / {logs.length} bản ghi
+              </span>
             </div>
           </div>
 
@@ -254,23 +292,16 @@ export function StaffContactAccessLogsPage() {
             <EmptyState
               title="Không có nhật ký truy cập nào"
               description={
-                companyIdFilter || userIdFilter || fromFilter || toFilter || searchQuery
+                hasActiveFilters
                   ? "Không có bản ghi nào khớp với điều kiện lọc hiện tại."
                   : "Chưa có lượt truy cập thông tin liên hệ nào được ghi nhận."
               }
               action={
-                companyIdFilter || userIdFilter || fromFilter || toFilter || searchQuery ? (
+                hasActiveFilters ? (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      setCompanyIdFilter("");
-                      setUserIdFilter("");
-                      setFromFilter("");
-                      setToFilter("");
-                      setSearchQuery("");
-                      setPage(0);
-                    }}
+                    onClick={handleResetAllFilters}
                   >
                     Xóa bộ lọc
                   </Button>
@@ -278,21 +309,21 @@ export function StaffContactAccessLogsPage() {
               }
             />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto rounded-xl border border-border">
               <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2 px-3">HR</th>
-                    <th className="text-left py-2 px-3">Ứng viên</th>
-                    <th className="text-left py-2 px-3">Công ty</th>
-                    <th className="text-left py-2 px-3">Cách thức truy cập</th>
-                    <th className="text-left py-2 px-3">Thời gian</th>
+                <thead className="bg-background/70 border-b border-border text-xs uppercase text-muted">
+                  <tr>
+                    <th className="text-left py-3 px-4 font-semibold">HR</th>
+                    <th className="text-left py-3 px-4 font-semibold">Ứng viên</th>
+                    <th className="text-left py-3 px-4 font-semibold">Công ty</th>
+                    <th className="text-left py-3 px-4 font-semibold">Cách thức truy cập</th>
+                    <th className="text-left py-3 px-4 font-semibold">Thời gian</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-border-subtle">
                   {paginatedLogs.map((log) => (
-                    <tr key={log.id} className="border-b border-border/50 hover:bg-slate-50">
-                      <td className="py-3 px-3">
+                    <tr key={log.id} className="hover:bg-background/60 transition-colors">
+                      <td className="py-3 px-4">
                         <div className="font-medium text-foreground">
                           {log.hrName || log.hrEmail || log.hrId}
                         </div>
@@ -302,7 +333,7 @@ export function StaffContactAccessLogsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-4">
                         <div className="font-medium text-foreground">
                           {log.candidateName || log.candidateEmail || log.userId}
                         </div>
@@ -312,13 +343,15 @@ export function StaffContactAccessLogsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-3">{log.companyName || log.companyId}</td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-4 text-foreground">{log.companyName || log.companyId}</td>
+                      <td className="py-3 px-4 whitespace-nowrap">
                         <Badge variant={VIA_BADGE[log.via].variant}>
                           {VIA_BADGE[log.via].label}
                         </Badge>
                       </td>
-                      <td className="py-3 px-3">{new Date(log.createdAt).toLocaleString("vi-VN")}</td>
+                      <td className="py-3 px-4 whitespace-nowrap text-muted tabular-nums">
+                        {new Date(log.createdAt).toLocaleString("vi-VN")}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
