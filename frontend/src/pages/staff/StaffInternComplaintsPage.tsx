@@ -426,14 +426,14 @@ export function StaffInternComplaintsPage() {
                   "px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer flex items-center gap-2 border",
                   active
                     ? "bg-primary text-white border-primary shadow-xs"
-                    : "bg-surface text-foreground border-border hover:bg-slate-50"
+                    : "bg-surface text-foreground border-border hover:bg-background/60"
                 )}
               >
                 <span>{tab.label}</span>
                 <span
                   className={cn(
                     "text-xs px-1.5 py-0.5 rounded-full font-semibold",
-                    active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                    active ? "bg-white/20 text-white" : "bg-slate-100 text-muted"
                   )}
                 >
                   {counts[tab.key]}
@@ -590,7 +590,7 @@ export function StaffInternComplaintsPage() {
                           {statusMeta.label}
                         </span>
                         {c.revisionRound > 0 && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-foreground/90 border border-border">
                             Vòng xử lý #{c.revisionRound}
                           </span>
                         )}
@@ -605,13 +605,13 @@ export function StaffInternComplaintsPage() {
                   </div>
 
                   {/* Context Grid */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-slate-50/80 rounded-xl p-3 border border-border-subtle">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-background/60 rounded-xl p-3 border border-border-subtle">
                     <div className="flex items-start gap-2">
                       <Building2 className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
                       <div>
                         <span className="text-muted block">Doanh nghiệp & JD</span>
                         <span className="font-semibold text-foreground">{c.companyName}</span>
-                        <span className="block text-slate-600">{c.jobTitle}</span>
+                        <span className="block text-muted">{c.jobTitle}</span>
                         <span className="block text-[11px] text-muted">{c.iocBatchName || c.iocBatchId}</span>
                       </div>
                     </div>
@@ -644,14 +644,14 @@ export function StaffInternComplaintsPage() {
                           {actionMeta.label}
                         </span>
                         {c.proposedAction === "REMOVE_AND_REPLACE" && (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-900">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-surface border border-indigo-200 text-indigo-900">
                             <UserPlus className="h-3.5 w-3.5" />
                             Thay thế: {c.replacementUserName || c.replacementUserEmail || c.replacementUserId}
                           </span>
                         )}
                       </div>
                       {c.mentorResolutionNote && (
-                        <p className="text-xs text-slate-700 whitespace-pre-line">{c.mentorResolutionNote}</p>
+                        <p className="text-xs text-foreground/90 whitespace-pre-line">{c.mentorResolutionNote}</p>
                       )}
                     </div>
                   )}
@@ -779,7 +779,7 @@ export function StaffInternComplaintsPage() {
       >
         {step1Target && (
           <div className="space-y-4">
-            <div className="rounded-xl bg-slate-50 border border-border-subtle p-3.5 text-sm space-y-1.5">
+            <div className="rounded-xl bg-background/60 border border-border-subtle p-3.5 text-sm space-y-1.5">
               <p className="font-semibold text-foreground">{step1Target.title}</p>
               <p className="text-xs text-muted">
                 {step1Target.companyName} • JD: <strong>{step1Target.jobTitle}</strong> ({step1Target.iocBatchName || step1Target.iocBatchId})
@@ -788,9 +788,9 @@ export function StaffInternComplaintsPage() {
                 Học viên: <strong className="text-foreground">{step1Target.violatingUserName || step1Target.violatingUserEmail}</strong>{" "}
                 • Mentor trực tiếp: <strong className="text-foreground">{step1Target.mentorName || step1Target.mentorEmail}</strong>
               </p>
-              <p className="text-sm text-slate-700 whitespace-pre-line pt-1">{step1Target.description}</p>
+              <p className="text-sm text-foreground/90 whitespace-pre-line pt-1">{step1Target.description}</p>
               {step1Target.evidenceNote && (
-                <p className="text-xs text-slate-600 bg-white rounded-lg p-2 border border-border-subtle">
+                <p className="text-xs text-muted bg-surface rounded-lg p-2 border border-border-subtle">
                   <strong>Minh chứng:</strong> {step1Target.evidenceNote}
                 </p>
               )}
@@ -805,7 +805,7 @@ export function StaffInternComplaintsPage() {
                   "rounded-xl border p-3.5 text-left transition-colors cursor-pointer",
                   step1Decision === "APPROVE_TO_MENTOR"
                     ? "border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-300"
-                    : "border-border hover:bg-slate-50"
+                    : "border-border hover:bg-background/60"
                 )}
               >
                 <div className="flex items-center gap-2 font-semibold text-emerald-900 text-sm">
@@ -824,7 +824,7 @@ export function StaffInternComplaintsPage() {
                   "rounded-xl border p-3.5 text-left transition-colors cursor-pointer",
                   step1Decision === "REJECT"
                     ? "border-rose-500 bg-rose-50/70 ring-1 ring-rose-300"
-                    : "border-border hover:bg-slate-50"
+                    : "border-border hover:bg-background/60"
                 )}
               >
                 <div className="flex items-center gap-2 font-semibold text-rose-900 text-sm">
@@ -851,7 +851,7 @@ export function StaffInternComplaintsPage() {
                         key={vt}
                         className={cn(
                           "flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer",
-                          step1Violation === vt ? "border-primary bg-primary/5" : "border-border hover:bg-slate-50"
+                          step1Violation === vt ? "border-primary bg-primary/5" : "border-border hover:bg-background/60"
                         )}
                       >
                         <input
@@ -963,13 +963,13 @@ export function StaffInternComplaintsPage() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-700">
+              <p className="text-xs text-foreground/90">
                 Học viên bị khiếu nại:{" "}
                 <strong>{step2Target.violatingUserName || step2Target.violatingUserEmail}</strong> tại JD{" "}
                 <strong>{step2Target.jobTitle}</strong> ({step2Target.iocBatchName || step2Target.iocBatchId})
               </p>
               {step2Target.proposedAction === "REMOVE_AND_REPLACE" && (
-                <div className="rounded-lg bg-white border border-indigo-200 px-3 py-2 text-xs">
+                <div className="rounded-lg bg-surface border border-indigo-200 px-3 py-2 text-xs">
                   <span className="text-muted">Học viên thay thế Mentor đề xuất: </span>
                   <strong className="text-foreground">
                     {step2Target.replacementUserName || step2Target.replacementUserEmail || step2Target.replacementUserId}
@@ -995,7 +995,7 @@ export function StaffInternComplaintsPage() {
                   "rounded-xl border p-3.5 text-left transition-colors cursor-pointer",
                   step2Decision === "APPROVE_AND_EXECUTE"
                     ? "border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-300"
-                    : "border-border hover:bg-slate-50"
+                    : "border-border hover:bg-background/60"
                 )}
               >
                 <div className="flex items-center gap-2 font-semibold text-emerald-900 text-sm">
@@ -1014,7 +1014,7 @@ export function StaffInternComplaintsPage() {
                   "rounded-xl border p-3.5 text-left transition-colors cursor-pointer",
                   step2Decision === "REJECT_FOR_REVISION"
                     ? "border-orange-500 bg-orange-50/70 ring-1 ring-orange-300"
-                    : "border-border hover:bg-slate-50"
+                    : "border-border hover:bg-background/60"
                 )}
               >
                 <div className="flex items-center gap-2 font-semibold text-orange-900 text-sm">
@@ -1042,7 +1042,7 @@ export function StaffInternComplaintsPage() {
                           key={vt}
                           className={cn(
                             "flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer",
-                            step2Violation === vt ? "border-primary bg-primary/5" : "border-border hover:bg-slate-50"
+                            step2Violation === vt ? "border-primary bg-primary/5" : "border-border hover:bg-background/60"
                           )}
                         >
                           <input

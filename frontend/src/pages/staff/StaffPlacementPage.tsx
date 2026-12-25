@@ -290,7 +290,7 @@ export default function StaffPlacementPage() {
 
       {/* Quản lý Đợt thực tập IOC (Staff/Admin) */}
       <Card className="shadow-2xs border-border overflow-hidden bg-surface">
-        <CardHeader className="bg-slate-50 border-b border-border py-3.5 px-5 flex flex-row items-center justify-between">
+        <CardHeader className="bg-background/60 border-b border-border py-3.5 px-5 flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
               <CalendarDays className="w-4 h-4 text-primary" />
@@ -307,7 +307,7 @@ export default function StaffPlacementPage() {
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50/80 border-b border-border text-xs text-muted uppercase tracking-wider">
+              <thead className="bg-background/60 border-b border-border text-xs text-muted uppercase tracking-wider">
                 <tr>
                   <th className="py-2.5 px-4 font-semibold">Mã đợt</th>
                   <th className="py-2.5 px-4 font-semibold">Tên đợt thực tập</th>
@@ -322,7 +322,7 @@ export default function StaffPlacementPage() {
                   const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
                   const isClosed = b.status === "CLOSED";
                   return (
-                    <tr key={b.recordId || b.batchId} className="hover:bg-slate-50/60">
+                    <tr key={b.recordId || b.batchId} className="hover:bg-background/60">
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-indigo-700">
                         {b.batchCode || b.batchId}
                       </td>
@@ -345,7 +345,7 @@ export default function StaffPlacementPage() {
                           variant="outline"
                           className={
                             isClosed
-                              ? "bg-slate-100 text-slate-600 border-slate-200 text-xs"
+                              ? "bg-slate-100 text-muted border-border text-xs"
                               : b.status === "IN_PROGRESS"
                                 ? "bg-blue-50 text-blue-700 border-blue-200 text-xs"
                                 : "bg-emerald-50 text-emerald-700 border-emerald-200 text-xs"
@@ -360,7 +360,7 @@ export default function StaffPlacementPage() {
                             <button
                               type="button"
                               onClick={() => openEditBatch(b)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-primary cursor-pointer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-foreground/90 hover:text-primary cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5" /> Sửa
                             </button>
@@ -455,7 +455,7 @@ export default function StaffPlacementPage() {
                 <CardContent className="p-0">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50/80 border-b border-border text-xs text-muted uppercase tracking-wider">
+                      <thead className="bg-background/60 border-b border-border text-xs text-muted uppercase tracking-wider">
                         <tr>
                           <th className="py-3 px-4 font-semibold">Tên ứng viên</th>
                           <th className="py-3 px-4 font-semibold">Mã đơn trúng tuyển</th>
@@ -465,12 +465,12 @@ export default function StaffPlacementPage() {
                       </thead>
                       <tbody className="divide-y divide-border/60">
                         {candidates.map((candidate) => (
-                          <tr key={candidate.userId} className="hover:bg-slate-50/70 transition-colors">
+                          <tr key={candidate.userId} className="hover:bg-background/60 transition-colors">
                             <td className="py-3.5 px-4">
                               <span className="font-semibold text-foreground">{candidate.candidateName}</span>
                             </td>
                             <td className="py-3.5 px-4">
-                              <span className="font-mono text-xs text-muted bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                              <span className="font-mono text-xs text-muted bg-slate-100 px-2 py-0.5 rounded border border-border">
                                 {candidate.applicationId}
                               </span>
                             </td>
@@ -523,13 +523,13 @@ export default function StaffPlacementPage() {
                     </table>
                   </div>
                   {(demand.placedCandidates?.length ?? 0) > 0 && (
-                    <div className="border-t border-border px-4 py-3 bg-slate-50/50 space-y-2">
+                    <div className="border-t border-border px-4 py-3 bg-background/60 space-y-2">
                       <p className="text-xs font-semibold text-muted uppercase tracking-wider">
                         Đã ghép đợt ({demand.placedCandidates?.length})
                       </p>
                       <div className="space-y-1.5">
                         {demand.placedCandidates?.map((p) => (
-                          <div key={p.placementId} className="flex items-center justify-between text-xs bg-white border border-border rounded-lg px-3 py-2">
+                          <div key={p.placementId} className="flex items-center justify-between text-xs bg-surface border border-border rounded-lg px-3 py-2">
                             <div>
                               <span className="font-semibold text-foreground">{p.candidateName}</span>
                               <span className="mx-2 text-muted">•</span>
@@ -557,7 +557,7 @@ export default function StaffPlacementPage() {
 
       {/* Lịch sử phê duyệt & ghép đợt */}
       <Card className="shadow-2xs border-border overflow-hidden bg-surface">
-        <CardHeader className="bg-slate-50 border-b border-border py-4 px-5 space-y-3">
+        <CardHeader className="bg-background/60 border-b border-border py-4 px-5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
               <History className="w-4 h-4 text-primary" />
@@ -624,7 +624,7 @@ export default function StaffPlacementPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50/80 border-b border-border text-xs text-muted uppercase tracking-wider">
+                <thead className="bg-background/60 border-b border-border text-xs text-muted uppercase tracking-wider">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Ứng viên</th>
                     <th className="py-3 px-4 font-semibold">Vị trí / Doanh nghiệp</th>
@@ -643,7 +643,7 @@ export default function StaffPlacementPage() {
                     const actionTime = isCancelled && item.cancelledAt ? item.cancelledAt : item.placedAt;
                     const actorName = isCancelled && item.cancelledByName ? item.cancelledByName : item.placedByName;
                     return (
-                      <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
+                      <tr key={item.id} className="hover:bg-background/60 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-semibold text-foreground">{item.candidateName}</div>
                           {item.candidateEmail && (
@@ -655,7 +655,7 @@ export default function StaffPlacementPage() {
                           <div className="text-xs text-muted">{item.companyName}</div>
                         </td>
                         <td className="py-3 px-4">
-                          <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                          <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded border border-border">
                             {item.batchId}
                           </span>
                         </td>
@@ -734,7 +734,7 @@ export default function StaffPlacementPage() {
                 disabled={Boolean(editingBatch)}
                 onChange={(e) => setBatchCode(e.target.value.toUpperCase())}
                 placeholder="VD: IOC-2027-S1"
-                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white disabled:bg-slate-100 font-mono"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface disabled:bg-slate-100 font-mono"
               />
             </div>
             <div className="space-y-1">
@@ -742,7 +742,7 @@ export default function StaffPlacementPage() {
               <select
                 value={batchStatus}
                 onChange={(e) => setBatchStatus(e.target.value as "OPEN" | "IN_PROGRESS" | "CLOSED")}
-                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface"
               >
                 <option value="OPEN">Đang mở đăng ký (OPEN)</option>
                 <option value="IN_PROGRESS">Đang diễn ra (IN_PROGRESS)</option>
@@ -760,7 +760,7 @@ export default function StaffPlacementPage() {
               value={batchName}
               onChange={(e) => setBatchName(e.target.value)}
               placeholder="VD: Đợt thực tập IOC Mùa Xuân 2027"
-              className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+              className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface"
             />
           </div>
 
@@ -773,7 +773,7 @@ export default function StaffPlacementPage() {
                 type="date"
                 value={batchStartDate}
                 onChange={(e) => setBatchStartDate(e.target.value)}
-                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface"
               />
             </div>
             <div className="space-y-1">
@@ -785,7 +785,7 @@ export default function StaffPlacementPage() {
                 value={batchEndDate}
                 min={batchStartDate || undefined}
                 onChange={(e) => setBatchEndDate(e.target.value)}
-                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface"
               />
             </div>
           </div>
@@ -804,7 +804,7 @@ export default function StaffPlacementPage() {
               value={batchDescription}
               onChange={(e) => setBatchDescription(e.target.value)}
               placeholder="Thông tin phạm vi, đối tượng học viên hoặc lịch nghiệm thu dự kiến..."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-surface"
             />
           </div>
 
