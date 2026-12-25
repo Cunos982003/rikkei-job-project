@@ -2,7 +2,6 @@ package com.example.profileservice.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -38,7 +37,13 @@ public class ExternalRecord {
     @Column(name = "payload", nullable = false, columnDefinition = "jsonb")
     private String payload;
 
-    @CreationTimestamp
     @Column(name = "synced_at", nullable = false)
     private OffsetDateTime syncedAt;
+
+    @PrePersist
+    void ensureSyncedAt() {
+        if (this.syncedAt == null) {
+            this.syncedAt = OffsetDateTime.now();
+        }
+    }
 }
