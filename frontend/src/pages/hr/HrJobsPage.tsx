@@ -263,6 +263,7 @@ export function HrJobsPage() {
             <option value="INTERN">Thực tập (Intern)</option>
             <option value="FRESHER">Fresher</option>
             <option value="JUNIOR">Junior</option>
+            <option value="MID">Mid-level</option>
             <option value="MIDDLE">Middle</option>
             <option value="SENIOR">Senior</option>
           </select>

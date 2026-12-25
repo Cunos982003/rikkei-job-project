@@ -47,7 +47,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.imageio.ImageIO;
 import java.awt.AlphaComposite;
@@ -99,6 +104,9 @@ public class CVService {
 
     @Autowired(required = false)
     private com.example.profileservice.repository.CandidateProfileRepository candidateProfileRepository;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     private static final int MAX_CVS_PER_USER = 5;
     private static final SectionType[] VALID_SECTION_TYPES = SectionType.values();
@@ -153,7 +161,8 @@ public class CVService {
     public Optional<CVDto> getCVByPublicToken(String publicToken) {
         return cvRepository.findByPublicTokenWithSections(publicToken)
                 .filter(CV::isPublic)
-                .map(this::toDto);
+                .filter(cv -> isProfilePublic(cv.getUserId()))
+                .map(this::toPublicDto);
     }
 
     @Transactional(readOnly = true)
@@ -339,14 +348,20 @@ public class CVService {
         }
         cv.setPdfUrl(null);
         cv = cvRepository.save(cv);
+        deleteStoredPublicPdfAfterCommit(cv.getId());
         return toDto(cv);
     }
 
     @Transactional
     public void deleteCV(UUID userId, UUID cvId) {
         CV cv = findCvOwnedByUser(cvId, userId);
-        deleteStoredPdf(cv.getId(), cv.getPdfUrl());
+        UUID deletedCvId = cv.getId();
+        String existingPdfUrl = cv.getPdfUrl();
         cvRepository.delete(cv);
+        runAfterCommit(() -> {
+            deleteStoredPdf(deletedCvId, existingPdfUrl);
+            deleteStoredPublicPdf(deletedCvId);
+        });
     }
 
     @Transactional
@@ -375,6 +390,7 @@ public class CVService {
 
         cv.setPdfUrl(null);
         cvRepository.save(cv);
+        deleteStoredPublicPdfAfterCommit(cv.getId());
 
         return toSectionDto(section);
     }
@@ -385,6 +401,7 @@ public class CVService {
         sectionRepository.deleteByCvIdAndSectionType(cvId, sectionType);
         cv.setPdfUrl(null);
         cvRepository.save(cv);
+        deleteStoredPublicPdfAfterCommit(cv.getId());
     }
 
     @Transactional
@@ -409,6 +426,7 @@ public class CVService {
         }
         cv.setPdfUrl(null);
         cvRepository.save(cv);
+        deleteStoredPublicPdfAfterCommit(cv.getId());
     }
 
     private String generateUniquePublicToken() {
@@ -436,6 +454,13 @@ public class CVService {
                 .sorted(Comparator.comparingInt(CVSection::getSortOrder))
                 .map(this::toSectionDto)
                 .collect(Collectors.toList()));
+        return dto;
+    }
+
+    private CVDto toPublicDto(CV cv) {
+        CVDto dto = toDto(cv);
+        dto.setPdfUrl(null);
+        dto.setHeaderOverride(maskHeaderPii(cv.getHeaderOverride()));
         return dto;
     }
 
@@ -524,60 +549,143 @@ public class CVService {
         return preview;
     }
 
-    @Transactional
+    private record PdfRenderSnapshot(
+            UUID cvId,
+            String title,
+            String targetPosition,
+            String publicToken,
+            String existingPdfUrl,
+            CVDto.ProfileHeader header,
+            List<CVDto.SectionPreviewData> leftSections,
+            List<CVDto.SectionPreviewData> rightSections
+    ) {}
+
+    private <T> T executeInTx(boolean readOnly, java.util.function.Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        template.setReadOnly(readOnly);
+        return template.execute(status -> action.get());
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private void deleteStoredPublicPdfAfterCommit(UUID cvId) {
+        runAfterCommit(() -> deleteStoredPublicPdf(cvId));
+    }
+
+    private PdfRenderSnapshot buildPdfRenderSnapshot(CV cv, boolean maskPii) {
+        CVDto.ProfileHeader header = resolveProfileHeader(cv);
+        if (maskPii) {
+            header = maskHeaderPii(header);
+        }
+        List<CVSection> includedSections = (cv.getSections() != null ? cv.getSections() : List.<CVSection>of())
+                .stream()
+                .filter(CVSection::isIncluded)
+                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
+                .toList();
+
+        List<CVDto.SectionPreviewData> leftSections = includedSections.stream()
+                .filter(s -> LEFT_COLUMN_SECTIONS.contains(s.getSectionType()))
+                .map(this::buildSectionPreview)
+                .toList();
+        List<CVDto.SectionPreviewData> rightSections = includedSections.stream()
+                .filter(s -> !LEFT_COLUMN_SECTIONS.contains(s.getSectionType()))
+                .map(this::buildSectionPreview)
+                .toList();
+
+        return new PdfRenderSnapshot(
+                cv.getId(),
+                cv.getTitle(),
+                cv.getTargetPosition(),
+                cv.getPublicToken(),
+                cv.getPdfUrl(),
+                header,
+                leftSections,
+                rightSections
+        );
+    }
+
     public CVDto.GeneratePDFResponse generatePDF(UUID userId, UUID cvId) throws IOException {
         return generatePDF(userId, cvId, null);
     }
 
-    @Transactional
     public CVDto.GeneratePDFResponse generatePDF(UUID userId, UUID cvId, String baseUrlOverride) throws IOException {
-        CV cv = findCvOwnedByUser(cvId, userId);
+        PdfRenderSnapshot snapshot = executeInTx(true, () -> {
+            CV cv = findCvOwnedByUser(cvId, userId);
+            return buildPdfRenderSnapshot(cv, false);
+        });
         String effectiveBase = resolvePublicBaseUrl(baseUrlOverride);
-        String publicUrl = effectiveBase + "/p/" + cv.getPublicToken();
+        String publicUrl = effectiveBase + "/p/" + snapshot.publicToken();
 
-        byte[] pdfBytes = renderTopCvPdfBytes(cv, publicUrl);
-        String objectName = storePdfBytes(cv.getId(), pdfBytes);
+        byte[] pdfBytes = renderTopCvPdfBytes(snapshot, publicUrl);
+        String objectName = storePdfBytes(snapshot.cvId(), pdfBytes);
+        deleteStoredPublicPdf(snapshot.cvId());
 
-        cv.setPdfUrl(objectName);
-        cvRepository.save(cv);
+        executeInTx(false, () -> {
+            CV cv = findCvOwnedByUser(cvId, userId);
+            cv.setPdfUrl(objectName);
+            cvRepository.save(cv);
+            return null;
+        });
 
         return CVDto.GeneratePDFResponse.builder()
-                .cvId(cv.getId())
+                .cvId(snapshot.cvId())
                 .pdfUrl(objectName)
                 .publicUrl(publicUrl)
                 .build();
     }
 
-    @Transactional
     public byte[] getOrGeneratePrivatePdfBytes(UUID userId, UUID cvId, String baseUrlOverride) throws IOException {
-        CV cv = findCvOwnedByUser(cvId, userId);
-        byte[] existing = loadStoredPdfBytes(cv.getId(), cv.getPdfUrl());
+        PdfRenderSnapshot snapshot = executeInTx(true, () -> {
+            CV cv = findCvOwnedByUser(cvId, userId);
+            return buildPdfRenderSnapshot(cv, false);
+        });
+        byte[] existing = loadStoredPdfBytes(snapshot.cvId(), snapshot.existingPdfUrl());
         if (existing != null) {
             return existing;
         }
-        String publicUrl = resolvePublicBaseUrl(baseUrlOverride) + "/p/" + cv.getPublicToken();
-        byte[] generated = renderTopCvPdfBytes(cv, publicUrl);
-        String objectName = storePdfBytes(cv.getId(), generated);
-        cv.setPdfUrl(objectName);
-        cvRepository.save(cv);
+        String publicUrl = resolvePublicBaseUrl(baseUrlOverride) + "/p/" + snapshot.publicToken();
+        byte[] generated = renderTopCvPdfBytes(snapshot, publicUrl);
+        String objectName = storePdfBytes(snapshot.cvId(), generated);
+        executeInTx(false, () -> {
+            CV cv = findCvOwnedByUser(cvId, userId);
+            cv.setPdfUrl(objectName);
+            cvRepository.save(cv);
+            return null;
+        });
         return generated;
     }
 
-    @Transactional
     public byte[] getOrGeneratePublicPdfBytes(String publicToken, String baseUrlOverride) throws IOException {
-        CV cv = cvRepository.findByPublicTokenWithSections(publicToken)
-                .filter(CV::isPublic)
-                .filter(found -> isProfilePublic(found.getUserId()))
-                .orElseThrow(() -> new ResourceNotFoundException("CV không tồn tại hoặc không công khai"));
-        byte[] existing = loadStoredPdfBytes(cv.getId(), cv.getPdfUrl());
+        PdfRenderSnapshot snapshot = executeInTx(true, () -> {
+            CV cv = cvRepository.findByPublicTokenWithSections(publicToken)
+                    .filter(CV::isPublic)
+                    .filter(found -> isProfilePublic(found.getUserId()))
+                    .orElseThrow(() -> new ResourceNotFoundException("CV không tồn tại hoặc không công khai"));
+            return buildPdfRenderSnapshot(cv, true);
+        });
+        byte[] existing = loadStoredPublicPdfBytes(snapshot.cvId());
         if (existing != null) {
             return existing;
         }
-        String publicUrl = resolvePublicBaseUrl(baseUrlOverride) + "/p/" + cv.getPublicToken();
-        byte[] generated = renderTopCvPdfBytes(cv, publicUrl);
-        String objectName = storePdfBytes(cv.getId(), generated);
-        cv.setPdfUrl(objectName);
-        cvRepository.save(cv);
+        String publicUrl = resolvePublicBaseUrl(baseUrlOverride) + "/p/" + snapshot.publicToken();
+        byte[] generated = renderTopCvPdfBytes(snapshot, publicUrl);
+        storePublicPdfBytes(snapshot.cvId(), generated);
         return generated;
     }
 
@@ -647,9 +755,61 @@ public class CVService {
         return root.resolve("cvs").resolve(cvId + ".pdf");
     }
 
+    private Path resolveLocalPublicPdfPath(UUID cvId) {
+        Path root = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
+                .toAbsolutePath()
+                .normalize();
+        return root.resolve("cvs").resolve(cvId + "-public.pdf");
+    }
+
+    private String storePublicPdfBytes(UUID cvId, byte[] pdfBytes) throws IOException {
+        String objectName = "cvs/" + cvId + "-public.pdf";
+        try {
+            minioFileUploadService.store(objectName, new ByteArrayInputStream(pdfBytes), "application/pdf");
+            return objectName;
+        } catch (Exception minioEx) {
+            log.warn("MinIO unavailable while storing public CV PDF {}, falling back to local storage: {}", cvId, minioEx.getMessage());
+            Path localPath = resolveLocalPublicPdfPath(cvId);
+            Files.createDirectories(localPath.getParent());
+            Files.write(localPath, pdfBytes);
+            return objectName;
+        }
+    }
+
+    private byte[] loadStoredPublicPdfBytes(UUID cvId) {
+        String objectName = "cvs/" + cvId + "-public.pdf";
+        try (InputStream is = minioFileUploadService.getObject(objectName)) {
+            return is.readAllBytes();
+        } catch (Exception ignored) {
+            // Fall back to local disk
+        }
+        Path localPath = resolveLocalPublicPdfPath(cvId);
+        if (Files.exists(localPath)) {
+            try {
+                return Files.readAllBytes(localPath);
+            } catch (IOException e) {
+                log.warn("Failed reading local public CV PDF {}: {}", localPath, e.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private void deleteStoredPublicPdf(UUID cvId) {
+        try {
+            minioFileUploadService.delete("cvs/" + cvId + "-public.pdf");
+        } catch (Exception e) {
+            log.debug("Could not delete public PDF from MinIO for CV {}: {}", cvId, e.getMessage());
+        }
+        try {
+            Files.deleteIfExists(resolveLocalPublicPdfPath(cvId));
+        } catch (IOException e) {
+            log.debug("Could not delete local public PDF for CV {}: {}", cvId, e.getMessage());
+        }
+    }
+
     // ==================== TopCV PDF Rendering ====================
 
-    private byte[] renderTopCvPdfBytes(CV cv, String publicUrl) throws IOException {
+    private byte[] renderTopCvPdfBytes(PdfRenderSnapshot snapshot, String publicUrl) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         PdfWriter writer = new PdfWriter(baos);
         PdfDocument pdfDoc = new PdfDocument(writer);
@@ -666,19 +826,9 @@ public class CVService {
         PdfFont boldFont = loadFont("fonts/DejaVuSans-Bold.ttf", "fonts/NotoSans-Vietnamese.ttf");
         document.setFont(regularFont);
 
-        CVDto.ProfileHeader header = resolveProfileHeader(cv);
-        List<CVSection> includedSections = (cv.getSections() != null ? cv.getSections() : List.<CVSection>of())
-                .stream()
-                .filter(CVSection::isIncluded)
-                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
-                .toList();
-
-        List<CVSection> leftSections = includedSections.stream()
-                .filter(s -> LEFT_COLUMN_SECTIONS.contains(s.getSectionType()))
-                .toList();
-        List<CVSection> rightSections = includedSections.stream()
-                .filter(s -> !LEFT_COLUMN_SECTIONS.contains(s.getSectionType()))
-                .toList();
+        CVDto.ProfileHeader header = snapshot.header();
+        List<CVDto.SectionPreviewData> leftSections = snapshot.leftSections();
+        List<CVDto.SectionPreviewData> rightSections = snapshot.rightSections();
 
         Table layoutTable = new Table(new UnitValue[]{
                 UnitValue.createPointValue(SIDEBAR_WIDTH),
@@ -695,7 +845,7 @@ public class CVService {
                 .setPaddingRight(16f)
                 .setVerticalAlignment(VerticalAlignment.TOP);
 
-        populateLeftSidebar(leftCell, cv, header, leftSections, regularFont, boldFont);
+        populateLeftSidebar(leftCell, snapshot.title(), snapshot.targetPosition(), header, leftSections, regularFont, boldFont);
 
         Cell rightCell = new Cell()
                 .setBorder(Border.NO_BORDER)
@@ -705,7 +855,7 @@ public class CVService {
                 .setPaddingRight(22f)
                 .setVerticalAlignment(VerticalAlignment.TOP);
 
-        populateRightMainColumn(rightCell, cv, rightSections, regularFont, boldFont);
+        populateRightMainColumn(rightCell, rightSections, regularFont, boldFont);
 
         layoutTable.addCell(leftCell);
         layoutTable.addCell(rightCell);
@@ -731,14 +881,15 @@ public class CVService {
 
     private void populateLeftSidebar(
             Cell leftCell,
-            CV cv,
+            String cvTitle,
+            String targetPosition,
             CVDto.ProfileHeader header,
-            List<CVSection> leftSections,
+            List<CVDto.SectionPreviewData> leftSections,
             PdfFont regularFont,
             PdfFont boldFont
     ) {
         // Circular Avatar
-        byte[] circularAvatar = buildCircularAvatarPng(header.getAvatarUrl(), header.getFullName());
+        byte[] circularAvatar = buildCircularAvatarPng(header != null ? header.getAvatarUrl() : null, header != null ? header.getFullName() : cvTitle);
         if (circularAvatar != null) {
             Image avatarImg = new Image(ImageDataFactory.create(circularAvatar))
                     .setWidth(84f)
@@ -749,7 +900,7 @@ public class CVService {
         }
 
         // Candidate Name
-        String displayName = hasText(header.getFullName()) ? header.getFullName() : cv.getTitle();
+        String displayName = (header != null && hasText(header.getFullName())) ? header.getFullName() : cvTitle;
         leftCell.add(new Paragraph(displayName)
                 .setFont(boldFont)
                 .setFontSize(14f)
@@ -758,7 +909,7 @@ public class CVService {
                 .setMarginBottom(3f));
 
         // Position / Headline
-        String roleTitle = hasText(cv.getTargetPosition()) ? cv.getTargetPosition() : header.getHeadline();
+        String roleTitle = hasText(targetPosition) ? targetPosition : (header != null ? header.getHeadline() : null);
         if (hasText(roleTitle)) {
             leftCell.add(new Paragraph(roleTitle)
                     .setFont(regularFont)
@@ -774,21 +925,22 @@ public class CVService {
         leftCell.add(createDividerLine(COLOR_SIDEBAR_LINE, 0.75f, 8f));
 
         // Contact Info Block
-        addSidebarContactRow(leftCell, "SĐT", header.getPhone(), regularFont, boldFont);
-        addSidebarContactRow(leftCell, "Ngày sinh", header.getDob(), regularFont, boldFont);
-        addSidebarContactRow(leftCell, "Email", header.getEmail(), regularFont, boldFont);
-        addSidebarContactRow(leftCell, "GitHub", header.getGithubUrl(), regularFont, boldFont);
-        addSidebarContactRow(leftCell, "Portfolio", header.getPortfolioUrl(), regularFont, boldFont);
-        addSidebarContactRow(leftCell, "Địa chỉ", header.getAddress(), regularFont, boldFont);
+        if (header != null) {
+            addSidebarContactRow(leftCell, "SĐT", header.getPhone(), regularFont, boldFont);
+            addSidebarContactRow(leftCell, "Ngày sinh", header.getDob(), regularFont, boldFont);
+            addSidebarContactRow(leftCell, "Email", header.getEmail(), regularFont, boldFont);
+            addSidebarContactRow(leftCell, "GitHub", header.getGithubUrl(), regularFont, boldFont);
+            addSidebarContactRow(leftCell, "Portfolio", header.getPortfolioUrl(), regularFont, boldFont);
+            addSidebarContactRow(leftCell, "Địa chỉ", header.getAddress(), regularFont, boldFont);
+        }
 
         // Left Sections (EDUCATION, SKILLS)
-        UUID userId = cv.getUserId();
-        for (CVSection section : leftSections) {
-            List<UUID> itemIds = parseItemIds(section.getItemIds());
+        for (CVDto.SectionPreviewData section : leftSections) {
             switch (section.getSectionType()) {
                 case EDUCATION -> {
-                    List<CVDto.EducationPreview> educations = profileDataService.getEducation(userId, itemIds);
-                    if (!educations.isEmpty()) {
+                    @SuppressWarnings("unchecked")
+                    List<CVDto.EducationPreview> educations = (List<CVDto.EducationPreview>) section.getData();
+                    if (educations != null && !educations.isEmpty()) {
                         leftCell.add(createTopCvSectionHeader("Học vấn", COLOR_SIDEBAR_PILL, COLOR_SIDEBAR_LINE, boldFont, 9.5f, 12f, SIDEBAR_CONTENT_WIDTH));
                         for (CVDto.EducationPreview edu : educations) {
                             if (hasText(edu.getMajor())) {
@@ -833,8 +985,9 @@ public class CVService {
                     }
                 }
                 case SKILLS -> {
-                    List<CVDto.SkillPreview> skills = profileDataService.getSkills(userId, itemIds);
-                    if (!skills.isEmpty()) {
+                    @SuppressWarnings("unchecked")
+                    List<CVDto.SkillPreview> skills = (List<CVDto.SkillPreview>) section.getData();
+                    if (skills != null && !skills.isEmpty()) {
                         leftCell.add(createTopCvSectionHeader("Kỹ năng", COLOR_SIDEBAR_PILL, COLOR_SIDEBAR_LINE, boldFont, 9.5f, 12f, SIDEBAR_CONTENT_WIDTH));
                         for (CVDto.SkillPreview skill : skills) {
                             boolean verified = skill.isVerified();
@@ -857,21 +1010,18 @@ public class CVService {
 
     private void populateRightMainColumn(
             Cell rightCell,
-            CV cv,
-            List<CVSection> rightSections,
+            List<CVDto.SectionPreviewData> rightSections,
             PdfFont regularFont,
             PdfFont boldFont
     ) {
-        UUID userId = cv.getUserId();
         boolean isFirst = true;
 
-        for (CVSection section : rightSections) {
-            List<UUID> itemIds = parseItemIds(section.getItemIds());
+        for (CVDto.SectionPreviewData section : rightSections) {
             float topGap = isFirst ? 0f : 12f;
 
             switch (section.getSectionType()) {
                 case SUMMARY -> {
-                    CVDto.SummaryPreview summary = profileDataService.getSummary(userId);
+                    CVDto.SummaryPreview summary = (CVDto.SummaryPreview) section.getData();
                     if (summary != null && hasText(summary.getSummary())) {
                         rightCell.add(createTopCvSectionHeader("Mục tiêu nghề nghiệp", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
                         isFirst = false;
@@ -889,8 +1039,9 @@ public class CVService {
                     }
                 }
                 case INTERNSHIP -> {
-                    List<CVDto.InternshipPreview> internships = profileDataService.getInternships(userId, itemIds);
-                    if (!internships.isEmpty()) {
+                    @SuppressWarnings("unchecked")
+                    List<CVDto.InternshipPreview> internships = (List<CVDto.InternshipPreview>) section.getData();
+                    if (internships != null && !internships.isEmpty()) {
                         rightCell.add(createTopCvSectionHeader("Kinh nghiệm làm việc / Thực tập", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
                         isFirst = false;
                         for (CVDto.InternshipPreview intern : internships) {
@@ -935,8 +1086,9 @@ public class CVService {
                     }
                 }
                 case CERTIFICATES -> {
-                    List<CVDto.CertificatePreview> certificates = profileDataService.getCertificates(userId, itemIds);
-                    if (!certificates.isEmpty()) {
+                    @SuppressWarnings("unchecked")
+                    List<CVDto.CertificatePreview> certificates = (List<CVDto.CertificatePreview>) section.getData();
+                    if (certificates != null && !certificates.isEmpty()) {
                         rightCell.add(createTopCvSectionHeader("Chứng chỉ", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
                         isFirst = false;
                         for (CVDto.CertificatePreview cert : certificates) {
@@ -968,8 +1120,9 @@ public class CVService {
                     }
                 }
                 case PROJECTS -> {
-                    List<CVDto.ProjectPreview> projects = profileDataService.getProjects(userId, itemIds);
-                    if (!projects.isEmpty()) {
+                    @SuppressWarnings("unchecked")
+                    List<CVDto.ProjectPreview> projects = (List<CVDto.ProjectPreview>) section.getData();
+                    if (projects != null && !projects.isEmpty()) {
                         rightCell.add(createTopCvSectionHeader("Dự án", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
                         isFirst = false;
                         for (CVDto.ProjectPreview proj : projects) {
@@ -1027,8 +1180,9 @@ public class CVService {
                     }
                 }
                 case BADGES -> {
-                    List<CVDto.BadgePreview> badges = profileDataService.getBadges(userId, itemIds);
-                    if (!badges.isEmpty()) {
+                    @SuppressWarnings("unchecked")
+                    List<CVDto.BadgePreview> badges = (List<CVDto.BadgePreview>) section.getData();
+                    if (badges != null && !badges.isEmpty()) {
                         rightCell.add(createTopCvSectionHeader("Huy hiệu", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
                         isFirst = false;
                         for (CVDto.BadgePreview badge : badges) {
