@@ -29,6 +29,8 @@ export function HrCandidatesPage() {
   const navigate = useNavigate();
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [searchInput, setSearchInput] = useState<string>("");
+  const [minScoreFilter, setMinScoreFilter] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<"score_desc" | "score_asc" | "name_asc">("score_desc");
   const [page, setPage] = useState<number>(0);
   const [pageSize] = useState<number>(20);
   const [responseTimeMs, setResponseTimeMs] = useState<number | null>(null);
@@ -105,7 +107,16 @@ export function HrCandidatesPage() {
     enabled: Boolean(effectiveJobId),
   });
 
-  const candidatesList: JobCandidateItem[] = candidatesData?.items || [];
+  const candidatesList: JobCandidateItem[] = useMemo(() => {
+    const raw = candidatesData?.items || [];
+    const list = minScoreFilter > 0 ? raw.filter((c) => (c.score ?? 0) >= minScoreFilter) : [...raw];
+    list.sort((a, b) => {
+      if (sortBy === "score_asc") return (a.score ?? 0) - (b.score ?? 0);
+      if (sortBy === "name_asc") return (a.fullName || "").localeCompare(b.fullName || "", "vi");
+      return (b.score ?? 0) - (a.score ?? 0);
+    });
+    return list;
+  }, [candidatesData?.items, minScoreFilter, sortBy]);
   const totalElements = candidatesData?.pagination?.totalElements || 0;
   const totalPages = candidatesData?.pagination?.totalPages || 0;
 
@@ -221,6 +232,40 @@ export function HrCandidatesPage() {
                   Quản lý shortlist / mời →
                 </button>
               )}
+            </div>
+          </div>
+
+          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="hr-cand-min-score" className="text-xs font-medium text-muted">
+                Điểm khớp tối thiểu:
+              </label>
+              <select
+                id="hr-cand-min-score"
+                value={minScoreFilter}
+                onChange={(e) => setMinScoreFilter(Number(e.target.value))}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-primary"
+              >
+                <option value={0}>Tất cả mức điểm</option>
+                <option value={50}>Từ 50% trở lên</option>
+                <option value={70}>Từ 70% trở lên</option>
+                <option value={85}>Từ 85% trở lên</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="hr-cand-sort" className="text-xs font-medium text-muted">
+                Sắp xếp:
+              </label>
+              <select
+                id="hr-cand-sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-primary"
+              >
+                <option value="score_desc">Độ phù hợp cao nhất</option>
+                <option value="score_asc">Độ phù hợp thấp nhất</option>
+                <option value="name_asc">Tên ứng viên A → Z</option>
+              </select>
             </div>
           </div>
         </CardContent>

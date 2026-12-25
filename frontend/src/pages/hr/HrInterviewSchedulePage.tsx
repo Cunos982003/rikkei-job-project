@@ -7,6 +7,7 @@ import {
   Clock,
   FileText,
   Mail,
+  Search,
   Send,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/Card";
@@ -77,6 +78,8 @@ export function HrInterviewSchedulePage() {
   }, [queryClient]);
 
   const [weekStart, setWeekStart] = useState<Date>(() => getMonday(new Date()));
+  const [appSearch, setAppSearch] = useState("");
+  const [appSort, setAppSort] = useState<"newest" | "oldest" | "email_asc">("newest");
   const [detailItem, setDetailItem] = useState<CompanyInterviewItem | null>(null);
   const [quickAddState, setQuickAddState] = useState<{
     isOpen: boolean;
@@ -235,7 +238,33 @@ export function HrInterviewSchedulePage() {
 
   const companyName = companyRes?.data?.name;
   const appsPageData = appsRes?.data;
-  const applications: RecruitmentStaffSummary[] = appsPageData?.content ?? [];
+  const rawApplications: RecruitmentStaffSummary[] = useMemo(
+    () => appsPageData?.content ?? [],
+    [appsPageData?.content]
+  );
+  const applications: RecruitmentStaffSummary[] = useMemo(() => {
+    const q = appSearch.trim().toLowerCase();
+    const list = q
+      ? rawApplications.filter((a) => {
+          const jobTitle = jobsById.get(a.jobId)?.title ?? "";
+          return (
+            (a.candidateEmail || "").toLowerCase().includes(q) ||
+            a.id.toLowerCase().includes(q) ||
+            jobTitle.toLowerCase().includes(q)
+          );
+        })
+      : [...rawApplications];
+    list.sort((a, b) => {
+      if (appSort === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (appSort === "email_asc") {
+        return (a.candidateEmail || "").localeCompare(b.candidateEmail || "", "vi");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [rawApplications, appSearch, appSort, jobsById]);
   const totalApplications = appsPageData?.totalElements ?? 0;
   const totalPages = appsPageData?.totalPages ?? 0;
 
@@ -324,25 +353,49 @@ export function HrInterviewSchedulePage() {
           </div>
         </div>
 
-        {/* Status Filter Chips */}
-        <div className="flex flex-wrap gap-2">
-          {FILTER_TABS.map((tab) => {
-            const active = statusFilter === tab.value;
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => setStatusFilter(tab.value)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                  active
-                    ? "bg-primary text-white border-primary shadow-xs"
-                    : "bg-surface text-foreground border-border hover:bg-slate-50"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        {/* Status Filter Chips + Search & Sort */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {FILTER_TABS.map((tab) => {
+              const active = statusFilter === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-primary text-white border-primary shadow-xs"
+                      : "bg-surface text-foreground border-border hover:bg-slate-50"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 sm:w-56">
+              <Search className="h-3.5 w-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={appSearch}
+                onChange={(e) => setAppSearch(e.target.value)}
+                placeholder="Tìm email ứng viên, JD, mã đơn..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Sắp xếp đơn ứng tuyển"
+              value={appSort}
+              onChange={(e) => setAppSort(e.target.value as typeof appSort)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="email_asc">Email A → Z</option>
+            </select>
+          </div>
         </div>
 
         <Card>

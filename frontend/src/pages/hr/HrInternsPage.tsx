@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Globe,
   FolderOpen,
+  Search,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { internshipsApi } from "@/api/endpoints/internships.api";
@@ -57,6 +58,9 @@ export default function HrInternsPage() {
   const navigate = useNavigate();
   const [selectedBatchKey, setSelectedBatchKey] = useState<string | null>(null);
   const [selectedJobKey, setSelectedJobKey] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "COMPLETED">("ALL");
+  const [sortBy, setSortBy] = useState<"name_asc" | "name_desc" | "batch_asc">("name_asc");
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["company", "interns"],
@@ -76,7 +80,40 @@ export default function HrInternsPage() {
     staleTime: 60_000,
   });
 
-  const interns = useMemo(() => data?.data ?? [], [data]);
+  const rawInterns = useMemo(() => data?.data ?? [], [data]);
+  const interns = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = rawInterns.filter((intern) => {
+      if (statusFilter !== "ALL") {
+        const st = (intern.status || "ACTIVE").toUpperCase();
+        if (statusFilter === "COMPLETED" && st !== "COMPLETED") return false;
+        if (statusFilter === "ACTIVE" && st === "COMPLETED") return false;
+      }
+      if (!q) return true;
+      return [
+        intern.internName,
+        intern.candidateName,
+        intern.candidateEmail,
+        intern.jobTitle,
+        intern.jobPosition,
+        intern.batchId,
+        intern.batchName,
+        intern.mentorEmail,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+    list.sort((a, b) => {
+      const nameA = a.internName || a.candidateName || "";
+      const nameB = b.internName || b.candidateName || "";
+      if (sortBy === "name_desc") return nameB.localeCompare(nameA, "vi");
+      if (sortBy === "batch_asc") return (a.batchId || "").localeCompare(b.batchId || "", "vi");
+      return nameA.localeCompare(nameB, "vi");
+    });
+    return list;
+  }, [rawInterns, searchQuery, statusFilter, sortBy]);
   const myJobsMap = useMemo(() => {
     const map = new Map<string, { title: string; position?: string; visibility?: string }>();
     for (const j of myJobsRes?.data?.items ?? []) {
@@ -227,7 +264,7 @@ export default function HrInternsPage() {
             Thử lại
           </button>
         </div>
-      ) : interns.length === 0 ? (
+      ) : rawInterns.length === 0 ? (
         <div className="text-center p-10 bg-white rounded-xl border border-dashed border-gray-300">
           <Users className="w-12 h-12 text-gray-400 mx-auto mb-3" />
           <h3 className="text-lg font-medium text-gray-900">Chưa có thực tập sinh nào</h3>
@@ -237,6 +274,46 @@ export default function HrInternsPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Thanh tìm kiếm, lọc trạng thái và sắp xếp */}
+          <div className="flex flex-col sm:flex-row gap-2.5 bg-surface p-3 rounded-xl border border-border">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm sinh viên, email, vị trí JD, đợt IOC, mentor..."
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái thực tập"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="ACTIVE">Đang thực tập</option>
+              <option value="COMPLETED">Đã hoàn thành</option>
+            </select>
+            <select
+              aria-label="Sắp xếp thực tập sinh"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="name_asc">Tên A → Z</option>
+              <option value="name_desc">Tên Z → A</option>
+              <option value="batch_asc">Theo đợt IOC</option>
+            </select>
+          </div>
+
+          {interns.length === 0 ? (
+            <div className="text-center p-8 bg-surface rounded-xl border border-dashed border-border text-sm text-muted">
+              Không tìm thấy thực tập sinh phù hợp với bộ lọc hiện tại.
+            </div>
+          ) : null}
+
           {/* KHUNG 1: CHỌN ĐỢT THỰC TẬP IOC */}
           <Card className="border-slate-200">
             <CardHeader className="bg-slate-50/80 border-b border-slate-200 py-3.5 px-5">

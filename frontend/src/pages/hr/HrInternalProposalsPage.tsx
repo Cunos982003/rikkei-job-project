@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Pencil,
   Mail,
+  Search,
   Send,
   BadgeDollarSign,
 } from "lucide-react";
@@ -165,6 +166,8 @@ export function HrInternalProposalsPage() {
   const currentUser = useAuthStore((s) => s.user);
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title_asc">("newest");
   const [page, setPage] = useState(0);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [rejectingProposal, setRejectingProposal] = useState<ProposalResponse | null>(null);
@@ -187,7 +190,29 @@ export function HrInternalProposalsPage() {
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
-  const proposals = proposalPage?.items ?? [];
+  const rawProposals = useMemo(() => proposalPage?.items ?? [], [proposalPage?.items]);
+  const proposals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? rawProposals.filter((p) =>
+          [p.title, p.jdDraft?.title, p.iocBatchId, p.mentorName, p.companyName]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(q)
+        )
+      : [...rawProposals];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.updatedAt || a.createdAt || 0).getTime() - new Date(b.updatedAt || b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.jdDraft?.title || a.title || "").localeCompare(b.jdDraft?.title || b.title || "", "vi");
+      }
+      return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [rawProposals, searchQuery, sortBy]);
   const pagination = proposalPage?.pagination;
 
   const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
@@ -356,32 +381,56 @@ export function HrInternalProposalsPage() {
         </div>
       </div>
 
-      {/* Filter pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        {[
-          { value: "ALL", label: "Tất cả" },
-          { value: "PENDING", label: "Chờ duyệt" },
-          { value: "IN_DISCUSSION", label: "Đang trao đổi" },
-          { value: "ACCEPTED", label: "Đã tạo JD Private" },
-          { value: "REJECTED", label: "Đã từ chối" },
-        ].map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => {
-              setStatusFilter(tab.value);
-              setPage(0);
-            }}
-            className={cn(
-              "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
-              statusFilter === tab.value
-                ? "bg-primary text-white border-primary"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-            )}
+      {/* Filter pills + Search & Sort */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { value: "ALL", label: "Tất cả" },
+            { value: "PENDING", label: "Chờ duyệt" },
+            { value: "IN_DISCUSSION", label: "Đang trao đổi" },
+            { value: "ACCEPTED", label: "Đã tạo JD Private" },
+            { value: "REJECTED", label: "Đã từ chối" },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => {
+                setStatusFilter(tab.value);
+                setPage(0);
+              }}
+              className={cn(
+                "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+                statusFilter === tab.value
+                  ? "bg-primary text-white border-primary"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tiêu đề JD, đợt IOC, mentor..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+            />
+          </div>
+          <select
+            aria-label="Sắp xếp đề xuất thực tập nội bộ"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none focus:border-primary sm:w-44"
           >
-            {tab.label}
-          </button>
-        ))}
+            <option value="newest">Cập nhật mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+            <option value="title_asc">Tiêu đề A → Z</option>
+          </select>
+        </div>
       </div>
 
       {isLoading ? (

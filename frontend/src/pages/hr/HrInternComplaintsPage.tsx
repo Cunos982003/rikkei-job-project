@@ -11,6 +11,7 @@ import {
   Eye,
   Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
   UserCheck,
   UserMinus,
@@ -86,6 +87,9 @@ function formatDateTime(value?: string | null): string {
 export function HrInternComplaintsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
+  const [keyword, setKeyword] = useState("");
+  const [violationFilter, setViolationFilter] = useState<ViolationType | "">("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title_asc">("newest");
   const [selectedComplaint, setSelectedComplaint] = useState<InternComplaintResponse | null>(null);
   const [cancellingComplaint, setCancellingComplaint] = useState<InternComplaintResponse | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -160,20 +164,38 @@ export function HrInternComplaintsPage() {
   }, [complaints]);
 
   const filteredComplaints = useMemo(() => {
-    if (activeTab === "ALL") return complaints;
-    if (activeTab === "PENDING_STAFF_REVIEW") {
-      return complaints.filter((c) => c.status === "PENDING_STAFF_REVIEW");
-    }
-    if (activeTab === "IN_PROGRESS") {
-      return complaints.filter((c) => IN_PROGRESS_STATUSES.includes(c.status));
-    }
-    if (activeTab === "EXECUTED") {
-      return complaints.filter((c) => c.status === "EXECUTED");
-    }
-    return complaints.filter(
-      (c) => c.status === "REJECTED_BY_STAFF" || c.status === "CANCELLED"
-    );
-  }, [complaints, activeTab]);
+    const q = keyword.trim().toLowerCase();
+    const list = complaints.filter((c) => {
+      if (activeTab === "PENDING_STAFF_REVIEW" && c.status !== "PENDING_STAFF_REVIEW") return false;
+      if (activeTab === "IN_PROGRESS" && !IN_PROGRESS_STATUSES.includes(c.status)) return false;
+      if (activeTab === "EXECUTED" && c.status !== "EXECUTED") return false;
+      if (activeTab === "CLOSED" && c.status !== "REJECTED_BY_STAFF" && c.status !== "CANCELLED") return false;
+      if (violationFilter && (c.effectiveViolationType || c.violationType) !== violationFilter) return false;
+      if (!q) return true;
+      return [
+        c.title,
+        c.jobTitle,
+        c.iocBatchId,
+        c.violatingUserName,
+        c.violatingUserEmail,
+        c.mentorName,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.title || "").localeCompare(b.title || "", "vi");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [complaints, activeTab, keyword, violationFilter, sortBy]);
 
   const resetCreateForm = () => {
     setSelectedJobId("");
@@ -308,34 +330,71 @@ export function HrInternComplaintsPage() {
         </Card>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTER_TABS.map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={cn(
-                "px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer flex items-center gap-2 border",
-                active
-                  ? "bg-primary text-white border-primary shadow-xs"
-                  : "bg-surface text-foreground border-border hover:bg-slate-50"
-              )}
-            >
-              <span>{tab.label}</span>
-              <span
+      {/* Filter Tabs + Search, Violation Filter & Sort */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {FILTER_TABS.map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
                 className={cn(
-                  "text-xs px-1.5 py-0.5 rounded-full font-semibold",
-                  active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                  "px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer flex items-center gap-2 border",
+                  active
+                    ? "bg-primary text-white border-primary shadow-xs"
+                    : "bg-surface text-foreground border-border hover:bg-slate-50"
                 )}
               >
-                {counts[tab.key]}
-              </span>
-            </button>
-          );
-        })}
+                <span>{tab.label}</span>
+                <span
+                  className={cn(
+                    "text-xs px-1.5 py-0.5 rounded-full font-semibold",
+                    active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                  )}
+                >
+                  {counts[tab.key]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Tìm tiêu đề, học viên, JD..."
+              className="w-full rounded-xl border border-border bg-surface text-foreground pl-9 pr-3 py-2 text-xs outline-none focus:border-primary"
+            />
+          </div>
+          <select
+            aria-label="Lọc loại vi phạm"
+            value={violationFilter}
+            onChange={(e) => setViolationFilter(e.target.value as ViolationType | "")}
+            className="rounded-xl border border-border bg-surface text-foreground px-3 py-2 text-xs outline-none focus:border-primary"
+          >
+            <option value="">Tất cả loại vi phạm</option>
+            {(Object.keys(VIOLATION_META) as ViolationType[]).map((vt) => (
+              <option key={vt} value={vt}>
+                {VIOLATION_META[vt].label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Sắp xếp khiếu nại"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-xl border border-border bg-surface text-foreground px-3 py-2 text-xs outline-none focus:border-primary"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+            <option value="title_asc">Tiêu đề A → Z</option>
+          </select>
+        </div>
       </div>
 
       {/* Complaint List */}

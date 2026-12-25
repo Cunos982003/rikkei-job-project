@@ -40,6 +40,7 @@ export function HrSentInvitationsPage() {
   const location = useLocation();
   const [statusFilter, setStatusFilter] = useState<InvitationFilter>("ALL");
   const [searchTerm, setSearchTerm] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "email_asc">("newest");
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [slotActionState, setSlotActionState] = useState<{
     invitation: CompanyInterviewInvitationItem | null;
@@ -109,7 +110,7 @@ export function HrSentInvitationsPage() {
 
   const filteredInvitations = useMemo(() => {
     const normalized = searchTerm.trim().toLowerCase();
-    return invitations.filter((item) => {
+    const list = invitations.filter((item) => {
       if (statusFilter !== "ALL" && item.invitationStatus !== statusFilter) {
         return false;
       }
@@ -122,7 +123,17 @@ export function HrSentInvitationsPage() {
         jobTitle.toLowerCase().includes(normalized)
       );
     });
-  }, [invitations, statusFilter, searchTerm, jobsById]);
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.sentAt || 0).getTime() - new Date(b.sentAt || 0).getTime();
+      }
+      if (sortBy === "email_asc") {
+        return (a.candidateEmail || "").localeCompare(b.candidateEmail || "", "vi");
+      }
+      return new Date(b.sentAt || 0).getTime() - new Date(a.sentAt || 0).getTime();
+    });
+    return list;
+  }, [invitations, statusFilter, searchTerm, jobsById, sortBy]);
 
   const companyName = companyRes?.data?.name;
 
@@ -173,6 +184,16 @@ export function HrSentInvitationsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Sắp xếp lời mời phỏng vấn"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-xl bg-surface border border-border px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary/60"
+            >
+              <option value="newest">Mới gửi nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="email_asc">Email ứng viên A → Z</option>
+            </select>
             <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/40 text-amber-600 whitespace-nowrap">
               Chờ chọn: {countsByStatus.PENDING_CANDIDATE}
             </span>

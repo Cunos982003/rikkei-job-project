@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,7 @@ import {
   ArrowRight,
   GraduationCap,
   Lock,
+  Search,
 } from "lucide-react";
 import { hrJobsApi, type JobListItem } from "@/api/endpoints/hrJobs.api";
 import { internshipsApi } from "@/api/endpoints/internships.api";
@@ -26,6 +27,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function HrIocPage() {
   const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [sortBy, setSortBy] = useState<"newest" | "title_asc" | "deadline_asc">("newest");
 
   const {
     data: jobsRes,
@@ -48,23 +52,46 @@ export default function HrIocPage() {
     staleTime: 30_000,
   });
 
-  const internshipJobs = useMemo<JobListItem[]>(() => {
+  const allInternshipJobs = useMemo<JobListItem[]>(() => {
     const items = jobsRes?.items ?? [];
     return items.filter((job) => job.type === "INTERNSHIP");
   }, [jobsRes]);
 
+  const internshipJobs = useMemo<JobListItem[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = allInternshipJobs.filter((job) => {
+      if (statusFilter !== "ALL" && job.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        (job.title || "").toLowerCase().includes(q) ||
+        (job.position || "").toLowerCase().includes(q) ||
+        (job.city || "").toLowerCase().includes(q)
+      );
+    });
+    list.sort((a, b) => {
+      if (sortBy === "title_asc") return (a.title || "").localeCompare(b.title || "", "vi");
+      if (sortBy === "deadline_asc") {
+        const da = a.deadline ? new Date(a.deadline).getTime() : Number.MAX_SAFE_INTEGER;
+        const db = b.deadline ? new Date(b.deadline).getTime() : Number.MAX_SAFE_INTEGER;
+        return da - db;
+      }
+      return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+    });
+    return list;
+  }, [allInternshipJobs, searchQuery, statusFilter, sortBy]);
+
   const internsCount = internsRes?.data?.length ?? 0;
 
   const stats = useMemo(() => {
-    const approved = internshipJobs.filter((j) => j.status === "APPROVED").length;
-    const pending = internshipJobs.filter((j) => j.status === "PENDING").length;
+    const approved = allInternshipJobs.filter((j) => j.status === "APPROVED").length;
+    const pending = allInternshipJobs.filter((j) => j.status === "PENDING").length;
     return {
-      totalJobs: internshipJobs.length,
+      totalJobs: allInternshipJobs.length,
       approved,
       pending,
       totalInterns: internsCount,
     };
-  }, [internshipJobs, internsCount]);
+  }, [allInternshipJobs, internsCount]);
 
   return (
     <div className="w-full space-y-4">
@@ -181,19 +208,56 @@ export default function HrIocPage() {
 
       {/* Danh sách tin nhu cầu thực tập */}
       <Card className="border-border overflow-hidden">
-        <CardHeader className="bg-slate-50/70 border-b border-border py-3 px-5 flex flex-row items-center justify-between">
-          <CardTitle className="text-sm font-semibold text-foreground">
-            Danh sách tin đăng nhu cầu thực tập ({internshipJobs.length})
-          </CardTitle>
-          <button
-            type="button"
-            onClick={() => refetchJobs()}
-            disabled={isJobsFetching}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isJobsFetching ? "animate-spin" : ""}`} />
-            Làm mới
-          </button>
+        <CardHeader className="bg-slate-50/70 border-b border-border py-3 px-5 space-y-2.5">
+          <div className="flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-sm font-semibold text-foreground">
+              Danh sách tin đăng nhu cầu thực tập ({internshipJobs.length}/{allInternshipJobs.length})
+            </CardTitle>
+            <button
+              type="button"
+              onClick={() => refetchJobs()}
+              disabled={isJobsFetching}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isJobsFetching ? "animate-spin" : ""}`} />
+              Làm mới
+            </button>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm tiêu đề, vị trí, địa điểm..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái tin thực tập"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="APPROVED">Đã duyệt</option>
+              <option value="PENDING">Chờ duyệt</option>
+              <option value="DRAFT">Bản nháp</option>
+              <option value="REJECTED">Bị trả lại</option>
+              <option value="CLOSED">Đã đóng</option>
+            </select>
+            <select
+              aria-label="Sắp xếp tin thực tập"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="title_asc">Tiêu đề A → Z</option>
+              <option value="deadline_asc">Hạn nộp gần nhất</option>
+            </select>
+          </div>
         </CardHeader>
 
         <CardContent className="p-0">

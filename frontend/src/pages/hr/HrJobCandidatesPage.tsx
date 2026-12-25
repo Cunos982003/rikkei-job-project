@@ -37,6 +37,7 @@ export function HrJobCandidatesPage() {
   } | null>(null);
   const [skillInput, setSkillInput] = useState("");
   const [keywordInput, setKeywordInput] = useState("");
+  const [sortBy, setSortBy] = useState<"score_desc" | "score_asc" | "name_asc">("score_desc");
   const [pageSize, setPageSize] = useState(20);
   const [tab, setTab] = useState<"candidates" | "shortlist">("candidates");
   const [inviteCandidate, setInviteCandidate] = useState<{ userId: string; name: string } | null>(null);
@@ -176,7 +177,16 @@ export function HrJobCandidatesPage() {
     setPage(0);
   };
 
-  const candidates = candidatesQuery.data?.items ?? [];
+  const candidates = useMemo(() => {
+    const raw = candidatesQuery.data?.items ?? [];
+    const list = [...raw];
+    list.sort((a, b) => {
+      if (sortBy === "score_asc") return (a.score ?? 0) - (b.score ?? 0);
+      if (sortBy === "name_asc") return (a.fullName || "").localeCompare(b.fullName || "", "vi");
+      return (b.score ?? 0) - (a.score ?? 0);
+    });
+    return list;
+  }, [candidatesQuery.data?.items, sortBy]);
   const pagination = candidatesQuery.data?.pagination;
   const totalElements = pagination?.totalElements ?? 0;
   const totalPages = pagination?.totalPages ?? (totalElements > 0 ? Math.ceil(totalElements / pageSize) : 0);
@@ -206,7 +216,8 @@ export function HrJobCandidatesPage() {
         )}
       </div>
 
-      <div className="flex gap-2 border-b border-border">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
+        <div className="flex gap-2">
         <button
           type="button"
           onClick={() => setTab("candidates")}
@@ -231,6 +242,24 @@ export function HrJobCandidatesPage() {
           <Heart className="mr-2 inline h-4 w-4" />
           Danh sách quan tâm
         </button>
+        </div>
+        {tab === "candidates" && (
+          <div className="flex items-center gap-2 pb-1.5">
+            <label htmlFor="hr-job-cand-sort" className="text-xs font-medium text-muted">
+              Sắp xếp:
+            </label>
+            <select
+              id="hr-job-cand-sort"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="score_desc">Độ phù hợp cao nhất</option>
+              <option value="score_asc">Độ phù hợp thấp nhất</option>
+              <option value="name_asc">Tên ứng viên A → Z</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {tab === "candidates" ? (
