@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -11,6 +11,7 @@ import {
   DollarSign,
   Gift,
   MapPin,
+  Search,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -62,6 +63,9 @@ export function CandidateOffersPage() {
   const { user } = useAuthStore();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | OfferStatus>("ALL");
+  const [sortBy, setSortBy] = useState<"newest" | "salary_desc" | "deadline_asc">("newest");
   const [acceptTarget, setAcceptTarget] = useState<OfferItem | null>(null);
   const [declineTarget, setDeclineTarget] = useState<OfferItem | null>(null);
   const [declineReason, setDeclineReason] = useState("");
@@ -109,7 +113,33 @@ export function CandidateOffersPage() {
     },
   });
 
-  const offers = data?.data ?? [];
+  const offers = useMemo(() => data?.data ?? [], [data?.data]);
+
+  const filteredOffers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = offers.filter((offer) => {
+      const deadlineMs = new Date(offer.responseDeadline).getTime();
+      const effectiveStatus: OfferStatus =
+        offer.status === "EXPIRED" || (offer.status === "SENT" && deadlineMs <= nowMs)
+          ? "EXPIRED"
+          : offer.status;
+      if (statusFilter !== "ALL" && effectiveStatus !== statusFilter) return false;
+      if (!q) return true;
+      return [offer.position, offer.companyName, offer.workLocation]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+    list.sort((a, b) => {
+      if (sortBy === "salary_desc") return (b.salary ?? 0) - (a.salary ?? 0);
+      if (sortBy === "deadline_asc") {
+        return new Date(a.responseDeadline || 0).getTime() - new Date(b.responseDeadline || 0).getTime();
+      }
+      return new Date(b.createdAt || b.responseDeadline || 0).getTime() - new Date(a.createdAt || a.responseDeadline || 0).getTime();
+    });
+    return list;
+  }, [offers, searchQuery, statusFilter, sortBy, nowMs]);
 
   const handleDeclineSubmit = () => {
     if (!declineTarget) return;
@@ -164,8 +194,51 @@ export function CandidateOffersPage() {
           }
         />
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2.5 bg-surface p-3 rounded-xl border border-border">
+            <div className="relative flex-1">
+              <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm theo vị trí, doanh nghiệp, địa điểm..."
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái Offer"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="SENT">Chờ phản hồi</option>
+              <option value="ACCEPTED">Đã chấp nhận</option>
+              <option value="DECLINED">Đã từ chối</option>
+              <option value="EXPIRED">Đã hết hạn</option>
+            </select>
+            <select
+              aria-label="Sắp xếp thư mời nhận việc"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="salary_desc">Mức lương cao nhất</option>
+              <option value="deadline_asc">Hạn phản hồi gần nhất</option>
+            </select>
+          </div>
+
+          {filteredOffers.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-xs text-muted">
+                Không có thư mời nhận việc nào khớp với bộ lọc hiện tại.
+              </CardContent>
+            </Card>
+          ) : (
         <div className="grid gap-5">
-          {offers.map((offer) => {
+          {filteredOffers.map((offer) => {
             const deadlineMs = new Date(offer.responseDeadline).getTime();
             const remainingMs = deadlineMs - nowMs;
             const isExpiredNow = offer.status === "EXPIRED" || (offer.status === "SENT" && remainingMs <= 0);
@@ -308,6 +381,8 @@ export function CandidateOffersPage() {
               </Card>
             );
           })}
+        </div>
+          )}
         </div>
       )}
 

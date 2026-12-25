@@ -29,6 +29,7 @@ export function StaffContactRequestsPage() {
   const [searchQuery, setSearchQuery] = useState(
     searchParams.get("q") || ""
   );
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "status">("newest");
   const [page, setPage] = useState(() => parseInt(searchParams.get("page") || "0", 10));
   const pageSize = 10;
 
@@ -40,16 +41,27 @@ export function StaffContactRequestsPage() {
 
   const requests: ContactRequest[] = useMemo(() => data?.data || [], [data?.data]);
 
-  // Client-side filtering for search query
+  // Client-side filtering & sorting
   const filteredRequests = useMemo(() => {
-    if (!searchQuery) return requests;
-    const query = searchQuery.toLowerCase();
-    return requests.filter(req =>
-      req.reason.toLowerCase().includes(query) ||
-      req.userId.toLowerCase().includes(query) ||
-      req.companyId.toLowerCase().includes(query)
-    );
-  }, [requests, searchQuery]);
+    const query = searchQuery.trim().toLowerCase();
+    const list = query
+      ? requests.filter(req =>
+          req.reason.toLowerCase().includes(query) ||
+          req.userId.toLowerCase().includes(query) ||
+          req.companyId.toLowerCase().includes(query)
+        )
+      : [...requests];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "status") {
+        return (a.status || "").localeCompare(b.status || "");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [requests, searchQuery, sortBy]);
 
   const [rejectModal, setRejectModal] = useState<{ id: string; reason: string } | null>(null);
   const [rejectError, setRejectError] = useState("");
@@ -146,12 +158,22 @@ export function StaffContactRequestsPage() {
             <select
               value={statusFilter}
               onChange={(e) => handleStatusChange(e.target.value as ContactRequestStatus | "")}
-              className="border border-border rounded-lg px-3 py-2 text-sm w-full sm:w-48"
+              className="border border-border rounded-lg px-3 py-2 text-sm bg-surface text-foreground w-full sm:w-44"
             >
               <option value="">Tất cả trạng thái</option>
               <option value="PENDING">Chờ duyệt</option>
               <option value="APPROVED">Đã duyệt</option>
               <option value="REJECTED">Đã từ chối</option>
+            </select>
+            <select
+              aria-label="Sắp xếp yêu cầu mở liên hệ"
+              value={sortBy}
+              onChange={(e) => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}
+              className="border border-border rounded-lg px-3 py-2 text-sm bg-surface text-foreground w-full sm:w-44"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="status">Theo trạng thái</option>
             </select>
           </div>
 

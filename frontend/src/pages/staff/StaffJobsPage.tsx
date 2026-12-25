@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/common/Card";
@@ -24,6 +24,7 @@ import {
   Layers,
   MessageSquare,
   Loader2,
+  Search,
 } from "lucide-react";
 import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
@@ -67,8 +68,11 @@ export function StaffJobsPage() {
   // Tabs trạng thái: PENDING (mặc định), APPROVED, REJECTED
   const [activeTab, setActiveTab] = useState<StaffJobTab>("PENDING");
 
-  // Lọc theo doanh nghiệp
+  // Lọc theo doanh nghiệp, phạm vi, tìm kiếm & sắp xếp
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [visibilityFilter, setVisibilityFilter] = useState<"ALL" | "PUBLIC" | "PRIVATE">("ALL");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title_asc" | "deadline_asc">("newest");
 
   // Modal từ chối
   const [rejectingJob, setRejectingJob] = useState<JobResponse | null>(null);
@@ -136,7 +140,36 @@ export function StaffJobsPage() {
     refetchOnWindowFocus: true,
   });
 
-  const jobs: JobResponse[] = jobsResponse?.items || [];
+  const jobs: JobResponse[] = useMemo(() => {
+    const raw = jobsResponse?.items || [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = raw.filter((j) => {
+      if (visibilityFilter === "PRIVATE" && j.visibility !== "PRIVATE") return false;
+      if (visibilityFilter === "PUBLIC" && j.visibility === "PRIVATE") return false;
+      if (!q) return true;
+      return (
+        (j.title || "").toLowerCase().includes(q) ||
+        (j.companyName || "").toLowerCase().includes(q) ||
+        (j.city || "").toLowerCase().includes(q) ||
+        (j.position || "").toLowerCase().includes(q)
+      );
+    });
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.title || "").localeCompare(b.title || "", "vi");
+      }
+      if (sortBy === "deadline_asc") {
+        const da = a.deadline ? new Date(a.deadline).getTime() : Number.MAX_SAFE_INTEGER;
+        const db = b.deadline ? new Date(b.deadline).getTime() : Number.MAX_SAFE_INTEGER;
+        return da - db;
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [jobsResponse?.items, searchQuery, visibilityFilter, sortBy]);
 
   // Mutation phê duyệt
   const approveMutation = useMutation({
@@ -279,16 +312,24 @@ export function StaffJobsPage() {
           </button>
         </div>
 
-        {/* Bộ lọc theo doanh nghiệp */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-          <label htmlFor="company-filter" className="text-xs font-medium text-muted whitespace-nowrap">
-            Doanh nghiệp:
-          </label>
+        {/* Bộ lọc theo doanh nghiệp, phạm vi, tìm kiếm & sắp xếp */}
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tiêu đề, công ty, vị trí..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+            />
+          </div>
           <select
             id="company-filter"
+            aria-label="Lọc theo doanh nghiệp"
             value={selectedCompanyId}
             onChange={(e) => setSelectedCompanyId(e.target.value)}
-            className="w-full sm:w-auto px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 sm:min-w-[220px]"
+            className="w-full sm:w-auto px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 sm:min-w-[180px]"
           >
             <option value="">Tất cả doanh nghiệp</option>
             {(companiesData || []).map((comp) => (
@@ -296,6 +337,27 @@ export function StaffJobsPage() {
                 {comp.name}
               </option>
             ))}
+          </select>
+          <select
+            aria-label="Lọc phạm vi tin"
+            value={visibilityFilter}
+            onChange={(e) => setVisibilityFilter(e.target.value as typeof visibilityFilter)}
+            className="px-2.5 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary"
+          >
+            <option value="ALL">Tất cả phạm vi</option>
+            <option value="PUBLIC">Công khai</option>
+            <option value="PRIVATE">Nội bộ (IOC)</option>
+          </select>
+          <select
+            aria-label="Sắp xếp tin tuyển dụng"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="px-2.5 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+            <option value="title_asc">Tiêu đề A → Z</option>
+            <option value="deadline_asc">Hạn nộp gần nhất</option>
           </select>
         </div>
       </div>

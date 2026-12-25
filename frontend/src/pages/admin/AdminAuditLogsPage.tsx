@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -75,6 +75,7 @@ export const AdminAuditLogsPage: React.FC = () => {
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "action_asc">("newest");
   const [page, setPage] = useState<number>(0);
 
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
@@ -113,7 +114,20 @@ export const AdminAuditLogsPage: React.FC = () => {
 
   const summary = summaryRes?.data;
   const logsPage = data?.data;
-  const items = logsPage?.items ?? [];
+  const items = useMemo(() => {
+    const raw = logsPage?.items ?? [];
+    const list = [...raw];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "action_asc") {
+        return (a.action || "").localeCompare(b.action || "");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [logsPage?.items, sortBy]);
   const pagination = logsPage?.pagination;
 
   const advancedFilterCount = [actorId.trim(), traceId.trim(), timePreset === "CUSTOM" && (from || to) ? "1" : ""].filter(Boolean).length;
@@ -331,6 +345,16 @@ export const AdminAuditLogsPage: React.FC = () => {
                   {pill.label}
                 </button>
               ))}
+              <select
+                aria-label="Sắp xếp nhật ký kiểm toán"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-foreground outline-none focus:border-primary"
+              >
+                <option value="newest">Mới nhất</option>
+                <option value="oldest">Cũ nhất</option>
+                <option value="action_asc">Hành động A → Z</option>
+              </select>
             </div>
           </div>
         </CardHeader>

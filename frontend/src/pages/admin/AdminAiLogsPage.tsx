@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -53,6 +53,7 @@ export const AdminAiLogsPage: React.FC = () => {
   const [status, setStatus] = useState<AiLogStatusType | "">("");
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "tokens_desc" | "latency_desc">("newest");
   const [page, setPage] = useState<number>(0);
   const [selectedLog, setSelectedLog] = useState<AiLogDto | null>(null);
 
@@ -86,7 +87,23 @@ export const AdminAiLogsPage: React.FC = () => {
 
   const summary = summaryRes?.data;
   const logPage = logsRes?.data;
-  const logs = logPage?.items ?? [];
+  const logs = useMemo(() => {
+    const raw = logPage?.items ?? [];
+    const list = [...raw];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "tokens_desc") {
+        return ((b.tokensIn ?? 0) + (b.tokensOut ?? 0)) - ((a.tokensIn ?? 0) + (a.tokensOut ?? 0));
+      }
+      if (sortBy === "latency_desc") {
+        return (b.latencyMs ?? 0) - (a.latencyMs ?? 0);
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [logPage?.items, sortBy]);
 
   const handleResetFilters = () => {
     setFeature("");
@@ -229,8 +246,21 @@ export const AdminAiLogsPage: React.FC = () => {
       {/* Filters */}
       <Card className="border-border">
         <CardContent className="p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-muted uppercase tracking-wider mb-3">
-            <Filter className="h-3.5 w-3.5" /> Bộ lọc nhật ký
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-muted uppercase tracking-wider">
+              <Filter className="h-3.5 w-3.5" /> Bộ lọc nhật ký
+            </div>
+            <select
+              aria-label="Sắp xếp nhật ký AI"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="tokens_desc">Token cao nhất</option>
+              <option value="latency_desc">Độ trễ cao nhất</option>
+            </select>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <select

@@ -13,6 +13,7 @@ import {
   Mail,
   MessageSquareText,
   RefreshCw,
+  Search,
   Video,
   XCircle,
 } from "lucide-react";
@@ -64,6 +65,9 @@ export function CandidateInterviewsPage() {
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
   const [selectedSlotByRound, setSelectedSlotByRound] = useState<Record<string, string>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTION" | "SCHEDULED" | "DONE">("ALL");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "round_asc">("newest");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -113,6 +117,35 @@ export function CandidateInterviewsPage() {
   });
 
   const interviews: CandidateInterviewItem[] = res?.data ?? EMPTY_INTERVIEWS;
+
+  const filteredInterviews = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = interviews.filter((item) => {
+      const schedStatus = item.schedule?.status;
+      if (statusFilter === "SCHEDULED" && schedStatus !== "SCHEDULED") return false;
+      if (statusFilter === "DONE" && schedStatus !== "DONE" && item.result === "PENDING") return false;
+      if (statusFilter === "ACTION" && (schedStatus === "SCHEDULED" || schedStatus === "DONE")) return false;
+      if (!q) return true;
+      return [
+        item.roundName,
+        item.jobId,
+        item.interviewerEmail,
+        item.note,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+    list.sort((a, b) => {
+      const ta = new Date(a.schedule?.startAt || a.slots?.[0]?.startAt || 0).getTime();
+      const tb = new Date(b.schedule?.startAt || b.slots?.[0]?.startAt || 0).getTime();
+      if (sortBy === "oldest") return ta - tb;
+      if (sortBy === "round_asc") return (a.roundName || "").localeCompare(b.roundName || "", "vi");
+      return tb - ta;
+    });
+    return list;
+  }, [interviews, searchQuery, statusFilter, sortBy]);
 
   const scheduledInterviews = useMemo(
     () =>
@@ -207,8 +240,50 @@ export function CandidateInterviewsPage() {
           </CardContent>
         </Card>
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2.5 bg-surface p-3 rounded-xl border border-border">
+            <div className="relative flex-1">
+              <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm vị trí, công ty, vòng phỏng vấn..."
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái phỏng vấn"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="ACTION">Chờ chọn lịch / Khác</option>
+              <option value="SCHEDULED">Đã chốt lịch</option>
+              <option value="DONE">Đã hoàn thành</option>
+            </select>
+            <select
+              aria-label="Sắp xếp lịch phỏng vấn"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="round_asc">Tên vòng A → Z</option>
+            </select>
+          </div>
+
+          {filteredInterviews.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-xs text-muted">
+                Không có lịch phỏng vấn nào khớp với bộ lọc hiện tại.
+              </CardContent>
+            </Card>
+          ) : (
         <div className="space-y-5">
-          {interviews.map((item) => {
+          {filteredInterviews.map((item) => {
             const activeSchedule =
               item.schedule &&
               (item.schedule.status === "SCHEDULED" || item.schedule.status === "DONE")
@@ -582,6 +657,8 @@ export function CandidateInterviewsPage() {
               </Card>
             );
           })}
+        </div>
+          )}
         </div>
       )}
     </div>

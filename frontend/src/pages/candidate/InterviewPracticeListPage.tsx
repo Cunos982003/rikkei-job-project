@@ -9,6 +9,7 @@ import {
   Briefcase,
   ChevronRight,
   Sparkles,
+  Search,
   Trash2,
   AlertCircle,
 } from "lucide-react";
@@ -37,6 +38,9 @@ export const InterviewPracticeListPage: React.FC = () => {
   const navigate = useNavigate();
   const [isSelectJobOpen, setIsSelectJobOpen] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "DONE" | "IN_PROGRESS">("ALL");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "score_desc">("newest");
 
   const {
     data: practices,
@@ -51,6 +55,27 @@ export const InterviewPracticeListPage: React.FC = () => {
   const [practiceToDelete, setPracticeToDelete] = useState<InterviewPracticeItem | null>(null);
   const storedCount = practices?.length ?? 0;
   const isAtStorageLimit = storedCount >= MAX_STORED_PRACTICES;
+
+  const filteredPractices = React.useMemo(() => {
+    const raw = practices ?? [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = raw.filter((item) => {
+      if (statusFilter === "DONE" && item.status !== "DONE") return false;
+      if (statusFilter === "IN_PROGRESS" && item.status === "DONE") return false;
+      if (!q) return true;
+      return (item.jobTitle || "").toLowerCase().includes(q) || item.id.toLowerCase().includes(q);
+    });
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "score_desc") {
+        return (b.overallScore ?? -1) - (a.overallScore ?? -1);
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [practices, searchQuery, statusFilter, sortBy]);
 
   const handleOpenCreateModal = () => {
     if (isAtStorageLimit) {
@@ -206,8 +231,49 @@ export const InterviewPracticeListPage: React.FC = () => {
           </div>
         </Card>
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2.5 bg-surface p-3 rounded-xl border border-border">
+            <div className="relative flex-1">
+              <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm theo tiêu đề vị trí (JD)..."
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Lọc trạng thái buổi luyện"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="DONE">Đã hoàn thành</option>
+              <option value="IN_PROGRESS">Đang luyện tập</option>
+            </select>
+            <select
+              aria-label="Sắp xếp buổi luyện phỏng vấn"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="score_desc">Điểm cao nhất</option>
+            </select>
+          </div>
+
+          {filteredPractices.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-xs text-muted">
+                Không có buổi luyện phỏng vấn nào khớp với bộ lọc hiện tại.
+              </CardContent>
+            </Card>
+          ) : (
         <div className="grid grid-cols-1 gap-4">
-          {practices.map((item: InterviewPracticeItem) => (
+          {filteredPractices.map((item: InterviewPracticeItem) => (
             <Card
               key={item.id}
               hoverable
@@ -273,6 +339,8 @@ export const InterviewPracticeListPage: React.FC = () => {
               </CardContent>
             </Card>
           ))}
+        </div>
+          )}
         </div>
       )}
 

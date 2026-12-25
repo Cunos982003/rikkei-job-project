@@ -25,6 +25,8 @@ export function StaffCandidatesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get("q") || "");
   const [classCode, setClassCode] = useState(() => searchParams.get("classCode") || "");
   const [status, setStatus] = useState(() => searchParams.get("status") || "PENDING");
+  const [sortBy, setSortBy] = useState<keyof StaffPendingReview>("submittedAt");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [currentPage, setCurrentPage] = useState(() => {
     const pg = searchParams.get("page");
     return pg ? parseInt(pg, 10) || 0 : 0;
@@ -69,10 +71,36 @@ export function StaffCandidatesPage() {
     placeholderData: keepPreviousData,
   });
 
-  const candidates: StaffPendingReview[] = useMemo(() =>
-    (response as any)?.items ??
-    (response as any)?.content ??
-    [], [response]);
+  const candidates: StaffPendingReview[] = useMemo(() => {
+    const raw: StaffPendingReview[] =
+      (response as any)?.items ??
+      (response as any)?.content ??
+      [];
+    const sorted = [...raw];
+    sorted.sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === "fullName") {
+        cmp = (a.fullName || "").localeCompare(b.fullName || "", "vi");
+      } else if (sortBy === "classCode") {
+        cmp = (a.classCode || "").localeCompare(b.classCode || "", "vi");
+      } else {
+        const ta = new Date(a.submittedAt || 0).getTime();
+        const tb = new Date(b.submittedAt || 0).getTime();
+        cmp = ta - tb;
+      }
+      return sortOrder === "asc" ? cmp : -cmp;
+    });
+    return sorted;
+  }, [response, sortBy, sortOrder]);
+
+  const handleSort = (field: keyof StaffPendingReview) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(field);
+      setSortOrder("asc");
+    }
+  };
   const totalElements =
     response?.pagination?.totalElements ??
     response?.totalElements ??
@@ -226,9 +254,9 @@ export function StaffCandidatesPage() {
             <>
               <StaffCandidateTable
                 candidates={candidates}
-                sortBy="submittedAt"
-                sortOrder="asc"
-                onSort={() => { }} // Sorting handled by API
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onSort={handleSort}
                 onRowClick={handleRowClick}
                 isLoading={false}
                 emptyMessage="Không có hồ sơ nào trong hàng chờ duyệt"

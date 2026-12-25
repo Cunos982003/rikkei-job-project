@@ -93,6 +93,7 @@ export function HrInterviewHistoryPage() {
   const [resultFilter, setResultFilter] = useState<HistoryResultFilter>("ALL");
   const [onlyWithVideo, setOnlyWithVideo] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "email_asc">("newest");
   const [playerItem, setPlayerItem] = useState<CompanyInterviewItem | null>(null);
   const [evaluatingItem, setEvaluatingItem] = useState<CompanyInterviewItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -172,7 +173,7 @@ export function HrInterviewHistoryPage() {
 
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return items.filter((item) => {
+    const list = items.filter((item) => {
       const roundRes: InterviewRoundResult = item.roundResult ?? "PENDING";
       if (resultFilter !== "ALL" && roundRes !== resultFilter) {
         return false;
@@ -190,7 +191,17 @@ export function HrInterviewHistoryPage() {
         (item.roundNote ?? "").toLowerCase().includes(q)
       );
     });
-  }, [items, resultFilter, onlyWithVideo, searchTerm, jobsById]);
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.startAt || 0).getTime() - new Date(b.startAt || 0).getTime();
+      }
+      if (sortBy === "email_asc") {
+        return (a.candidateEmail || "").localeCompare(b.candidateEmail || "", "vi");
+      }
+      return new Date(b.startAt || 0).getTime() - new Date(a.startAt || 0).getTime();
+    });
+    return list;
+  }, [items, resultFilter, onlyWithVideo, searchTerm, jobsById, sortBy]);
 
   const openApplicationDetail = (recruitmentId: string) => {
     navigate(`/hr/applications/${recruitmentId}`, {
@@ -307,6 +318,16 @@ export function HrInterviewHistoryPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              aria-label="Sắp xếp lịch sử phỏng vấn"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="email_asc">Email ứng viên A → Z</option>
+            </select>
             <button
               type="button"
               onClick={() => setOnlyWithVideo((prev) => !prev)}

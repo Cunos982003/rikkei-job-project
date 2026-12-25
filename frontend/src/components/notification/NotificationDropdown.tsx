@@ -51,6 +51,14 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
     },
   });
 
+  // Mutation: Xóa 1 thông báo
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => notificationApi.deleteNotification(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+    },
+  });
+
   const handleSelect = (item: NotificationItemType) => {
     if (!item.readAt && !item.isRead) {
       markAsReadMutation.mutate(item.id);
@@ -64,6 +72,11 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
   const handleMarkAsRead = (item: NotificationItemType, e: React.MouseEvent) => {
     e.stopPropagation();
     markAsReadMutation.mutate(item.id);
+  };
+
+  const handleDelete = (item: NotificationItemType, e: React.MouseEvent) => {
+    e.stopPropagation();
+    deleteMutation.mutate(item.id);
   };
 
   return (
@@ -165,6 +178,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
                 item={item}
                 onSelect={handleSelect}
                 onMarkAsRead={handleMarkAsRead}
+                onDelete={handleDelete}
               />
             </div>
           ))

@@ -37,7 +37,7 @@ import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { cn } from "../../utils/cn";
 
-type StaffTab = "ALL" | "STEP1" | "STEP2" | "IN_PROGRESS" | "COMPLETED";
+type StaffTab = "ALL" | "STEP1" | "STEP2" | "IN_PROGRESS" | "COMPLETED" | "RESTRICTIONS";
 
 const STAFF_TABS: { key: StaffTab; label: string }[] = [
   { key: "ALL", label: "Tất cả" },
@@ -45,6 +45,7 @@ const STAFF_TABS: { key: StaffTab; label: string }[] = [
   { key: "STEP2", label: "Chờ duyệt phương án (Vòng 2)" },
   { key: "IN_PROGRESS", label: "Chờ Mentor / Lỗi thực thi" },
   { key: "COMPLETED", label: "Đã hoàn tất" },
+  { key: "RESTRICTIONS", label: "Hạn chế kỷ luật" },
 ];
 
 const TERMINAL_STATUSES = new Set<ComplaintStatus>([
@@ -79,6 +80,8 @@ export function StaffInternComplaintsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<StaffTab>("ALL");
   const [keyword, setKeyword] = useState("");
+  const [violationFilter, setViolationFilter] = useState<ViolationType | "">("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title_asc">("newest");
   const [timelineComplaint, setTimelineComplaint] = useState<InternComplaintResponse | null>(null);
 
   // Step 1 Review Modal
@@ -110,6 +113,26 @@ export function StaffInternComplaintsPage() {
     queryFn: async () => (await internComplaintsApi.listStaffComplaints({ size: 100 })).data?.items ?? [],
   });
 
+  const {
+    data: restrictions = [],
+    isLoading: isRestrictionsLoading,
+    refetch: refetchRestrictions,
+  } = useQuery({
+    queryKey: ["staff", "intern-restrictions"],
+    queryFn: async () => (await internComplaintsApi.listActiveRestrictions()).data ?? [],
+  });
+
+  const liftRestrictionMutation = useMutation({
+    mutationFn: (id: string) => internComplaintsApi.liftRestriction(id),
+    onSuccess: () => {
+      toast.success("Đã gỡ bỏ hạn chế thực tập cho học viên.");
+      void queryClient.invalidateQueries({ queryKey: ["staff", "intern-restrictions"] });
+    },
+    onError: (err: unknown) => {
+      toast.error(extractError(err, "Không thể gỡ bỏ hạn chế thực tập.").message);
+    },
+  });
+
   const counts = useMemo(() => {
     let step1 = 0;
     let step2 = 0;
@@ -128,12 +151,19 @@ export function StaffInternComplaintsPage() {
         completed++;
       }
     }
-    return { ALL: complaints.length, STEP1: step1, STEP2: step2, IN_PROGRESS: inProgress, COMPLETED: completed };
-  }, [complaints]);
+    return {
+      ALL: complaints.length,
+      STEP1: step1,
+      STEP2: step2,
+      IN_PROGRESS: inProgress,
+      COMPLETED: completed,
+      RESTRICTIONS: restrictions.length,
+    };
+  }, [complaints, restrictions.length]);
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    return complaints.filter((c) => {
+    const list = complaints.filter((c) => {
       if (activeTab === "STEP1" && c.status !== "PENDING_STAFF_REVIEW") return false;
       if (activeTab === "STEP2" && c.status !== "PENDING_STAFF_APPROVAL") return false;
       if (
@@ -145,6 +175,9 @@ export function StaffInternComplaintsPage() {
         return false;
       }
       if (activeTab === "COMPLETED" && !TERMINAL_STATUSES.has(c.status)) return false;
+      if (violationFilter && (c.effectiveViolationType || c.violationType) !== violationFilter) {
+        return false;
+      }
 
       if (!q) return true;
       const haystack = [
@@ -163,7 +196,40 @@ export function StaffInternComplaintsPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [complaints, activeTab, keyword]);
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.title || "").localeCompare(b.title || "", "vi");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [complaints, activeTab, keyword, violationFilter, sortBy]);
+
+  const filteredRestrictions = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    const list = q
+      ? restrictions.filter((r) =>
+          [r.userId, r.restrictionType, r.scopeBatchId, r.reason]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(q)
+        )
+      : [...restrictions];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.userId || "").localeCompare(b.userId || "");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [restrictions, keyword, sortBy]);
 
   const openStep1Modal = (c: InternComplaintResponse) => {
     setStep1Target(c);
@@ -377,20 +443,109 @@ export function StaffInternComplaintsPage() {
           })}
         </div>
 
-        <div className="relative w-full lg:w-72">
-          <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="Tìm công ty, học viên, mentor, JD..."
-            className="w-full rounded-xl border border-border bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="relative flex-1 lg:w-64">
+            <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Tìm công ty, học viên, mentor, JD..."
+              className="w-full rounded-xl border border-border bg-surface text-foreground pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+          </div>
+          {activeTab !== "RESTRICTIONS" && (
+            <select
+              aria-label="Lọc theo loại vi phạm"
+              value={violationFilter}
+              onChange={(e) => setViolationFilter(e.target.value as ViolationType | "")}
+              className="rounded-xl border border-border bg-surface text-foreground px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="">Tất cả loại vi phạm</option>
+              {(Object.keys(VIOLATION_META) as ViolationType[]).map((vt) => (
+                <option key={vt} value={vt}>
+                  {VIOLATION_META[vt].label}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label="Sắp xếp danh sách khiếu nại"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-xl border border-border bg-surface text-foreground px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+            <option value="title_asc">Tiêu đề A → Z</option>
+          </select>
         </div>
       </div>
 
-      {/* Complaints List */}
-      {isLoading ? (
+      {/* Active Disciplinary Restrictions Tab */}
+      {activeTab === "RESTRICTIONS" ? (
+        isRestrictionsLoading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-24 w-full rounded-2xl" />
+            <Skeleton className="h-24 w-full rounded-2xl" />
+          </div>
+        ) : filteredRestrictions.length === 0 ? (
+          <Card>
+            <CardContent className="py-14 text-center space-y-2">
+              <ShieldCheck className="h-10 w-10 text-emerald-500 mx-auto" />
+              <p className="font-semibold text-foreground">Không có học viên nào đang bị hạn chế kỷ luật</p>
+              <p className="text-sm text-muted">
+                Các quyết định đình chỉ đợt thực tập hoặc thu hồi quyền thực tập nội bộ đang hiệu lực sẽ hiển thị tại đây.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void refetchRestrictions()}
+              >
+                Làm mới danh sách hạn chế
+              </Button>
+            </div>
+            {filteredRestrictions.map((r) => (
+              <Card key={r.id}>
+                <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+                        <Ban className="h-3 w-3" />
+                        {r.restrictionType === "GLOBAL_INTERNAL_REVOKED"
+                          ? "Thu hồi quyền thực tập nội bộ"
+                          : r.restrictionType === "BATCH_SUSPENDED"
+                          ? `Đình chỉ đợt ${r.scopeBatchId || "IOC"}`
+                          : r.restrictionType}
+                      </span>
+                      <span className="text-xs font-mono text-muted">User ID: {r.userId}</span>
+                      {r.createdAt && (
+                        <span className="text-xs text-muted">• Áp dụng: {formatDateTime(r.createdAt)}</span>
+                      )}
+                    </div>
+                    <p className="text-sm text-foreground">{r.reason || "Hạn chế do xử lý khiếu nại kỷ luật thực tập."}</p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                    isLoading={liftRestrictionMutation.isPending && liftRestrictionMutation.variables === r.id}
+                    onClick={() => liftRestrictionMutation.mutate(r.id)}
+                  >
+                    Gỡ hạn chế
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )
+      ) : isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-40 w-full rounded-2xl" />
           <Skeleton className="h-40 w-full rounded-2xl" />

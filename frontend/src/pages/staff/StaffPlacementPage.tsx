@@ -19,6 +19,7 @@ import {
   XCircle,
   Plus,
   Pencil,
+  Search,
   Send,
   FileText,
 } from "lucide-react";
@@ -39,6 +40,10 @@ export default function StaffPlacementPage() {
   const [batchEndDate, setBatchEndDate] = useState("");
   const [batchStatus, setBatchStatus] = useState<"OPEN" | "IN_PROGRESS" | "CLOSED">("OPEN");
   const [batchDescription, setBatchDescription] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<"ALL" | "ACTIVE" | "COMPLETED" | "CANCELLED">("ALL");
+  const [historyBatchFilter, setHistoryBatchFilter] = useState("");
+  const [historySort, setHistorySort] = useState<"newest" | "oldest" | "name_asc">("newest");
 
   const previewWeeks = useMemo(
     () => calcInclusiveWeeks(batchStartDate, batchEndDate),
@@ -147,7 +152,35 @@ export default function StaffPlacementPage() {
   });
 
   const demands = demandsResponse?.data ?? [];
-  const historyItems = historyResponse?.data ?? [];
+  const rawHistoryItems = useMemo(() => historyResponse?.data ?? [], [historyResponse?.data]);
+  const historyItems = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    const list = rawHistoryItems.filter((item) => {
+      if (historyStatusFilter !== "ALL" && item.status !== historyStatusFilter) return false;
+      if (historyBatchFilter && item.batchId !== historyBatchFilter) return false;
+      if (!q) return true;
+      return [
+        item.candidateName,
+        item.jobTitle,
+        item.companyName,
+        item.batchId,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+    list.sort((a, b) => {
+      if (historySort === "oldest") {
+        return new Date(a.placedAt || 0).getTime() - new Date(b.placedAt || 0).getTime();
+      }
+      if (historySort === "name_asc") {
+        return (a.candidateName || "").localeCompare(b.candidateName || "", "vi");
+      }
+      return new Date(b.placedAt || 0).getTime() - new Date(a.placedAt || 0).getTime();
+    });
+    return list;
+  }, [rawHistoryItems, historySearch, historyStatusFilter, historyBatchFilter, historySort]);
   const batches = batchesResponse?.data ?? [
     { batchId: "IOC-2026-B1", name: "Đợt IOC Mùa Thu 2026" },
     { batchId: "IOC-2026-B2", name: "Đợt IOC Q2/2026" },
@@ -524,11 +557,59 @@ export default function StaffPlacementPage() {
 
       {/* Lịch sử phê duyệt & ghép đợt */}
       <Card className="shadow-2xs border-border overflow-hidden bg-surface">
-        <CardHeader className="bg-slate-50 border-b border-border py-4 px-5 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
-            <History className="w-4 h-4 text-primary" />
-            Lịch sử phê duyệt & ghép đợt ({historyItems.length})
-          </CardTitle>
+        <CardHeader className="bg-slate-50 border-b border-border py-4 px-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
+              <History className="w-4 h-4 text-primary" />
+              Lịch sử phê duyệt &amp; ghép đợt ({historyItems.length}/{rawHistoryItems.length})
+            </CardTitle>
+          </div>
+          <div className="flex flex-col md:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted pointer-events-none" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Tìm ứng viên, vị trí, công ty, đợt IOC..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+              />
+            </div>
+            <select
+              aria-label="Lọc theo đợt IOC"
+              value={historyBatchFilter}
+              onChange={(e) => setHistoryBatchFilter(e.target.value)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="">Tất cả đợt IOC</option>
+              {batches.map((b) => (
+                <option key={b.batchId} value={b.batchId}>
+                  {b.batchId}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Lọc trạng thái ghép đợt"
+              value={historyStatusFilter}
+              onChange={(e) => setHistoryStatusFilter(e.target.value as typeof historyStatusFilter)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="ACTIVE">Đang thực tập</option>
+              <option value="COMPLETED">Hoàn thành</option>
+              <option value="CANCELLED">Đã hủy</option>
+            </select>
+            <select
+              aria-label="Sắp xếp lịch sử ghép đợt"
+              value={historySort}
+              onChange={(e) => setHistorySort(e.target.value as typeof historySort)}
+              className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="oldest">Cũ nhất</option>
+              <option value="name_asc">Tên ứng viên A → Z</option>
+            </select>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           {isHistoryLoading ? (

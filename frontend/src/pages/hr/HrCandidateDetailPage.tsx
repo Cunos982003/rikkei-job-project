@@ -3,8 +3,6 @@ import { useParams, useSearchParams, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Mail,
-  Phone,
   User,
   Sparkles,
   CheckCircle2,
@@ -23,6 +21,7 @@ import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
+import { ContactAccessSection } from "@/components/hr/ContactAccessSection";
 import { candidatesApi, type CandidateSearchItem } from "@/api/endpoints/candidates.api";
 import { jobCandidatesApi, type JobCandidateItem } from "@/api/endpoints/jobCandidates.api";
 import { useSmartBack } from "@/hooks/useSmartBack";
@@ -192,22 +191,17 @@ export function HrCandidateDetailPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200/70">
-                  <div>
-                    <p className="text-xs text-muted mb-1">Email liên hệ:</p>
-                    <p className="text-sm font-medium text-slate-800 flex items-center gap-1.5 break-all">
-                      <Mail className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                      {profile?.email || "Đã ẩn (mời ứng tuyển hoặc yêu cầu mở khóa)"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted mb-1">Số điện thoại:</p>
-                    <p className="text-sm font-medium text-slate-800 flex items-center gap-1.5">
-                      <Phone className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                      {profile?.phone || "Chưa hiển thị"}
-                    </p>
-                  </div>
-                </div>
+                {userId && (
+                  <ContactAccessSection
+                    key={userId}
+                    candidateId={userId}
+                    jobId={jobId || undefined}
+                    hasApplied={Boolean(profile?.email || profile?.phone)}
+                    initialContactStatus={profile?.email || profile?.phone ? "unlocked" : "locked"}
+                    initialEmail={profile?.email}
+                    initialPhone={profile?.phone}
+                  />
+                )}
 
                 {/* Kỹ năng đối chiếu JD (nếu có từ AI Match) */}
                 {matchedCandidate && ((matchedCandidate.met?.length ?? 0) > 0 || (matchedCandidate.missing?.length ?? 0) > 0) && (

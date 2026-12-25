@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertOctagon,
   CheckCircle2,
   XCircle,
   RefreshCw,
+  Search,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -42,6 +43,8 @@ function formatDateTime(iso?: string | null): string {
 export const MentorReportsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>("FORWARDED_TO_MENTOR");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest">("newest");
   const [page, setPage] = useState<number>(0);
 
   const [actionModal, setActionModal] = useState<{
@@ -100,7 +103,25 @@ export const MentorReportsPage: React.FC = () => {
 
   const pageData = reportsQuery.data?.data;
   const pagination = pageData?.pagination;
-  const items = pageData?.items ?? [];
+  const items = useMemo(() => {
+    const raw = pageData?.items ?? [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? raw.filter((item) =>
+          [item.targetLabel, item.reason, item.adminNote, item.resolutionNote, item.evidenceId, item.userId]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(q)
+        )
+      : [...raw];
+    list.sort((a, b) => {
+      const ta = new Date(a.forwardedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.forwardedAt || b.createdAt || 0).getTime();
+      return sortBy === "oldest" ? ta - tb : tb - ta;
+    });
+    return list;
+  }, [pageData?.items, searchQuery, sortBy]);
 
   const statusOptions = [
     { value: "FORWARDED_TO_MENTOR", label: "Chờ kiểm tra" },
@@ -132,24 +153,47 @@ export const MentorReportsPage: React.FC = () => {
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {statusOptions.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            onClick={() => {
-              setStatusFilter(opt.value);
-              setPage(0);
-            }}
-            className={
-              statusFilter === opt.value
-                ? "rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                : "rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground cursor-pointer"
-            }
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {statusOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setStatusFilter(opt.value);
+                setPage(0);
+              }}
+              className={
+                statusFilter === opt.value
+                  ? "rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                  : "rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground cursor-pointer"
+              }
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:w-60">
+            <Search className="h-3.5 w-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm bằng chứng, lý do, ghi chú..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+            />
+          </div>
+          <select
+            aria-label="Sắp xếp khiếu nại bằng chứng"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           >
-            {opt.label}
-          </button>
-        ))}
+            <option value="newest">Mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+          </select>
+        </div>
       </div>
 
       <Card>

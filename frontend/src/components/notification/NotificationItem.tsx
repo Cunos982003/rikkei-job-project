@@ -1,5 +1,5 @@
 import React from "react";
-import { Check } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import type { NotificationItem as NotificationItemType } from "../../api/endpoints/notification.api";
 import { cn } from "../../utils/cn";
 import { formatRelativeTime, getNotificationVisual } from "./notificationVisuals";
@@ -8,12 +8,14 @@ interface NotificationItemProps {
   item: NotificationItemType;
   onSelect: (item: NotificationItemType) => void;
   onMarkAsRead: (item: NotificationItemType, e: React.MouseEvent) => void;
+  onDelete?: (item: NotificationItemType, e: React.MouseEvent) => void;
 }
 
 export const NotificationItem: React.FC<NotificationItemProps> = ({
   item,
   onSelect,
   onMarkAsRead,
+  onDelete,
 }) => {
   const isUnread = !item.readAt && !item.isRead;
   const { icon: VisualIcon, iconClass } = getNotificationVisual(item.type);
@@ -76,21 +78,34 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
         )}
       </div>
 
-      {/* Nút hành động nhanh khi hover (Đánh dấu đã đọc) */}
-      {isUnread && (
+      {/* Nút hành động nhanh khi hover (Đánh dấu đã đọc / Xóa) */}
+      {(isUnread || onDelete) && (
         <div
           className="absolute top-2.5 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-surface/90 backdrop-blur-xs p-0.5 rounded-lg border border-border shadow-xs"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            title="Đánh dấu đã đọc"
-            aria-label="Đánh dấu đã đọc"
-            onClick={(e) => onMarkAsRead(item, e)}
-            className="p-1 rounded-md text-muted hover:text-primary hover:bg-primary-light transition-colors cursor-pointer"
-          >
-            <Check className="h-3.5 w-3.5" />
-          </button>
+          {isUnread && (
+            <button
+              type="button"
+              title="Đánh dấu đã đọc"
+              aria-label="Đánh dấu đã đọc"
+              onClick={(e) => onMarkAsRead(item, e)}
+              className="p-1 rounded-md text-muted hover:text-primary hover:bg-primary-light transition-colors cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              title="Xóa thông báo"
+              aria-label="Xóa thông báo"
+              onClick={(e) => onDelete(item, e)}
+              className="p-1 rounded-md text-muted hover:text-danger hover:bg-rose-50 transition-colors cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       )}
     </div>

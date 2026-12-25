@@ -26,12 +26,14 @@ import {
   CalendarDays,
   FolderKanban,
   Award,
+  BookOpen,
   X,
 } from "lucide-react";
 import {
   evaluationApi,
   type MentorStudentItemDto,
 } from "../../api/endpoints/evaluation.api";
+import { learningApi } from "../../api/endpoints/learning.api";
 import {
   FIVE_SCALE_LABELS,
   scoreToFiveLevel,
@@ -81,6 +83,7 @@ export function MentorStudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [batchFilter, setBatchFilter] = useState("");
+  const [sortBy, setSortBy] = useState<"name_asc" | "name_desc" | "score_desc" | "due_asc">("name_asc");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedStudent, setSelectedStudent] =
     useState<MentorStudentItemDto | null>(null);
@@ -117,6 +120,19 @@ export function MentorStudentsPage() {
         evaluationApi.getMentorStudentEvaluations(selectedStudent!.userId),
       enabled: Boolean(selectedStudent?.userId),
     });
+
+  const {
+    data: selectedLearningPathRes,
+    isLoading: learningPathLoading,
+    isError: learningPathError,
+  } = useQuery({
+    queryKey: ["mentor-student-learning-path", selectedStudent?.userId ?? ""],
+    queryFn: () =>
+      learningApi.getMentorCandidateLearningPath(selectedStudent!.userId),
+    enabled: Boolean(selectedStudent?.userId),
+    retry: false,
+  });
+  const selectedLearningPath = selectedLearningPathRes?.data ?? null;
 
   const batchOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -170,8 +186,19 @@ export function MentorStudentsPage() {
         .join(" ")
         .toLowerCase();
       return haystack.includes(keyword);
+    }).sort((a, b) => {
+      if (sortBy === "name_desc") return (b.fullName || "").localeCompare(a.fullName || "", "vi");
+      if (sortBy === "score_desc") {
+        return (b.evaluationAverageScore ?? b.finalScore ?? -1) - (a.evaluationAverageScore ?? a.finalScore ?? -1);
+      }
+      if (sortBy === "due_asc") {
+        const da = a.endDate ? new Date(a.endDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const db = b.endDate ? new Date(b.endDate).getTime() : Number.MAX_SAFE_INTEGER;
+        return da - db;
+      }
+      return (a.fullName || "").localeCompare(b.fullName || "", "vi");
     });
-  }, [students, searchTerm, statusFilter, batchFilter]);
+  }, [students, searchTerm, statusFilter, batchFilter, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -336,6 +363,21 @@ export function MentorStudentsPage() {
                 ))}
               </select>
             )}
+
+            <select
+              aria-label="Sắp xếp thực tập sinh"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as typeof sortBy);
+                setCurrentPage(1);
+              }}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary md:w-52"
+            >
+              <option value="name_asc">Tên A → Z</option>
+              <option value="name_desc">Tên Z → A</option>
+              <option value="score_desc">Điểm đánh giá cao nhất</option>
+              <option value="due_asc">Hạn đánh giá gần nhất</option>
+            </select>
 
             {hasActiveFilter && (
               <Button
@@ -861,6 +903,126 @@ export function MentorStudentsPage() {
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Lộ trình học bổ sung LMS */}
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-primary" />
+                      Lộ trình học bổ sung LMS
+                    </h4>
+                    {selectedLearningPath && (
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <Badge variant="outline" size="sm">
+                          Mục tiêu: {selectedLearningPath.targetName}
+                        </Badge>
+                        <Badge
+                          variant={
+                            selectedLearningPath.completionPercentage >= 80
+                              ? "verified"
+                              : "warning"
+                          }
+                          size="sm"
+                        >
+                          Tiến độ: {selectedLearningPath.completedSteps}/
+                          {selectedLearningPath.totalSteps} bước (
+                          {Math.round(selectedLearningPath.completionPercentage)}
+                          %)
+                        </Badge>
+                      </div>
+                    )}
+                  </div>
+
+                  {learningPathLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-muted py-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Đang tải lộ trình học bổ sung...
+                    </div>
+                  ) : learningPathError || !selectedLearningPath ? (
+                    <p className="text-xs text-muted">
+                      Thực tập sinh chưa có lộ trình học bổ sung nào đang hoạt
+                      động trên LMS.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                        <div className="rounded-lg border border-border bg-surface/50 p-2.5">
+                          <span className="text-muted block">
+                            Sẵn sàng hiện tại
+                          </span>
+                          <span className="font-semibold text-foreground text-sm">
+                            {Math.round(selectedLearningPath.currentReadiness)}%
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-border bg-surface/50 p-2.5">
+                          <span className="text-muted block">
+                            Sẵn sàng ban đầu
+                          </span>
+                          <span className="font-semibold text-foreground text-sm">
+                            {Math.round(selectedLearningPath.readinessAtStart)}%
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-border bg-surface/50 p-2.5">
+                          <span className="text-muted block">Tăng trưởng</span>
+                          <span className="font-semibold text-success text-sm">
+                            {selectedLearningPath.readinessGrowth >= 0 ? "+" : ""}
+                            {Math.round(selectedLearningPath.readinessGrowth)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {selectedLearningPath.steps.length === 0 ? (
+                        <p className="text-xs text-muted">
+                          Lộ trình chưa có bước học cụ thể.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {selectedLearningPath.steps.map((step) => (
+                            <div
+                              key={step.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border bg-surface/40 p-2.5 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-foreground">
+                                    #{step.stepOrder}. {step.courseName}
+                                  </span>
+                                  <Badge variant="outline" size="sm">
+                                    {step.skillName}
+                                  </Badge>
+                                </div>
+                                <p className="text-muted">
+                                  Điểm hiện tại: {step.currentScore}/
+                                  {step.requiredScore}
+                                  {step.progress != null
+                                    ? ` • Hoàn thành khóa: ${Math.round(step.progress)}%`
+                                    : ""}
+                                </p>
+                              </div>
+                              <Badge
+                                variant={
+                                  step.status === "DONE"
+                                    ? "verified"
+                                    : step.status === "DOING"
+                                      ? "warning"
+                                      : "outline"
+                                }
+                                size="sm"
+                                className="shrink-0"
+                              >
+                                {step.status === "DONE"
+                                  ? "Hoàn thành"
+                                  : step.status === "DOING"
+                                    ? "Đang học"
+                                    : "Chưa học"}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
