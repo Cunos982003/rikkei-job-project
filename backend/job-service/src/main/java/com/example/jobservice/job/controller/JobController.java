@@ -215,14 +215,19 @@ public class JobController {
 
     @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs", "/api/v1/hr/jobs", "/hr/jobs" })
     @PreAuthorize("hasRole('HR')")
-    @Operation(summary = "Danh sách tin tuyển dụng của công ty tôi", description = "HR xem danh sách các tin tuyển dụng của công ty mình có phân trang, lọc trạng thái và phạm vi PUBLIC/PRIVATE.")
+    @Operation(summary = "Danh sách tin tuyển dụng của công ty tôi", description = "HR xem danh sách các tin tuyển dụng của công ty mình có phân trang, tìm kiếm, lọc trạng thái, phạm vi PUBLIC/PRIVATE, cấp bậc, hình thức và sắp xếp.")
     public ResponseEntity<ApiResponse<PageResult<JobListItemResponse>>> listMyJobs(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(value = "status", required = false) String status,
             @RequestParam(value = "visibility", required = false) String visibility,
+            @RequestParam(value = "level", required = false) String level,
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "sort", required = false) String sort,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size) {
-        PageResult<JobListItemResponse> response = jobService.listMyJobs(principal, status, visibility, page, size);
+        PageResult<JobListItemResponse> response = jobService.listMyJobs(
+                principal, status, visibility, level, type, q, sort, page, size);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách tin tuyển dụng thành công", response));
     }
 

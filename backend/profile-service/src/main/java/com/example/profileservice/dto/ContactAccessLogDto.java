@@ -11,7 +11,11 @@ public class ContactAccessLogDto {
     private UUID companyId;
     private String companyName;
     private UUID hrId;
+    private String hrName;
+    private String hrEmail;
     private UUID userId;
+    private String candidateName;
+    private String candidateEmail;
     private ContactAccessLog.ViaType via;
     private OffsetDateTime createdAt;
 
@@ -27,12 +31,26 @@ public class ContactAccessLogDto {
     }
 
     public static ContactAccessLogDto from(ContactAccessLog e, String companyName) {
+        return from(e, companyName, null, null, null, null);
+    }
+
+    public static ContactAccessLogDto from(
+            ContactAccessLog e,
+            String companyName,
+            String hrName,
+            String hrEmail,
+            String candidateName,
+            String candidateEmail) {
         return ContactAccessLogDto.builder()
                 .id(e.getId())
                 .companyId(e.getCompanyId())
                 .companyName(companyName)
                 .hrId(e.getHrId())
+                .hrName(hrName)
+                .hrEmail(hrEmail)
                 .userId(e.getUserId())
+                .candidateName(candidateName)
+                .candidateEmail(candidateEmail)
                 .via(e.getVia())
                 .createdAt(e.getCreatedAt())
                 .build();

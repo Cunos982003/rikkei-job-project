@@ -46,6 +46,34 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
             @Param("visibility") JobVisibility visibility,
             Pageable pageable);
 
+    @Query("""
+            SELECT j FROM Job j
+            WHERE j.companyId = :companyId
+              AND (:status IS NULL OR j.status = :status)
+              AND (:visibility IS NULL OR j.visibility = :visibility)
+              AND (:level IS NULL OR j.level = :level)
+              AND (:type IS NULL OR j.type = :type)
+              AND (:keywordPattern = ''
+                   OR LOWER(j.title) LIKE :keywordPattern
+                   OR LOWER(j.position) LIKE :keywordPattern
+                   OR LOWER(COALESCE(j.city, '')) LIKE :keywordPattern
+                   OR LOWER(COALESCE(j.assignedMentorName, '')) LIKE :keywordPattern
+                   OR LOWER(COALESCE(j.assignedMentorEmail, '')) LIKE :keywordPattern)
+              AND (j.visibility <> com.example.jobservice.job.domain.JobVisibility.PRIVATE
+                   OR :hrUserId IS NULL
+                   OR j.ownerHrId IS NULL
+                   OR j.ownerHrId = :hrUserId)
+            """)
+    Page<Job> findHrJobsFiltered(
+            @Param("companyId") UUID companyId,
+            @Param("hrUserId") UUID hrUserId,
+            @Param("status") JobStatus status,
+            @Param("visibility") JobVisibility visibility,
+            @Param("level") JobLevel level,
+            @Param("type") JobType type,
+            @Param("keywordPattern") String keywordPattern,
+            Pageable pageable);
+
     List<Job> findByAssignedMentorIdOrderByCreatedAtDesc(UUID assignedMentorId);
 
     List<Job> findByAssignedMentorEmailIgnoreCaseOrderByCreatedAtDesc(String assignedMentorEmail);

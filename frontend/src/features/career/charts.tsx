@@ -2,7 +2,18 @@ import type { JobRecommendation } from "../../api/endpoints/career.api";
 
 function formatRoleTitle(title?: string): string | null {
   if (!title || !title.trim()) return null;
-  return title.replace(/\s*#\d+\s*$/, "").trim();
+  let cleaned = title.trim();
+  let prev = "";
+  while (cleaned !== prev) {
+    prev = cleaned;
+    cleaned = cleaned
+      .replace(/\s*#\d+\s*$/, "")
+      .replace(/\s*\(Đợt\s*\d+\)\s*$/i, "")
+      .replace(/\s*\((INTERN|FRESHER|JUNIOR|MID|MIDDLE|SENIOR|LEAD)\)\s*$/i, "")
+      .replace(/\s+[-–]?\s*\d{4,}\s*$/, "")
+      .trim();
+  }
+  return cleaned || null;
 }
 
 function normalizeRoleKey(title?: string): string | null {
@@ -12,14 +23,17 @@ function normalizeRoleKey(title?: string): string | null {
 
 export function ScoreChart({ recommendations }: { recommendations: JobRecommendation[] }) {
   const sorted = [...recommendations].sort((a, b) => b.score - a.score);
-  const seenRoles = new Set<string>();
+  const roleCount = new Map<string, number>();
   const diverse: JobRecommendation[] = [];
 
   for (const item of sorted) {
-    if (diverse.length >= 7) break;
     const key = normalizeRoleKey(item.jobTitle);
-    if (!key || !seenRoles.has(key)) {
-      if (key) seenRoles.add(key);
+    if (key) {
+      roleCount.set(key, (roleCount.get(key) ?? 0) + 1);
+      if (roleCount.get(key) === 1 && diverse.length < 7) {
+        diverse.push(item);
+      }
+    } else if (diverse.length < 7) {
       diverse.push(item);
     }
   }
@@ -28,7 +42,10 @@ export function ScoreChart({ recommendations }: { recommendations: JobRecommenda
     <div className="space-y-3" aria-label="Điểm phù hợp theo vị trí">
       {diverse.map((item) => {
         const displayName = formatRoleTitle(item.jobTitle) || item.jobId;
-        const tooltipLabel = item.companyName ? `${displayName} — ${item.companyName}` : displayName;
+        const key = normalizeRoleKey(item.jobTitle);
+        const sameRoleCount = key ? roleCount.get(key) ?? 1 : 1;
+        const baseTooltip = item.companyName ? `${displayName} — ${item.companyName}` : displayName;
+        const tooltipLabel = sameRoleCount > 1 ? `${baseTooltip} (${sameRoleCount} vị trí cùng nhóm)` : baseTooltip;
         return (
           <div key={item.jobId} className="flex items-center gap-3 text-xs">
             <span

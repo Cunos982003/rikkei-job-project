@@ -1040,7 +1040,7 @@ public class JobService {
             String statusStr,
             int page,
             int size) {
-        return getHrJobs(principal, statusStr, null, page, size);
+        return getHrJobs(principal, statusStr, null, null, null, null, null, page, size);
     }
 
     @Transactional(readOnly = true)
@@ -1050,7 +1050,21 @@ public class JobService {
             String visibilityStr,
             int page,
             int size) {
-        return getHrJobs(principal, statusStr, visibilityStr, page, size);
+        return getHrJobs(principal, statusStr, visibilityStr, null, null, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<JobListItemResponse> listMyJobs(
+            UserPrincipal principal,
+            String statusStr,
+            String visibilityStr,
+            String levelStr,
+            String typeStr,
+            String q,
+            String sortStr,
+            int page,
+            int size) {
+        return getHrJobs(principal, statusStr, visibilityStr, levelStr, typeStr, q, sortStr, page, size);
     }
 
     @Transactional(readOnly = true)
@@ -1059,7 +1073,7 @@ public class JobService {
             String statusStr,
             int page,
             int size) {
-        return getHrJobs(principal, statusStr, null, page, size);
+        return getHrJobs(principal, statusStr, null, null, null, null, null, page, size);
     }
 
     @Transactional(readOnly = true)
@@ -1069,11 +1083,26 @@ public class JobService {
             String visibilityStr,
             int page,
             int size) {
+        return getHrJobs(principal, statusStr, visibilityStr, null, null, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<JobListItemResponse> getHrJobs(
+            UserPrincipal principal,
+            String statusStr,
+            String visibilityStr,
+            String levelStr,
+            String typeStr,
+            String q,
+            String sortStr,
+            int page,
+            int size) {
 
         UUID companyId = getRequiredCompanyId(principal);
         int validPage = Math.max(page, 0);
         int validSize = size > 0 ? Math.min(size, 100) : 10;
-        Pageable pageable = PageRequest.of(validPage, validSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Sort sort = resolveHrJobsSort(sortStr);
+        Pageable pageable = PageRequest.of(validPage, validSize, sort);
 
         JobStatus status = null;
         if (statusStr != null && !statusStr.trim().isEmpty() && !"ALL".equalsIgnoreCase(statusStr.trim())) {
@@ -1093,12 +1122,44 @@ public class JobService {
             }
         }
 
-        Page<Job> jobPage = jobRepository.findHrJobs(
-                companyId,
-                principal != null ? principal.getId() : null,
-                status,
-                visibility,
-                pageable);
+        JobLevel level = null;
+        if (levelStr != null && !levelStr.trim().isEmpty() && !"ALL".equalsIgnoreCase(levelStr.trim())) {
+            try {
+                level = JobLevel.valueOf(levelStr.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("Cấp bậc không hợp lệ: " + levelStr);
+            }
+        }
+
+        JobType type = null;
+        if (typeStr != null && !typeStr.trim().isEmpty() && !"ALL".equalsIgnoreCase(typeStr.trim())) {
+            String normalizedType = typeStr.trim().toUpperCase(Locale.ROOT).replace("_", "");
+            try {
+                type = JobType.valueOf(normalizedType);
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("Hình thức làm việc không hợp lệ: " + typeStr);
+            }
+        }
+
+        String trimmedQ = q != null ? q.trim() : "";
+        boolean hasExtraFilter = level != null || type != null || !trimmedQ.isEmpty();
+
+        Page<Job> jobPage = hasExtraFilter
+                ? jobRepository.findHrJobsFiltered(
+                        companyId,
+                        principal != null ? principal.getId() : null,
+                        status,
+                        visibility,
+                        level,
+                        type,
+                        trimmedQ.isEmpty() ? "" : "%" + trimmedQ.toLowerCase(Locale.ROOT) + "%",
+                        pageable)
+                : jobRepository.findHrJobs(
+                        companyId,
+                        principal != null ? principal.getId() : null,
+                        status,
+                        visibility,
+                        pageable);
 
         List<Job> pageJobs = jobPage.getContent();
         List<UUID> pageJobIds = pageJobs.stream().map(Job::getId).toList();
@@ -1159,6 +1220,26 @@ public class JobService {
                 jobPage.hasPrevious());
 
         return new PageResult<>(items, meta);
+    }
+
+    private Sort resolveHrJobsSort(String sortStr) {
+        if (sortStr == null || sortStr.isBlank()) {
+            return Sort.by(Sort.Direction.DESC, "createdAt");
+        }
+        return switch (sortStr.trim().toLowerCase(Locale.ROOT)) {
+            case "updated_desc", "newest" -> Sort.by(Sort.Direction.DESC, "updatedAt")
+                    .and(Sort.by(Sort.Direction.DESC, "createdAt"));
+            case "updated_asc", "oldest" -> Sort.by(Sort.Direction.ASC, "updatedAt")
+                    .and(Sort.by(Sort.Direction.ASC, "createdAt"));
+            case "deadline_asc" -> Sort.by(Sort.Direction.ASC, "deadline")
+                    .and(Sort.by(Sort.Direction.DESC, "updatedAt"));
+            case "deadline_desc" -> Sort.by(Sort.Direction.DESC, "deadline")
+                    .and(Sort.by(Sort.Direction.DESC, "updatedAt"));
+            case "title_asc" -> Sort.by(Sort.Direction.ASC, "title");
+            case "title_desc" -> Sort.by(Sort.Direction.DESC, "title");
+            default -> Sort.by(Sort.Direction.DESC, "updatedAt")
+                    .and(Sort.by(Sort.Direction.DESC, "createdAt"));
+        };
     }
 
     @Transactional(readOnly = true)

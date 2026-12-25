@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Search, Calendar, Download } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/common/Button";
 import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
@@ -57,7 +58,11 @@ export function StaffContactAccessLogsPage() {
     return logs.filter(log => {
       if (query && !(
         log.hrId.toLowerCase().includes(query) ||
+        (log.hrName?.toLowerCase().includes(query) ?? false) ||
+        (log.hrEmail?.toLowerCase().includes(query) ?? false) ||
         log.userId.toLowerCase().includes(query) ||
+        (log.candidateName?.toLowerCase().includes(query) ?? false) ||
+        (log.candidateEmail?.toLowerCase().includes(query) ?? false) ||
         log.companyId.toLowerCase().includes(query) ||
         (log.companyName?.toLowerCase().includes(query) ?? false)
       )) {
@@ -103,6 +108,37 @@ export function StaffContactAccessLogsPage() {
     updateUrl();
   };
 
+  const handleExportCsv = () => {
+    if (filteredLogs.length === 0) {
+      toast.info("Không có dữ liệu để xuất.");
+      return;
+    }
+    const escapeCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
+    const headers = ["HR", "Email HR", "HR ID", "Ứng viên", "Email ứng viên", "User ID", "Công ty", "Cách thức truy cập", "Thời gian"];
+    const rows = filteredLogs.map((log) => [
+      log.hrName || "",
+      log.hrEmail || "",
+      log.hrId,
+      log.candidateName || "",
+      log.candidateEmail || "",
+      log.userId,
+      log.companyName || log.companyId,
+      VIA_BADGE[log.via]?.label || log.via,
+      new Date(log.createdAt).toLocaleString("vi-VN"),
+    ]);
+    const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map((c) => escapeCell(String(c))).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nhat-ky-xem-lien-he-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success(`Đã xuất ${filteredLogs.length} bản ghi nhật ký.`);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -114,7 +150,7 @@ export function StaffContactAccessLogsPage() {
           <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-access-logs"] })}>
             <RefreshCw className="h-3.5 w-3.5" /> Làm mới
           </Button>
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={filteredLogs.length === 0}>
             <Download className="h-3.5 w-3.5" /> Xuất Excel
           </Button>
         </div>
@@ -122,50 +158,47 @@ export function StaffContactAccessLogsPage() {
 
       <Card>
         <CardContent className="space-y-4">
-          <div className="flex flex-col sm:flex-row gap-4 flex-wrap">
-            <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+            <div className="flex-1 min-w-0">
               <Input
                 type="search"
-                placeholder="Tìm kiếm HR, ứng viên, công ty..."
+                placeholder="Tìm kiếm HR, ứng viên, email, công ty..."
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className="pl-10"
+                leftIcon={<Search className="h-4 w-4" />}
               />
             </div>
-            <div className="grid grid-cols-1 sm:flex gap-2 flex-wrap w-full sm:w-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex gap-2 flex-wrap">
               <Input
                 type="text"
                 placeholder="Công ty (ID hoặc tên)"
                 value={companyIdFilter}
                 onChange={(e) => { setCompanyIdFilter(e.target.value); handleFilterChange(); }}
-                className="w-full sm:w-48"
+                className="w-full lg:w-44"
               />
               <Input
                 type="text"
                 placeholder="User ID (ứng viên)"
                 value={userIdFilter}
                 onChange={(e) => { setUserIdFilter(e.target.value); handleFilterChange(); }}
-                className="w-full sm:w-48"
+                className="w-full lg:w-44"
               />
-              <div className="relative w-full sm:w-auto">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+              <div className="w-full lg:w-40">
                 <Input
                   type="date"
                   placeholder="Từ ngày"
                   value={fromFilter}
                   onChange={(e) => { setFromFilter(e.target.value); handleFilterChange(); }}
-                  className="pl-10 w-full sm:w-40"
+                  leftIcon={<Calendar className="h-4 w-4" />}
                 />
               </div>
-              <div className="relative w-full sm:w-auto">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+              <div className="w-full lg:w-40">
                 <Input
                   type="date"
                   placeholder="Đến ngày"
                   value={toFilter}
                   onChange={(e) => { setToFilter(e.target.value); handleFilterChange(); }}
-                  className="pl-10 w-full sm:w-40"
+                  leftIcon={<Calendar className="h-4 w-4" />}
                 />
               </div>
             </div>
@@ -226,8 +259,26 @@ export function StaffContactAccessLogsPage() {
                 <tbody>
                   {paginatedLogs.map((log) => (
                     <tr key={log.id} className="border-b border-border/50 hover:bg-slate-50">
-                      <td className="py-3 px-3">{log.hrId}</td>
-                      <td className="py-3 px-3">{log.userId}</td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-foreground">
+                          {log.hrName || log.hrEmail || log.hrId}
+                        </div>
+                        {(log.hrName || log.hrEmail) && (
+                          <div className="text-xs text-muted font-mono truncate max-w-[220px]" title={log.hrEmail || log.hrId}>
+                            {log.hrName && log.hrEmail ? log.hrEmail : log.hrId}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-foreground">
+                          {log.candidateName || log.candidateEmail || log.userId}
+                        </div>
+                        {(log.candidateName || log.candidateEmail) && (
+                          <div className="text-xs text-muted font-mono truncate max-w-[220px]" title={log.candidateEmail || log.userId}>
+                            {log.candidateName && log.candidateEmail ? log.candidateEmail : log.userId}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-3">{log.companyName || log.companyId}</td>
                       <td className="py-3 px-3">
                         <Badge variant={VIA_BADGE[log.via].variant}>

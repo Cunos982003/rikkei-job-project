@@ -380,7 +380,7 @@ export function StaffCompanyDetailPage() {
   const isCompanyLocked = company.status === "LOCKED";
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="w-full space-y-6">
       {/* Nút quay lại & Tiêu đề */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-4">
         <div className="flex items-center gap-3">
@@ -825,7 +825,7 @@ export function StaffCompanyDetailPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {historyItems.map((item) => (
+                        {historyItems.map((item, idx) => (
                           <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
                             <td className="px-6 py-4 text-xs font-mono text-muted whitespace-nowrap">
                               {formatDate(item.createdAt)}
@@ -848,8 +848,26 @@ export function StaffCompanyDetailPage() {
                               )}
                             </td>
 
-                            <td className="px-6 py-4 text-xs text-muted max-w-xs break-words">
-                              {item.reason || "-"}
+                            <td className="px-6 py-4 text-xs text-muted max-w-[260px] lg:max-w-[360px] xl:max-w-[460px]">
+                              {item.reason ? (
+                                <div className="group relative max-w-full">
+                                  <div
+                                    className="truncate cursor-help"
+                                    title={item.reason}
+                                  >
+                                    {item.reason}
+                                  </div>
+                                  <div
+                                    className={`pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-opacity duration-150 absolute left-0 ${
+                                      idx === 0 ? "top-full mt-2" : "bottom-full mb-2"
+                                    } z-30 w-80 max-w-[28rem] rounded-lg border border-border bg-surface p-2.5 text-xs text-foreground shadow-lg whitespace-normal break-words`}
+                                  >
+                                    {item.reason}
+                                  </div>
+                                </div>
+                              ) : (
+                                "-"
+                              )}
                             </td>
 
                             <td className="px-6 py-4 text-xs font-mono text-muted whitespace-nowrap">

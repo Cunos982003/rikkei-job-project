@@ -210,42 +210,52 @@ public class CareerService {
     }
 
     private List<ScoredJob> selectDiverseTopJobs(List<ScoredJob> sortedScored, int limit) {
-        if (sortedScored.size() <= limit) {
-            return sortedScored;
+        if (sortedScored.isEmpty() || limit <= 0) {
+            return List.of();
         }
-        List<ScoredJob> selected = new java.util.ArrayList<>(limit);
+        List<ScoredJob> diverseFirst = new java.util.ArrayList<>(limit);
         java.util.Set<String> seenRoles = new java.util.HashSet<>();
         java.util.Set<UUID> selectedIds = new java.util.HashSet<>();
 
         for (ScoredJob item : sortedScored) {
-            if (selected.size() >= limit) {
+            if (diverseFirst.size() >= limit) {
                 break;
             }
             String roleKey = normalizeRoleKey(item.job().title());
             if (roleKey == null || seenRoles.add(roleKey)) {
-                selected.add(item);
+                diverseFirst.add(item);
                 selectedIds.add(item.job().jobId());
             }
         }
-        if (selected.size() < limit) {
+        if (diverseFirst.size() < limit) {
             for (ScoredJob item : sortedScored) {
-                if (selected.size() >= limit) {
+                if (diverseFirst.size() >= limit) {
                     break;
                 }
                 if (selectedIds.add(item.job().jobId())) {
-                    selected.add(item);
+                    diverseFirst.add(item);
                 }
             }
         }
-        selected.sort((first, second) -> Double.compare(second.match().score(), first.match().score()));
-        return selected;
+        return diverseFirst;
     }
 
-    private String normalizeRoleKey(String title) {
+    static String normalizeRoleKey(String title) {
         if (title == null || title.isBlank()) {
             return null;
         }
-        return title.replaceAll("\\s*#\\d+\\s*$", "").trim().toLowerCase(java.util.Locale.ROOT);
+        String cleaned = title.trim();
+        String prev;
+        do {
+            prev = cleaned;
+            cleaned = cleaned
+                    .replaceAll("\\s*#\\d+\\s*$", "")
+                    .replaceAll("(?i)\\s*\\(đợt\\s*\\d+\\)\\s*$", "")
+                    .replaceAll("(?i)\\s*\\((intern|fresher|junior|mid|middle|senior|lead)\\)\\s*$", "")
+                    .replaceAll("\\s+[-–]?\\s*\\d{4,}\\s*$", "")
+                    .trim();
+        } while (!cleaned.equals(prev));
+        return cleaned.isEmpty() ? null : cleaned.toLowerCase(java.util.Locale.ROOT);
     }
 
     private record ScoredJob(RecommendationSnapshot.EligibleJob job, JobMatchScorer.MatchResult match) {
