@@ -40,6 +40,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/applications/check").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/applications/check-batch").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/applications/statuses-by-job").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/internal/**").permitAll()
                         .requestMatchers("/api/v1/recruitments/internal/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/interviews/confirmation").permitAll()
