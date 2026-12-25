@@ -970,9 +970,6 @@ export function CandidateProfilePage() {
                   </CardContent>
                 </Card>
 
-                {/* BỔ SUNG TT-03: Khối Thực tập IOC */}
-                <InternshipBlock userId={user?.id} />
-
                 {/* [UT-07] Kinh nghiệm nhận việc từ Offer */}
                 <Card>
                   <CardHeader>
@@ -1929,7 +1926,14 @@ export function CandidateProfilePage() {
           {/* ===== Thực tập IOC (TT-01) ===== */}
           {activeTab === "internships" && (
               <div className="space-y-4">
-                <InternshipBlock userId={user?.id} internName={profile?.fullName || user?.fullName} />
+                <InternshipBlock
+                  userId={user?.id}
+                  internName={profile?.fullName || user?.fullName}
+                  variant="summary"
+                  onViewDetail={(internshipId) =>
+                    navigate(`/candidate/internships?internshipId=${encodeURIComponent(internshipId)}`)
+                  }
+                />
               </div>
           )}
 
