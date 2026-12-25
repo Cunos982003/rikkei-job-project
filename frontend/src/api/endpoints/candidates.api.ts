@@ -7,6 +7,8 @@ export interface CandidateSearchItem {
   fullName: string;
   email?: string;
   phone?: string;
+  contactLocked?: boolean;
+  contactAccessStatus?: "LOCKED" | "PENDING" | "UNLOCKED";
   avatarUrl?: string;
   title: string;
   headline?: string;

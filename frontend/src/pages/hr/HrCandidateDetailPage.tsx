@@ -196,8 +196,13 @@ export function HrCandidateDetailPage() {
                     key={userId}
                     candidateId={userId}
                     jobId={jobId || undefined}
-                    hasApplied={Boolean(profile?.email || profile?.phone)}
-                    initialContactStatus={profile?.email || profile?.phone ? "unlocked" : "locked"}
+                    initialContactStatus={
+                      profile?.contactAccessStatus === "UNLOCKED" || Boolean(profile?.email || profile?.phone)
+                        ? "unlocked"
+                        : profile?.contactAccessStatus === "PENDING"
+                          ? "pending"
+                          : "locked"
+                    }
                     initialEmail={profile?.email}
                     initialPhone={profile?.phone}
                   />

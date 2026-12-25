@@ -94,6 +94,14 @@ public class ContactAccessService {
         return resolveAccessVia(companyId, userId).isPresent();
     }
 
+    public boolean hasPendingRequest(UUID companyId, UUID userId) {
+        if (companyId == null || userId == null) {
+            return false;
+        }
+        Long count = requestRepo.countPendingRequest(companyId, userId);
+        return count != null && count > 0;
+    }
+
     /**
      * Xác định căn cứ hợp lệ giúp HR được xem PII của ứng viên:
      * ưu tiên APPLICATION (ứng viên đã ứng tuyển vào công ty), sau đó mới tới APPROVED_REQUEST (Staff đã duyệt).
@@ -184,7 +192,14 @@ public class ContactAccessService {
 
     @Transactional
     public ContactRequest requestContactAccess(UUID companyId, UUID hrId, UUID userId, UUID jobId, String reason) {
-        // Check if already has pending or approved request
+        // Chống gửi lặp ở cấp doanh nghiệp (kể cả khi đổi sang JD khác cho cùng 1 ứng viên)
+        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
+            throw new IllegalStateException("Đã được duyệt mở liên hệ");
+        }
+        if (hasPendingRequest(companyId, userId)) {
+            throw new IllegalStateException("Yêu cầu mở liên hệ đang chờ duyệt");
+        }
+        // Check if already has pending or approved request for this specific jobId
         Optional<ContactRequest> existing = requestRepo.findTopByCompanyIdAndUserIdAndJobIdOrderByCreatedAtDesc(companyId, userId, jobId);
         if (existing.isPresent()) {
             ContactRequest cr = existing.get();

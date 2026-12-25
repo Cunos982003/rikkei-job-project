@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Mail, Phone, Lock, Unlock, AlertCircle, Eye } from "lucide-react";
+import { Mail, Phone, Lock, Unlock, Clock, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/common/Button";
+import { Badge } from "@/components/common/Badge";
 import { Modal } from "@/components/common/Modal";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/common/Card";
 import { contactApi, type ContactResponse, type CreateContactRequestRequest } from "@/api/endpoints/contact.api";
@@ -10,7 +11,6 @@ import { contactApi, type ContactResponse, type CreateContactRequestRequest } fr
 interface ContactAccessSectionProps {
   candidateId: string;
   jobId?: string;
-  hasApplied?: boolean;
   initialContactStatus: "locked" | "unlocked" | "pending";
   initialEmail?: string | null;
   initialPhone?: string | null;
@@ -19,7 +19,6 @@ interface ContactAccessSectionProps {
 export function ContactAccessSection({
   candidateId,
   jobId,
-  hasApplied = false,
   initialContactStatus,
   initialEmail,
   initialPhone,
@@ -27,20 +26,18 @@ export function ContactAccessSection({
   const queryClient = useQueryClient();
   const [statusOverride, setStatusOverride] = useState<"locked" | "unlocked" | "pending" | null>(null);
   const [showRequestModal, setShowRequestModal] = useState(false);
-  const [showContactModal, setShowContactModal] = useState(false);
-  const [contactData, setContactData] = useState<ContactResponse | null>(
-    initialEmail || initialPhone
-      ? { email: initialEmail || "", phone: initialPhone || "" }
-      : null
-  );
+  const [revealed, setRevealed] = useState(false);
+  const [contactData, setContactData] = useState<ContactResponse | null>(null);
   const [requestReason, setRequestReason] = useState("");
 
   const effectiveStatus = statusOverride ?? initialContactStatus;
+  const resolvedEmail = contactData?.email ?? initialEmail ?? "";
+  const resolvedPhone = contactData?.phone ?? initialPhone ?? "";
 
   const requestMutation = useMutation({
     mutationFn: (data: CreateContactRequestRequest) => contactApi.createContactRequest(candidateId, data),
     onSuccess: () => {
-      toast.success("Đã gửi yêu cầu mở liên hệ tới Cán bộ vận hành.");
+      toast.success("Đã gửi yêu cầu mở liên hệ. Yêu cầu đang chờ Cán bộ vận hành xét duyệt.");
       setStatusOverride("pending");
       queryClient.invalidateQueries({ queryKey: ["hr", "candidate-detail", candidateId] });
       queryClient.invalidateQueries({ queryKey: ["candidate", candidateId] });
@@ -69,27 +66,16 @@ export function ContactAccessSection({
     onSuccess: (res) => {
       setContactData(res.data);
       setStatusOverride("unlocked");
-      setShowContactModal(true);
-      toast.success("Đã mở thông tin liên hệ ứng viên.");
+      setRevealed(true);
     },
     onError: (err: unknown) => {
-      const e = err as { response?: { status?: number; data?: { message?: string } }; message?: string };
-      if (e?.response?.status === 403) {
-        setStatusOverride("locked");
-        toast.info("Thông tin liên hệ đang bị khóa. Vui lòng gửi yêu cầu mở liên hệ.");
-        setShowRequestModal(true);
-      } else {
-        toast.error(e?.response?.data?.message || e?.message || "Không thể tải thông tin liên hệ.");
-      }
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(e?.response?.data?.message || e?.message || "Không thể tải thông tin liên hệ.");
     },
   });
 
-  const handleRequestAccess = () => {
-    if (hasApplied || effectiveStatus === "unlocked") {
-      viewContactMutation.mutate();
-    } else {
-      setShowRequestModal(true);
-    }
+  const handleRevealContact = () => {
+    viewContactMutation.mutate();
   };
 
   return (
@@ -101,149 +87,140 @@ export function ContactAccessSection({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {effectiveStatus === "unlocked" && contactData && (
+        {/* Trạng thái 1: Đã được phép xem liên hệ */}
+        {effectiveStatus === "unlocked" && !revealed && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-emerald-500/10 rounded-xl border border-emerald-500/30">
+            <div className="flex items-center gap-3 min-w-[200px] flex-1">
+              <Unlock className="h-5 w-5 text-emerald-500 shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Đã được phép xem thông tin liên hệ</p>
+                <p className="text-xs text-muted">
+                  Nhấn nút bên cạnh để hiển thị Email và Số điện thoại của ứng viên.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleRevealContact}
+              isLoading={viewContactMutation.isPending}
+              leftIcon={<Eye className="h-3.5 w-3.5" />}
+            >
+              Xem thông tin liên hệ
+            </Button>
+          </div>
+        )}
+
+        {effectiveStatus === "unlocked" && revealed && (
           <div className="space-y-2.5 p-3.5 bg-background/60 rounded-xl border border-border">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-start justify-between gap-3">
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-primary shrink-0" />
-                  <span className="text-sm font-medium break-all">{contactData.email || "Chưa cập nhật"}</span>
+                  <span className="text-sm font-medium text-foreground break-all">
+                    {resolvedEmail || "Chưa cập nhật"}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Phone className="h-4 w-4 text-primary shrink-0" />
-                  <span className="text-sm font-medium">{contactData.phone || "Chưa cập nhật"}</span>
+                  <span className="text-sm font-medium text-foreground">
+                    {resolvedPhone || "Chưa cập nhật"}
+                  </span>
                 </div>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => viewContactMutation.mutate()}
-                isLoading={viewContactMutation.isPending}
-                leftIcon={<Eye className="h-3.5 w-3.5" />}
+                onClick={() => setRevealed(false)}
+                leftIcon={<EyeOff className="h-3.5 w-3.5" />}
               >
-                Làm mới
+                Ẩn
               </Button>
             </div>
           </div>
         )}
 
-        {effectiveStatus === "unlocked" && !contactData && (
-          <div className="flex flex-wrap items-center gap-3 p-3.5 bg-emerald-500/10 rounded-xl border border-emerald-500/30">
-            <Unlock className="h-5 w-5 text-emerald-600 shrink-0" />
-            <div className="flex-1 min-w-[200px]">
-              <p className="text-sm font-medium text-foreground">Đã được phép xem liên hệ</p>
-              <p className="text-xs text-muted">
-                Nhấn Xem liên hệ để hiển thị Email/SĐT (hệ thống sẽ ghi nhật ký truy cập).
-              </p>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => viewContactMutation.mutate()}
-              isLoading={viewContactMutation.isPending}
-              leftIcon={<Eye className="h-3.5 w-3.5" />}
-            >
-              Xem liên hệ
-            </Button>
-          </div>
-        )}
-
-        {effectiveStatus === "locked" && (
-          <div className="flex flex-wrap items-center gap-3 p-3.5 bg-background/60 rounded-xl border border-border">
-            <Lock className="h-5 w-5 text-muted shrink-0" />
-            <div className="flex-1 min-w-[200px]">
-              <p className="text-sm font-medium text-foreground">Liên hệ đã ẩn</p>
-              <p className="text-xs text-muted">
-                {hasApplied
-                  ? "Ứng viên đã ứng tuyển. Nhấn Xem liên hệ để hiển thị."
-                  : "Ứng viên chưa ứng tuyển công ty bạn. Gửi yêu cầu để Cán bộ vận hành phê duyệt mở liên hệ."}
-              </p>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleRequestAccess}
-              isLoading={requestMutation.isPending || viewContactMutation.isPending}
-              leftIcon={hasApplied ? <Eye className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-            >
-              {hasApplied ? "Xem liên hệ" : "Yêu cầu mở liên hệ"}
-            </Button>
-          </div>
-        )}
-
+        {/* Trạng thái 2: Đang chờ Cán bộ vận hành xét duyệt */}
         {effectiveStatus === "pending" && (
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-amber-500/10 rounded-xl border border-amber-500/30">
-            <div className="flex items-center gap-3">
-              <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
+            <div className="flex items-center gap-3 min-w-[200px] flex-1">
+              <Clock className="h-5 w-5 text-amber-500 shrink-0" />
               <div>
-                <p className="text-sm font-medium text-foreground">Yêu cầu mở liên hệ đang chờ duyệt</p>
-                <p className="text-xs text-muted">Cán bộ vận hành sẽ xem xét và thông báo ngay khi phê duyệt.</p>
+                <p className="text-sm font-medium text-foreground">Yêu cầu mở liên hệ đang chờ xét duyệt</p>
+                <p className="text-xs text-muted">
+                  Cán bộ vận hành sẽ xem xét và thông báo cho bạn ngay khi phê duyệt.
+                </p>
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => viewContactMutation.mutate()}
-              isLoading={viewContactMutation.isPending}
-              leftIcon={<Eye className="h-3.5 w-3.5" />}
-            >
-              Kiểm tra mở khóa
-            </Button>
+            <Badge variant="warning" size="sm">
+              Chờ xét duyệt
+            </Badge>
           </div>
         )}
 
-        {/* Request Access Modal */}
-        <Modal isOpen={showRequestModal} onClose={() => setShowRequestModal(false)} title="Yêu cầu mở liên hệ" size="md">
-          <div className="space-y-4">
-            <p className="text-sm text-muted">Nhập lý do cần xem Email / Số điện thoại của ứng viên để Cán bộ vận hành xét duyệt:</p>
-            <textarea
-              value={requestReason}
-              onChange={(e) => setRequestReason(e.target.value)}
-              placeholder="Ví dụ: Ứng viên phù hợp vị trí Java Backend, cần liên hệ mời phỏng vấn trực tiếp..."
-              rows={3}
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted transition-colors outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 resize-none"
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setShowRequestModal(false)}>Hủy</Button>
-              <Button
-                variant="primary"
-                onClick={() =>
-                  requestMutation.mutate({
-                    jobId: jobId || undefined,
-                    reason: requestReason.trim(),
-                  })
-                }
-                isLoading={requestMutation.isPending}
-                disabled={!requestReason.trim()}
-              >
-                <Mail className="h-3.5 w-3.5" /> Gửi yêu cầu
-              </Button>
+        {/* Trạng thái 3: Chưa mở liên hệ */}
+        {effectiveStatus === "locked" && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-background/60 rounded-xl border border-border">
+            <div className="flex items-center gap-3 min-w-[200px] flex-1">
+              <Lock className="h-5 w-5 text-muted shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Liên hệ đã ẩn</p>
+                <p className="text-xs text-muted">
+                  Ứng viên chưa ứng tuyển công ty bạn. Gửi yêu cầu để Cán bộ vận hành phê duyệt mở liên hệ.
+                </p>
+              </div>
             </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setShowRequestModal(true)}
+              isLoading={requestMutation.isPending}
+              leftIcon={<Unlock className="h-3.5 w-3.5" />}
+            >
+              Yêu cầu mở liên hệ
+            </Button>
           </div>
-        </Modal>
-
-        {/* View Contact Modal */}
-        <Modal isOpen={showContactModal} onClose={() => setShowContactModal(false)} title="Thông tin liên hệ ứng viên" size="md">
-          {contactData && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-lg">
-                <Mail className="h-5 w-5 text-primary shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs text-muted">Email</p>
-                  <p className="text-sm font-medium break-all">{contactData.email || "Chưa cập nhật"}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-lg">
-                <Phone className="h-5 w-5 text-primary shrink-0" />
-                <div>
-                  <p className="text-xs text-muted">Số điện thoại</p>
-                  <p className="text-sm font-medium">{contactData.phone || "Chưa cập nhật"}</p>
-                </div>
-              </div>
-            </div>
-          )}
-        </Modal>
+        )}
       </CardContent>
+
+      {/* Request Access Modal */}
+      <Modal
+        isOpen={showRequestModal}
+        onClose={() => setShowRequestModal(false)}
+        title="Yêu cầu mở liên hệ"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            Nhập lý do cần xem Email / Số điện thoại của ứng viên để Cán bộ vận hành xét duyệt:
+          </p>
+          <textarea
+            className="w-full p-3 border border-border rounded-lg text-sm bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"
+            rows={4}
+            placeholder="Ví dụ: Ứng viên phù hợp vị trí Java Backend, công ty muốn mời phỏng vấn vòng kỹ thuật..."
+            value={requestReason}
+            onChange={(e) => setRequestReason(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setShowRequestModal(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() =>
+                requestMutation.mutate({
+                  reason: requestReason.trim(),
+                  jobId: jobId || undefined,
+                })
+              }
+              disabled={!requestReason.trim() || requestMutation.isPending}
+              isLoading={requestMutation.isPending}
+              leftIcon={<Mail className="h-4 w-4" />}
+            >
+              Gửi yêu cầu
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </Card>
   );
 }

@@ -23,6 +23,9 @@ public interface ContactRequestRepository extends JpaRepository<ContactRequest, 
     @Query("SELECT COUNT(cr) FROM ContactRequest cr WHERE cr.companyId = :companyId AND cr.userId = :userId AND cr.status = 'APPROVED'")
     Long countApprovedRequest(@Param("companyId") UUID companyId, @Param("userId") UUID userId);
 
+    @Query("SELECT COUNT(cr) FROM ContactRequest cr WHERE cr.companyId = :companyId AND cr.userId = :userId AND cr.status = 'PENDING'")
+    Long countPendingRequest(@Param("companyId") UUID companyId, @Param("userId") UUID userId);
+
     @Query("SELECT DISTINCT cr.userId FROM ContactRequest cr WHERE cr.companyId = :companyId AND cr.userId IN :userIds AND cr.status = 'APPROVED'")
     List<UUID> findApprovedUserIdsByCompanyAndUsers(@Param("companyId") UUID companyId, @Param("userIds") java.util.Collection<UUID> userIds);
 

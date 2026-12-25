@@ -135,6 +135,8 @@ public class CandidateDirectoryController {
 
         boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
         boolean isExternalHr = !isOwner && !isPrivileged && companyId != null && requesterId != null;
+        boolean hasPendingRequest = !canSee && isExternalHr && contactAccessService != null
+                && contactAccessService.hasPendingRequest(companyId, userId);
         if (canSee && isExternalHr && contactAccessService != null) {
             try {
                 com.example.profileservice.entity.ContactAccessLog.ViaType via =
@@ -144,8 +146,10 @@ public class CandidateDirectoryController {
             } catch (Exception ignored) {
             }
         }
+        Map<String, Object> payload = toCandidatePayload(profile, summary, canSee);
+        payload.put("contactAccessStatus", canSee ? "UNLOCKED" : (hasPendingRequest ? "PENDING" : "LOCKED"));
         return ResponseEntity
-                .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", toCandidatePayload(profile, summary, canSee)));
+                .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", payload));
     }
 
     private boolean isStaffOrAdmin(String role) {
