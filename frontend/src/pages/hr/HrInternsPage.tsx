@@ -230,9 +230,9 @@ export default function HrInternsPage() {
         <div>
           <div className="flex items-center gap-2">
             <Users className="w-6 h-6 text-red-600" />
-            <h1 className="text-2xl font-bold text-gray-800">Thực tập sinh của tôi</h1>
+            <h1 className="text-2xl font-bold text-foreground">Thực tập sinh của tôi</h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-muted mt-1">
             Chọn <strong>Đợt thực tập IOC</strong> trước, sau đó chọn <strong>JD thực tập</strong> để xem danh sách sinh viên thuộc từng nhóm JD.
           </p>
         </div>
@@ -240,7 +240,7 @@ export default function HrInternsPage() {
           type="button"
           onClick={() => refetch()}
           disabled={isFetching}
-          className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-medium text-foreground hover:bg-slate-50 disabled:opacity-50 self-start sm:self-auto"
+          className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-foreground hover:bg-background/60 disabled:opacity-50 self-start sm:self-auto"
         >
           <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
           Làm mới
@@ -253,9 +253,9 @@ export default function HrInternsPage() {
           <Skeleton className="h-28 w-full rounded-xl" />
         </div>
       ) : isError ? (
-        <div className="text-center p-10 bg-white rounded-xl border border-red-200 space-y-3">
+        <div className="text-center p-10 bg-surface rounded-xl border border-red-200 space-y-3">
           <AlertCircle className="w-10 h-10 text-red-500 mx-auto" />
-          <p className="text-sm font-medium text-gray-900">Không thể tải danh sách thực tập sinh</p>
+          <p className="text-sm font-medium text-foreground">Không thể tải danh sách thực tập sinh</p>
           <button
             type="button"
             onClick={() => refetch()}
@@ -265,10 +265,10 @@ export default function HrInternsPage() {
           </button>
         </div>
       ) : rawInterns.length === 0 ? (
-        <div className="text-center p-10 bg-white rounded-xl border border-dashed border-gray-300">
+        <div className="text-center p-10 bg-surface rounded-xl border border-dashed border-border">
           <Users className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-          <h3 className="text-lg font-medium text-gray-900">Chưa có thực tập sinh nào</h3>
-          <p className="text-gray-500 mt-1">
+          <h3 className="text-lg font-medium text-foreground">Chưa có thực tập sinh nào</h3>
+          <p className="text-muted mt-1">
             Doanh nghiệp chưa có ứng viên nào được ghép vào đợt thực tập IOC.
           </p>
         </div>
@@ -315,10 +315,10 @@ export default function HrInternsPage() {
           ) : null}
 
           {/* KHUNG 1: CHỌN ĐỢT THỰC TẬP IOC */}
-          <Card className="border-slate-200">
-            <CardHeader className="bg-slate-50/80 border-b border-slate-200 py-3.5 px-5">
+          <Card className="border-border">
+            <CardHeader className="bg-background/60 border-b border-border py-3.5 px-5">
               <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold">
                     1
                   </span>
@@ -331,7 +331,7 @@ export default function HrInternsPage() {
                       setSelectedBatchKey(null);
                       setSelectedJobKey(null);
                     }}
-                    className="text-xs font-medium text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                    className="text-xs font-medium text-muted hover:text-foreground underline cursor-pointer"
                   >
                     Bỏ chọn đợt
                   </button>
@@ -354,7 +354,7 @@ export default function HrInternsPage() {
                       className={`text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2.5 ${
                         isSelected
                           ? "border-red-600 bg-red-50/50 ring-2 ring-red-500/15 shadow-xs"
-                          : "border-slate-200 bg-white hover:border-red-300 hover:bg-slate-50/70"
+                          : "border-border bg-surface hover:border-red-300 hover:bg-background/60"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -365,16 +365,16 @@ export default function HrInternsPage() {
                               {batch.batchId}
                             </span>
                           </div>
-                          <p className="text-sm font-semibold text-slate-900 mt-1 line-clamp-1">
+                          <p className="text-sm font-semibold text-foreground mt-1 line-clamp-1">
                             {batch.batchName}
                           </p>
                         </div>
-                        <Badge variant="outline" className="bg-white text-slate-700 border-slate-200 shrink-0">
+                        <Badge variant="outline" className="bg-surface text-foreground/90 border-border shrink-0">
                           {batch.totalInterns} SV
                         </Badge>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-2 border-t border-slate-100">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted pt-2 border-t border-slate-100">
                         <span className="inline-flex items-center gap-1">
                           <Briefcase className="h-3.5 w-3.5 text-slate-400" />
                           {batch.jobs.length} JD thực tập
@@ -396,21 +396,21 @@ export default function HrInternsPage() {
 
           {/* PROMPT NẾU CHƯA CHỌN ĐỢT */}
           {!activeBatch ? (
-            <div className="text-center py-12 px-6 bg-slate-50/60 rounded-xl border border-dashed border-slate-300 space-y-2">
+            <div className="text-center py-12 px-6 bg-background/60 rounded-xl border border-dashed border-border space-y-2">
               <FolderOpen className="w-10 h-10 text-slate-400 mx-auto" />
-              <p className="text-sm font-semibold text-slate-800">
+              <p className="text-sm font-semibold text-foreground">
                 Vui lòng chọn một Đợt thực tập IOC ở khung phía trên
               </p>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
+              <p className="text-xs text-muted max-w-md mx-auto">
                 Hệ thống sẽ hiển thị các nhóm JD trong đợt thực tập đó và danh sách thực tập sinh tương ứng theo từng JD.
               </p>
             </div>
           ) : (
             <>
               {/* KHUNG 2: CHỌN JD TRONG ĐỢT ĐÃ CHỌN */}
-              <Card className="border-slate-200">
-                <CardHeader className="bg-slate-50/80 border-b border-slate-200 py-3.5 px-5">
-                  <CardTitle className="text-sm font-semibold text-slate-800 flex flex-wrap items-center gap-2">
+              <Card className="border-border">
+                <CardHeader className="bg-background/60 border-b border-border py-3.5 px-5">
+                  <CardTitle className="text-sm font-semibold text-foreground flex flex-wrap items-center gap-2">
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white text-xs font-bold">
                       2
                     </span>
@@ -439,7 +439,7 @@ export default function HrInternsPage() {
                           className={`rounded-xl border p-4 transition-all cursor-pointer space-y-2 ${
                             isSelected
                               ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-500/15 shadow-xs"
-                              : "border-slate-200 bg-white hover:border-indigo-300 hover:bg-slate-50/70"
+                              : "border-border bg-surface hover:border-indigo-300 hover:bg-background/60"
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -449,7 +449,7 @@ export default function HrInternsPage() {
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                                     isPrivate
                                       ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                      : "bg-slate-100 text-slate-700 border-slate-200"
+                                      : "bg-slate-100 text-foreground/90 border-border"
                                   }`}
                                 >
                                   {isPrivate ? (
@@ -459,13 +459,13 @@ export default function HrInternsPage() {
                                   )}
                                   {isPrivate ? "JD Nội bộ (Private)" : "JD Công khai"}
                                 </span>
-                                <Badge variant="outline" className="bg-white text-slate-700 border-slate-200">
+                                <Badge variant="outline" className="bg-surface text-foreground/90 border-border">
                                   {job.interns.length} sinh viên
                                 </Badge>
                               </div>
-                              <p className="text-sm font-bold text-slate-900 mt-1.5">{job.jobTitle}</p>
+                              <p className="text-sm font-bold text-foreground mt-1.5">{job.jobTitle}</p>
                               {job.jobPosition && (
-                                <p className="text-xs text-slate-500 mt-0.5">Vị trí: {job.jobPosition}</p>
+                                <p className="text-xs text-muted mt-0.5">Vị trí: {job.jobPosition}</p>
                               )}
                             </div>
                             {job.jobId && (
@@ -483,7 +483,7 @@ export default function HrInternsPage() {
                             )}
                           </div>
 
-                          <div className="text-xs text-slate-500 pt-1.5 border-t border-slate-100 truncate">
+                          <div className="text-xs text-muted pt-1.5 border-t border-slate-100 truncate">
                             Mentor: {job.mentorEmails.length > 0 ? job.mentorEmails.join(", ") : "Chưa phân công"}
                           </div>
                         </div>
@@ -495,21 +495,21 @@ export default function HrInternsPage() {
 
               {/* KHUNG 3: DANH SÁCH SINH VIÊN THUỘC JD ĐÃ CHỌN */}
               {!activeJob ? (
-                <div className="text-center py-10 px-6 bg-slate-50/60 rounded-xl border border-dashed border-slate-300 space-y-1.5">
+                <div className="text-center py-10 px-6 bg-background/60 rounded-xl border border-dashed border-border space-y-1.5">
                   <Briefcase className="w-8 h-8 text-slate-400 mx-auto" />
-                  <p className="text-sm font-semibold text-slate-800">
+                  <p className="text-sm font-semibold text-foreground">
                     Chọn một JD ở bước 2 để xem danh sách thực tập sinh
                   </p>
                 </div>
               ) : (
-                <Card className="border-slate-200 overflow-hidden">
-                  <CardHeader className="bg-slate-50 border-b border-slate-200 py-3.5 px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <Card className="border-border overflow-hidden">
+                  <CardHeader className="bg-background/60 border-b border-border py-3.5 px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
                       <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white text-xs font-bold">
                         3
                       </span>
                       <span>
-                        Danh sách thực tập sinh — <strong className="text-slate-900">{activeJob.jobTitle}</strong> ({activeJob.interns.length})
+                        Danh sách thực tập sinh — <strong className="text-foreground">{activeJob.jobTitle}</strong> ({activeJob.interns.length})
                       </span>
                     </CardTitle>
                     {activeJob.jobId && (
@@ -526,7 +526,7 @@ export default function HrInternsPage() {
                   <CardContent className="p-0">
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm text-left">
-                        <thead className="bg-slate-50/70 border-b border-slate-200 text-xs uppercase text-slate-500">
+                        <thead className="bg-background/60 border-b border-border text-xs uppercase text-muted">
                           <tr>
                             <th className="py-3 px-4">Thực tập sinh</th>
                             <th className="py-3 px-4">Đợt thực tập</th>
@@ -551,25 +551,25 @@ export default function HrInternsPage() {
                               <tr
                                 key={intern.placementId || `${intern.jobId}-${intern.userId}`}
                                 onClick={() => navigate(`/hr/interns/${intern.userId}`)}
-                                className="hover:bg-slate-50 cursor-pointer transition-colors"
+                                className="hover:bg-background/60 cursor-pointer transition-colors"
                               >
                                 <td className="py-3 px-4">
-                                  <div className="font-semibold text-slate-800">{name}</div>
+                                  <div className="font-semibold text-foreground">{name}</div>
                                   {intern.candidateEmail && (
-                                    <div className="text-xs text-slate-500">{intern.candidateEmail}</div>
+                                    <div className="text-xs text-muted">{intern.candidateEmail}</div>
                                   )}
                                 </td>
                                 <td className="py-3 px-4">
-                                  <div className="font-medium text-slate-700">{activeBatch.batchName}</div>
+                                  <div className="font-medium text-foreground/90">{activeBatch.batchName}</div>
                                   <div className="text-xs text-slate-400 font-mono">{activeBatch.batchId}</div>
                                 </td>
-                                <td className="py-3 px-4 text-slate-600">
+                                <td className="py-3 px-4 text-muted">
                                   {intern.mentorEmail || "Chưa phân công"}
                                 </td>
                                 <td className="py-3 px-4 text-center font-semibold text-blue-600">
                                   {intern.acceptedTasksCount ?? 0}
                                 </td>
-                                <td className="py-3 px-4 text-center font-semibold text-slate-800">
+                                <td className="py-3 px-4 text-center font-semibold text-foreground">
                                   {score != null ? `${Number(score)}/${scale}` : "—"}
                                 </td>
                                 <td className="py-3 px-4">

@@ -317,14 +317,14 @@ export function MentorInternComplaintsPage() {
                   "px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer flex items-center gap-2 border",
                   active
                     ? "bg-primary text-white border-primary shadow-xs"
-                    : "bg-surface text-foreground border-border hover:bg-slate-50"
+                    : "bg-surface text-foreground border-border hover:bg-background/60"
                 )}
               >
                 <span>{tab.label}</span>
                 <span
                   className={cn(
                     "text-xs px-1.5 py-0.5 rounded-full font-semibold",
-                    active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                    active ? "bg-white/20 text-white" : "bg-slate-100 text-muted"
                   )}
                 >
                   {counts[tab.key]}
@@ -415,7 +415,7 @@ export function MentorInternComplaintsPage() {
                           {statusMeta.label}
                         </span>
                         {c.revisionRound > 0 && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-foreground/90 border border-border">
                             Vòng xử lý #{c.revisionRound}
                           </span>
                         )}
@@ -453,7 +453,7 @@ export function MentorInternComplaintsPage() {
                   )}
 
                   {/* Context */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-slate-50/80 rounded-xl p-3 border border-border-subtle">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-background/60 rounded-xl p-3 border border-border-subtle">
                     <div className="flex items-start gap-2">
                       <UserMinus className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
                       <div>
@@ -484,7 +484,7 @@ export function MentorInternComplaintsPage() {
 
                   {/* Staff Step 1 note */}
                   {c.staffReviewNote && (
-                    <p className="text-xs text-slate-600 bg-slate-50 border border-border-subtle rounded-lg px-3 py-2">
+                    <p className="text-xs text-muted bg-background/60 border border-border-subtle rounded-lg px-3 py-2">
                       <span className="font-semibold">Ghi chú từ Staff (Vòng 1):</span> {c.staffReviewNote}
                     </p>
                   )}
@@ -497,7 +497,7 @@ export function MentorInternComplaintsPage() {
                         {actionMeta.label}
                       </span>
                       {c.proposedAction === "REMOVE_AND_REPLACE" && c.replacementUserName && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-indigo-200 font-medium">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface border border-indigo-200 font-medium">
                           <UserPlus className="h-3.5 w-3.5" />
                           Thay thế bởi: {c.replacementUserName}
                         </span>
@@ -581,7 +581,7 @@ export function MentorInternComplaintsPage() {
             )}
 
             {/* Case summary */}
-            <div className="rounded-xl bg-slate-50 border border-border-subtle p-3.5 text-xs space-y-1">
+            <div className="rounded-xl bg-background/60 border border-border-subtle p-3.5 text-xs space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-foreground text-sm">
                   {resolvingComplaint.violatingUserName || resolvingComplaint.violatingUserEmail}
@@ -598,7 +598,7 @@ export function MentorInternComplaintsPage() {
               <p className="text-muted">
                 JD: <strong className="text-foreground">{resolvingComplaint.jobTitle}</strong> ({resolvingComplaint.iocBatchName || resolvingComplaint.iocBatchId}) • {resolvingComplaint.companyName}
               </p>
-              <p className="text-slate-700 pt-1">
+              <p className="text-foreground/90 pt-1">
                 <span className="font-semibold">Chế tài nếu gỡ học viên:</span>{" "}
                 {VIOLATION_META[resolvingComplaint.effectiveViolationType].consequence}
               </p>
@@ -620,7 +620,7 @@ export function MentorInternComplaintsPage() {
                         "flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors",
                         selected
                           ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                          : "border-border hover:bg-slate-50"
+                          : "border-border hover:bg-background/60"
                       )}
                     >
                       <input
@@ -650,7 +650,7 @@ export function MentorInternComplaintsPage() {
                   </label>
                   <div className="flex items-center gap-1.5">
                     {hiddenIneligibleCount > 0 && (
-                      <span className="text-[11px] font-medium text-indigo-700 bg-white border border-indigo-200 rounded-full px-2 py-0.5">
+                      <span className="text-[11px] font-medium text-indigo-700 bg-surface border border-indigo-200 rounded-full px-2 py-0.5">
                         Đã lọc bỏ {hiddenIneligibleCount} HV đang thực tập / không đủ ĐK
                       </span>
                     )}
@@ -663,7 +663,7 @@ export function MentorInternComplaintsPage() {
                 {selectedReplacement && (
                   <div
                     className={cn(
-                      "flex items-center justify-between rounded-lg bg-white border px-3 py-2 text-sm",
+                      "flex items-center justify-between rounded-lg bg-surface border px-3 py-2 text-sm",
                       selectedReplacementInvalidReason ? "border-rose-300 bg-rose-50/60" : "border-emerald-300"
                     )}
                   >
@@ -708,11 +708,11 @@ export function MentorInternComplaintsPage() {
                     value={candidateKeyword}
                     onChange={(e) => setCandidateKeyword(e.target.value)}
                     placeholder="Tìm học viên thay thế theo tên hoặc email..."
-                    className="w-full rounded-xl border border-border bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    className="w-full rounded-xl border border-border bg-surface pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
 
-                <div className="max-h-52 overflow-y-auto rounded-xl border border-border bg-white divide-y divide-border-subtle">
+                <div className="max-h-52 overflow-y-auto rounded-xl border border-border bg-surface divide-y divide-border-subtle">
                   {loadingCandidates ? (
                     <div className="p-3 space-y-2">
                       <Skeleton className="h-8 w-full rounded-lg" />
@@ -739,10 +739,10 @@ export function MentorInternComplaintsPage() {
                           className={cn(
                             "w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-colors",
                             disabled
-                              ? "opacity-55 bg-slate-50 cursor-not-allowed"
+                              ? "opacity-55 bg-background/60 cursor-not-allowed"
                               : isSelected
                                 ? "bg-emerald-50 cursor-pointer"
-                                : "hover:bg-slate-50 cursor-pointer"
+                                : "hover:bg-background/60 cursor-pointer"
                           )}
                         >
                           <div className="min-w-0">
@@ -771,7 +771,7 @@ export function MentorInternComplaintsPage() {
                                 Đã chọn
                               </span>
                             ) : (
-                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-muted">
                                 Đủ điều kiện
                               </span>
                             )}

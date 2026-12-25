@@ -208,20 +208,30 @@ export default function HrIocPage() {
 
       {/* Danh sách tin nhu cầu thực tập */}
       <Card className="border-border overflow-hidden">
-        <CardHeader className="bg-slate-50/70 border-b border-border py-3 px-5 space-y-2.5">
-          <div className="flex flex-row items-center justify-between gap-2">
+        <CardHeader className="bg-background/60 border-b border-border py-3 px-5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-semibold text-foreground">
-              Danh sách tin đăng nhu cầu thực tập ({internshipJobs.length}/{allInternshipJobs.length})
+              Tin đăng nhu cầu thực tập gần đây ({Math.min(5, internshipJobs.length)}/{allInternshipJobs.length})
             </CardTitle>
-            <button
-              type="button"
-              onClick={() => refetchJobs()}
-              disabled={isJobsFetching}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isJobsFetching ? "animate-spin" : ""}`} />
-              Làm mới
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate("/hr/jobs")}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+              >
+                <span>Quản lý tất cả tin</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => refetchJobs()}
+                disabled={isJobsFetching}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isJobsFetching ? "animate-spin" : ""}`} />
+                Làm mới
+              </button>
+            </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
             <div className="relative flex-1">
@@ -298,7 +308,7 @@ export default function HrIocPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50/70 border-b border-border text-xs uppercase text-muted">
+                <thead className="bg-background/60 border-b border-border text-xs uppercase text-muted">
                   <tr>
                     <th className="py-3 px-4">Vị trí / Tiêu đề</th>
                     <th className="py-3 px-4">Địa điểm</th>
@@ -309,10 +319,10 @@ export default function HrIocPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {internshipJobs.map((job) => {
+                  {internshipJobs.slice(0, 5).map((job) => {
                     const isLockedPrivate = job.visibility === "PRIVATE" && job.status === "APPROVED";
                     return (
-                    <tr key={job.id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={job.id} className="hover:bg-background/60 transition-colors">
                       <td className="py-3 px-4">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-foreground">{job.title}</span>
@@ -344,7 +354,7 @@ export default function HrIocPage() {
                           <button
                             type="button"
                             onClick={() => navigate(`/hr/jobs/${job.id}`)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-slate-50 text-foreground cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-background text-foreground cursor-pointer"
                             title="Xem chi tiết JD & học viên thực tập"
                           >
                             <Eye className="w-3.5 h-3.5" />
@@ -354,7 +364,7 @@ export default function HrIocPage() {
                             <button
                               type="button"
                               onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-slate-50 text-foreground cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-background text-foreground cursor-pointer"
                               title="Chỉnh sửa JD"
                             >
                               <Edit3 className="w-3.5 h-3.5" />

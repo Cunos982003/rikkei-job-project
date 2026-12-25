@@ -249,15 +249,15 @@ export function InternalDiscussionsPage() {
       </div>
 
       {/* Zalo Web Two-Column Workspace */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[620px] max-h-[78vh]">
+      <div className="rounded-2xl border border-border bg-surface shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[620px] max-h-[78vh]">
         {/* Left Sidebar: Conversations */}
         <aside
           className={cn(
-            "md:col-span-4 lg:col-span-4 border-r border-slate-200 flex flex-col bg-slate-50/40 min-h-0",
+            "md:col-span-4 lg:col-span-4 border-r border-border flex flex-col bg-background/60 min-h-0",
             mobileShowThread ? "hidden md:flex" : "flex"
           )}
         >
-          <div className="p-3 border-b border-slate-200 bg-white space-y-2.5">
+          <div className="p-3 border-b border-border bg-surface space-y-2.5">
             <div className="relative">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -265,7 +265,7 @@ export function InternalDiscussionsPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm tên JD, công ty, Mentor, HR..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0068FF]/20 focus:border-[#0068FF]"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-border bg-background/60 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-[#0068FF]/20 focus:border-[#0068FF]"
               />
             </div>
 
@@ -284,7 +284,7 @@ export function InternalDiscussionsPage() {
                     "px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer",
                     statusFilter === chip.value
                       ? "bg-[#0068FF] text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      : "bg-slate-100 text-muted hover:bg-slate-200"
                   )}
                 >
                   {chip.label}
@@ -295,15 +295,15 @@ export function InternalDiscussionsPage() {
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {isLoading ? (
-              <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+              <div className="p-8 text-center text-xs text-muted flex items-center justify-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Đang tải danh sách cuộc trò chuyện...
               </div>
             ) : filteredThreads.length === 0 ? (
               <div className="p-8 text-center space-y-2">
                 <Layers className="h-8 w-8 text-slate-300 mx-auto" />
-                <p className="text-xs font-semibold text-slate-700">Chưa có cuộc trao đổi JD nào</p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs font-semibold text-foreground/90">Chưa có cuộc trao đổi JD nào</p>
+                <p className="text-[11px] text-muted">
                   Các JD nội bộ bạn tạo, được gửi tới hoặc đang tham gia thảo luận sẽ tự động hiển thị tại đây.
                 </p>
               </div>
@@ -340,7 +340,7 @@ export function InternalDiscussionsPage() {
                     onClick={() => handleSelectThread(thread.id)}
                     className={cn(
                       "w-full text-left px-3.5 py-3 flex items-start gap-3 transition-colors cursor-pointer",
-                      isActive ? "bg-[#E5F0FF]" : "hover:bg-white bg-transparent"
+                      isActive ? "bg-[#E5F0FF]" : "hover:bg-surface bg-transparent"
                     )}
                   >
                     <div className="relative shrink-0">
@@ -364,7 +364,7 @@ export function InternalDiscussionsPage() {
 
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className={cn("text-sm truncate", unreadCount > 0 ? "font-bold text-slate-900" : "font-semibold text-slate-800")}>
+                        <p className={cn("text-sm truncate", unreadCount > 0 ? "font-bold text-foreground" : "font-semibold text-foreground")}>
                           {thread.title}
                         </p>
                         <span className="text-[11px] text-slate-400 shrink-0">
@@ -372,8 +372,8 @@ export function InternalDiscussionsPage() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
-                        <span className="font-medium text-slate-700 truncate">{thread.companyName}</span>
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted truncate">
+                        <span className="font-medium text-foreground/90 truncate">{thread.companyName}</span>
                         <span>•</span>
                         <span className="text-[#0068FF] font-medium shrink-0">{getOriginText(thread)}</span>
                         {thread.iocBatchId && (
@@ -388,7 +388,7 @@ export function InternalDiscussionsPage() {
                         <p
                           className={cn(
                             "text-xs truncate",
-                            unreadCount > 0 ? "font-semibold text-slate-800" : "text-slate-500"
+                            unreadCount > 0 ? "font-semibold text-foreground" : "text-muted"
                           )}
                         >
                           {lastMsg
@@ -417,37 +417,37 @@ export function InternalDiscussionsPage() {
         {/* Right Main Area: Active Zalo Chat */}
         <section
           className={cn(
-            "md:col-span-8 lg:col-span-8 flex flex-col min-h-0 bg-white",
+            "md:col-span-8 lg:col-span-8 flex flex-col min-h-0 bg-surface",
             mobileShowThread ? "flex" : "hidden md:flex"
           )}
         >
           {!selectedProposal ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 bg-slate-50/40">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 bg-background/60">
               <div className="h-16 w-16 rounded-2xl bg-[#E5F0FF] text-[#0068FF] flex items-center justify-center">
                 <MessageCircle className="h-8 w-8" />
               </div>
-              <h2 className="text-base font-bold text-slate-800">Chọn một JD để bắt đầu trao đổi</h2>
-              <p className="text-xs text-slate-500 max-w-sm">
+              <h2 className="text-base font-bold text-foreground">Chọn một JD để bắt đầu trao đổi</h2>
+              <p className="text-xs text-muted max-w-sm">
                 Mọi tin nhắn trao đổi với HR, Staff và Mentor được đồng bộ tức thì theo từng JD nội bộ.
               </p>
             </div>
           ) : (
             <div className="flex-1 flex flex-col min-h-0 p-3 sm:p-4 space-y-3">
               {/* Compact JD Conversation Header */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex flex-col gap-2">
+              <div className="rounded-xl border border-border bg-background/60 px-3.5 py-2.5 flex flex-col gap-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => setMobileShowThread(false)}
-                      className="md:hidden mt-0.5 p-1 rounded-lg hover:bg-slate-200 text-slate-700"
+                      className="md:hidden mt-0.5 p-1 rounded-lg hover:bg-slate-200 text-foreground/90"
                       title="Quay lại danh sách"
                     >
                       <ArrowLeft className="h-4 w-4" />
                     </button>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                        <h2 className="text-sm sm:text-base font-bold text-foreground truncate">
                           {selectedProposal.title}
                         </h2>
                         <span
@@ -464,14 +464,14 @@ export function InternalDiscussionsPage() {
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
                         <span className="inline-flex items-center gap-1">
                           <Building2 className="h-3.5 w-3.5 text-sky-600" />
-                          <strong className="text-slate-800">{selectedProposal.companyName}</strong>
+                          <strong className="text-foreground">{selectedProposal.companyName}</strong>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
-                          Mentor: <strong className="text-slate-800">{selectedProposal.mentorName || selectedProposal.mentorEmail}</strong>
+                          Mentor: <strong className="text-foreground">{selectedProposal.mentorName || selectedProposal.mentorEmail}</strong>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Users className="h-3.5 w-3.5 text-slate-400" />

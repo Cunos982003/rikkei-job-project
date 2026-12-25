@@ -224,7 +224,7 @@ export const AdminAiLogsPage: React.FC = () => {
             {(summary?.byFeature ?? []).map((item) => (
               <div
                 key={item.feature}
-                className="p-2.5 rounded-lg border border-border bg-slate-50/70 flex items-center justify-between"
+                className="p-2.5 rounded-lg border border-border bg-background/60 flex items-center justify-between"
               >
                 <div>
                   <div className="text-sm font-semibold text-foreground">
@@ -269,7 +269,7 @@ export const AdminAiLogsPage: React.FC = () => {
                 setFeature(e.target.value as AiFeatureType | "");
                 setPage(0);
               }}
-              className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground"
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
             >
               <option value="">Tất cả tính năng</option>
               <option value="RECOMMEND">RECOMMEND</option>
@@ -284,7 +284,7 @@ export const AdminAiLogsPage: React.FC = () => {
                 setStatus(e.target.value as AiLogStatusType | "");
                 setPage(0);
               }}
-              className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground"
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
             >
               <option value="">Tất cả trạng thái</option>
               <option value="OK">OK</option>
@@ -300,7 +300,7 @@ export const AdminAiLogsPage: React.FC = () => {
                 setPage(0);
               }}
               placeholder="Lọc theo User UUID..."
-              className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground"
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
             />
 
             <input
@@ -311,7 +311,7 @@ export const AdminAiLogsPage: React.FC = () => {
                 setPage(0);
               }}
               aria-label="Từ ngày"
-              className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground"
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
             />
 
             <input
@@ -322,7 +322,7 @@ export const AdminAiLogsPage: React.FC = () => {
                 setPage(0);
               }}
               aria-label="Đến ngày"
-              className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground"
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
             />
 
             <Button
@@ -364,7 +364,7 @@ export const AdminAiLogsPage: React.FC = () => {
           ) : (
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-border bg-slate-50/80 text-xs text-muted uppercase">
+                <tr className="border-b border-border bg-background/60 text-xs text-muted uppercase">
                   <th className="py-3 px-4 font-semibold">Thời gian</th>
                   <th className="py-3 px-4 font-semibold">Tính năng</th>
                   <th className="py-3 px-4 font-semibold">User ID</th>
@@ -380,7 +380,7 @@ export const AdminAiLogsPage: React.FC = () => {
                   <tr
                     key={row.id}
                     onClick={() => setSelectedLog(row)}
-                    className="hover:bg-slate-50 cursor-pointer transition-colors"
+                    className="hover:bg-background/60 cursor-pointer transition-colors"
                   >
                     <td className="py-3 px-4 whitespace-nowrap text-xs text-muted">
                       {new Date(row.createdAt).toLocaleString("vi-VN")}
@@ -428,7 +428,7 @@ export const AdminAiLogsPage: React.FC = () => {
 
           {/* Pagination */}
           {logPage && logPage.totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-slate-50/50 text-xs text-muted">
+            <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-background/60 text-xs text-muted">
               <span>
                 Trang {logPage.page + 1} / {logPage.totalPages} (Tổng {logPage.totalElements} dòng)
               </span>
@@ -473,7 +473,7 @@ export const AdminAiLogsPage: React.FC = () => {
       >
         {selectedLog && (
           <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg border border-border bg-slate-50 p-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg border border-border bg-background/60 p-3 text-xs">
               <div>
                 <span className="text-muted block">Tính năng</span>
                 <span className="font-semibold text-foreground">{selectedLog.feature}</span>
@@ -509,7 +509,7 @@ export const AdminAiLogsPage: React.FC = () => {
               <div className="text-xs font-semibold text-muted uppercase mb-1.5">
                 Phản hồi từ AI (response)
               </div>
-              <pre className="whitespace-pre-wrap break-words rounded-lg border border-border bg-slate-50 text-foreground p-3.5 text-xs max-h-60 overflow-y-auto">
+              <pre className="whitespace-pre-wrap break-words rounded-lg border border-border bg-background/60 text-foreground p-3.5 text-xs max-h-60 overflow-y-auto">
                 {selectedLog.response || "(Không có phản hồi)"}
               </pre>
             </div>

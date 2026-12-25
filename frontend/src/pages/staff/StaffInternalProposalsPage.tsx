@@ -58,7 +58,7 @@ const STAFF_PROPOSAL_STATUS_META: Record<ProposalStatus, { label: string; classN
   },
   CANCELLED: {
     label: "Đã hủy",
-    className: "bg-slate-100 text-slate-600 border-slate-200",
+    className: "bg-slate-100 text-muted border-border",
   },
 };
 
@@ -321,7 +321,7 @@ export function StaffInternalProposalsPage() {
       {/* Filter Tabs */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-500 mr-1">Nguồn JD:</span>
+          <span className="text-xs font-semibold text-muted mr-1">Nguồn JD:</span>
           {[
             { value: "ALL", label: "Tất cả nguồn" },
             { value: "INBOUND", label: "Từ HR / Mentor gửi" },
@@ -335,7 +335,7 @@ export function StaffInternalProposalsPage() {
                 "px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer",
                 sourceFilter === tab.value
                   ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  : "bg-surface text-muted border-border hover:bg-background/60"
               )}
             >
               {tab.label}
@@ -344,7 +344,7 @@ export function StaffInternalProposalsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-500 mr-1">Trạng thái:</span>
+          <span className="text-xs font-semibold text-muted mr-1">Trạng thái:</span>
           {[
             { value: "ALL", label: "Tất cả" },
             { value: "PENDING", label: "Chờ xác nhận / duyệt" },
@@ -360,7 +360,7 @@ export function StaffInternalProposalsPage() {
                 "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
                 statusFilter === tab.value
                   ? "bg-primary text-white border-primary"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  : "bg-surface text-muted border-border hover:bg-background/60"
               )}
             >
               {tab.label}
@@ -402,8 +402,8 @@ export function StaffInternalProposalsPage() {
         <Card>
           <CardContent className="py-14 text-center space-y-3">
             <Layers className="h-10 w-10 text-slate-300 mx-auto" />
-            <p className="font-semibold text-slate-800">Chưa có đề xuất JD Nội bộ nào được gửi</p>
-            <p className="text-sm text-slate-500 max-w-md mx-auto">
+            <p className="font-semibold text-foreground">Chưa có đề xuất JD Nội bộ nào được gửi</p>
+            <p className="text-sm text-muted max-w-md mx-auto">
               Nhấn nút bên dưới để chọn Công ty, chọn tài khoản HR của công ty đó và khởi tạo đề xuất JD Nội bộ kèm Mentor &amp; danh sách học viên.
             </p>
             <Button
@@ -439,7 +439,7 @@ export function StaffInternalProposalsPage() {
                 <CardContent className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-2 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-slate-900">{p.jdDraft?.title || p.title}</h3>
+                      <h3 className="text-base font-bold text-foreground">{p.jdDraft?.title || p.title}</h3>
                       {(() => {
                         const originBadge = getOriginBadge(p);
                         return (
@@ -452,7 +452,7 @@ export function StaffInternalProposalsPage() {
                         {badge.label}
                       </span>
                       {(p.revisionCount ?? 0) > 0 && (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-foreground/90 border border-border">
                           Vòng trao đổi #{p.revisionCount}
                         </span>
                       )}
@@ -461,34 +461,34 @@ export function StaffInternalProposalsPage() {
                           Đợt {p.iocBatchId}
                         </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-muted border border-border">
                           Chưa chọn Đợt IOC
                         </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
                       <span className="inline-flex items-center gap-1.5">
                         <Building2 className="h-3.5 w-3.5 text-sky-600" />
-                        Doanh nghiệp: <strong className="text-slate-900">{p.companyName}</strong>
+                        Doanh nghiệp: <strong className="text-foreground">{p.companyName}</strong>
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Mail className="h-3.5 w-3.5 text-amber-600" />
                         HR nhận:{" "}
-                        <strong className="text-slate-900">
+                        <strong className="text-foreground">
                           {p.targetHrName || p.targetHrEmail || "HR doanh nghiệp"}
                         </strong>
                         {p.targetHrEmail && p.targetHrName && (
-                          <span className="text-slate-500">({p.targetHrEmail})</span>
+                          <span className="text-muted">({p.targetHrEmail})</span>
                         )}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
                         Mentor:{" "}
                         {p.mentorName || p.mentorEmail ? (
-                          <strong className="text-slate-900">{p.mentorName || p.mentorEmail}</strong>
+                          <strong className="text-foreground">{p.mentorName || p.mentorEmail}</strong>
                         ) : (
-                          <span className="italic text-slate-500">Chưa phân công</span>
+                          <span className="italic text-muted">Chưa phân công</span>
                         )}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
@@ -524,7 +524,7 @@ export function StaffInternalProposalsPage() {
                     )}
 
                     {p.message && (
-                      <p className="text-xs text-slate-600 line-clamp-2 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
+                      <p className="text-xs text-muted line-clamp-2 bg-background/60 rounded-lg px-3 py-2 border border-slate-100">
                         “{p.message}”
                       </p>
                     )}
@@ -535,7 +535,7 @@ export function StaffInternalProposalsPage() {
                           key={c.userId}
                           type="button"
                           onClick={() => navigate(`/staff/candidates/${c.userId}`)}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-primary/10 hover:text-primary text-slate-700 text-xs font-medium transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-primary/10 hover:text-primary text-foreground/90 text-xs font-medium transition-colors cursor-pointer"
                           title="Xem hồ sơ ứng viên"
                         >
                           {c.candidateName || c.candidateEmail || c.userId.slice(0, 8)}
@@ -712,7 +712,7 @@ export function StaffInternalProposalsPage() {
         size="sm"
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             Nhập lý do từ chối để thông báo lại cho HR doanh nghiệp{" "}
             <strong>{rejectingProposal?.companyName}</strong>:
           </p>
@@ -721,7 +721,7 @@ export function StaffInternalProposalsPage() {
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
             placeholder="VD: Hiện chưa đủ học viên phù hợp trong đợt IOC này..."
-            className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white outline-none focus:border-primary"
+            className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-surface outline-none focus:border-primary"
           />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setRejectingProposal(null)}>

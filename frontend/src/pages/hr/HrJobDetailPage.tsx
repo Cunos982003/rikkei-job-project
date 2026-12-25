@@ -217,11 +217,11 @@ export function HrJobDetailPage() {
               <Users className="h-5 w-5 text-indigo-600" />
               Thực tập nội bộ IOC &amp; Danh sách học viên tham gia ({activeInterns.length})
             </CardTitle>
-            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted">
               <span className="inline-flex items-center gap-1">
                 <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
                 Mentor phụ trách:{" "}
-                <strong className="text-slate-900">
+                <strong className="text-foreground">
                   {enrolledDetail?.mentorName || response.assignedMentorName || enrolledDetail?.mentorEmail || response.assignedMentorEmail || "Chưa gán"}
                 </strong>
               </span>
@@ -246,7 +246,7 @@ export function HrJobDetailPage() {
                 </span>
               )}
               {response.evaluationTemplateName && (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface border border-indigo-200 text-indigo-800">
                   <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
                   Mẫu đánh giá: <strong>{response.evaluationTemplateName}</strong>
                 </span>
@@ -282,7 +282,7 @@ export function HrJobDetailPage() {
               "px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors",
               internTab === "ACTIVE"
                 ? "bg-primary text-white border-primary"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                : "bg-surface text-muted border-border hover:bg-background/60"
             )}
           >
             Đang tham gia thực tập ({activeInterns.length})
@@ -294,7 +294,7 @@ export function HrJobDetailPage() {
               "px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors",
               internTab === "REMOVED"
                 ? "bg-slate-800 text-white border-slate-800"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                : "bg-surface text-muted border-border hover:bg-background/60"
             )}
           >
             Đã rời / Đã gỡ ({removedInterns.length})
@@ -323,8 +323,8 @@ export function HrJobDetailPage() {
                   className={cn(
                     "rounded-2xl border p-4 space-y-3 transition-colors",
                     intern.status === "ACTIVE"
-                      ? "border-border bg-white hover:border-indigo-300"
-                      : "border-slate-200 bg-slate-50/80"
+                      ? "border-border bg-surface hover:border-indigo-300"
+                      : "border-border bg-background/60"
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -334,7 +334,7 @@ export function HrJobDetailPage() {
                           {intern.fullName || intern.email || "Ứng viên"}
                         </p>
                         {intern.classCode && (
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-medium">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-muted text-[11px] font-medium">
                             {intern.classCode}
                           </span>
                         )}
@@ -346,7 +346,7 @@ export function HrJobDetailPage() {
                       </div>
                       {intern.email && <p className="text-xs text-muted mt-0.5 truncate">{intern.email}</p>}
                       {intern.headline && (
-                        <p className="text-xs text-slate-600 mt-1 line-clamp-1">{intern.headline}</p>
+                        <p className="text-xs text-muted mt-1 line-clamp-1">{intern.headline}</p>
                       )}
                     </div>
 
@@ -379,7 +379,7 @@ export function HrJobDetailPage() {
                                 "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium",
                                 meetsJd
                                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                                  : "border-slate-200 bg-slate-50 text-slate-700"
+                                  : "border-border bg-background/60 text-foreground/90"
                               )}
                             >
                               {sk.verified && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
@@ -586,15 +586,15 @@ export function HrJobDetailPage() {
       >
         {complainingIntern && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="rounded-xl border border-border bg-background/60 p-3.5 text-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <span className="text-slate-500">Học viên bị khiếu nại:</span>
-                <p className="font-bold text-slate-900 mt-0.5">
+                <span className="text-muted">Học viên bị khiếu nại:</span>
+                <p className="font-bold text-foreground mt-0.5">
                   {complainingIntern.fullName || complainingIntern.email}
                 </p>
               </div>
               <div>
-                <span className="text-slate-500">JD / Đợt thực tập IOC:</span>
+                <span className="text-muted">JD / Đợt thực tập IOC:</span>
                 <p className="font-semibold text-indigo-700 mt-0.5">
                   {response.title} ({response.iocBatchId || "IOC"})
                 </p>
@@ -618,7 +618,7 @@ export function HrJobDetailPage() {
                         "rounded-xl border p-3 text-left transition-all cursor-pointer",
                         active
                           ? "border-primary bg-primary/5 ring-2 ring-primary/15"
-                          : "border-border bg-white hover:bg-slate-50"
+                          : "border-border bg-surface hover:bg-background/60"
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -643,7 +643,7 @@ export function HrJobDetailPage() {
                 value={complaintTitle}
                 onChange={(e) => setComplaintTitle(e.target.value)}
                 placeholder="VD: Nghỉ không phép liên tục 5 buổi / Không bàn giao task..."
-                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white outline-none focus:border-primary"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface outline-none focus:border-primary"
               />
             </div>
 
@@ -656,7 +656,7 @@ export function HrJobDetailPage() {
                 value={complaintDesc}
                 onChange={(e) => setComplaintDesc(e.target.value)}
                 placeholder="Trình bày thời gian, hành vi cụ thể và mức độ ảnh hưởng đến dự án..."
-                className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white outline-none focus:border-primary"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-surface outline-none focus:border-primary"
               />
             </div>
 
@@ -669,7 +669,7 @@ export function HrJobDetailPage() {
                 value={complaintEvidence}
                 onChange={(e) => setComplaintEvidence(e.target.value)}
                 placeholder="VD: Link log chấm công, biên bản nhắc nhở, ảnh chụp..."
-                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white outline-none focus:border-primary"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-surface outline-none focus:border-primary"
               />
             </div>
 

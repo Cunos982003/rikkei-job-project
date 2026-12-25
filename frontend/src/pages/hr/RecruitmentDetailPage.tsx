@@ -724,7 +724,7 @@ export function RecruitmentDetailPage() {
                   jobId={detail.recruitment.jobId}
                   mode="candidate"
                   userId={detail.candidateId}
-                  title="Độ khớp kỹ năng (DN-06)"
+                  title="Độ khớp kỹ năng"
                 />
               </div>
             )}
@@ -767,7 +767,7 @@ export function RecruitmentDetailPage() {
             ) : (
               <p className="text-xs text-muted italic">
                 {currentStatus === "INTERVIEW"
-                  ? "Đơn đang trong giai đoạn phỏng vấn. Để chuyển sang OFFER, vui lòng tạo offer thông qua chức năng gửi thư mời nhận việc (UT-07) khi mọi vòng đã đạt."
+                  ? "Đơn đang trong giai đoạn phỏng vấn. Để chuyển sang OFFER, vui lòng tạo offer thông qua chức năng gửi thư mời nhận việc khi mọi vòng đã đạt."
                   : "Đơn ở trạng thái kết thúc hoặc chỉ được chuyển bước qua các quy trình đặc thù."}
               </p>
             )}
