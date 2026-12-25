@@ -8,6 +8,7 @@ import {
   CheckCheck,
   Inbox,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import {
   notificationApi,
@@ -68,6 +69,13 @@ export function NotificationsPage() {
 
   const markAllAsReadMutation = useMutation({
     mutationFn: () => notificationApi.markAllAsRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => notificationApi.deleteNotification(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
     },
@@ -284,6 +292,16 @@ export function NotificationsPage() {
                           <span>Đã đọc</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => deleteMutation.mutate(item.id)}
+                        disabled={deleteMutation.isPending}
+                        title="Xóa thông báo"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-surface hover:bg-danger/10 text-[11px] font-medium text-muted hover:text-danger hover:border-danger/30 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Xóa</span>
+                      </button>
                     </div>
                   </div>
                 </div>

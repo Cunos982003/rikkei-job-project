@@ -57,6 +57,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { candidateKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
+import { CandidateContactAccessLogs } from "../../components/candidate/CandidateContactAccessLogs";
 // BỔ SUNG: Import component DG-03
 import { OverallCompetencyBlock } from "../../features/profile/components/OverallCompetencyBlock";
 // BỔ SUNG: Import component TT-03
@@ -942,6 +943,7 @@ export function CandidateProfilePage() {
         <div className="w-full">
           {/* ===== Thông tin ===== */}
           {activeTab === "info" && (
+              <div className="space-y-6">
               <form onSubmit={handleProfileSubmit} noValidate className="space-y-6">
                 <Card>
                   <CardHeader>
@@ -1173,6 +1175,8 @@ export function CandidateProfilePage() {
 
                 <VisibilitySection visibility={profile?.visibility} userId={profile?.userId} />
               </form>
+              <CandidateContactAccessLogs />
+              </div>
           )}
 
           {/* ===== Học vấn ===== */}

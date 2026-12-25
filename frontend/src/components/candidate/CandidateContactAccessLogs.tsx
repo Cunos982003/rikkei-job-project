@@ -71,7 +71,11 @@ export function CandidateContactAccessLogs() {
                 </div>
                 <div>
                   <p className="font-medium text-sm">{log.companyName || log.companyId}</p>
-                  <p className="text-xs text-muted">Công ty đã xem thông tin liên hệ</p>
+                  <p className="text-xs text-muted">
+                    {log.hrName || log.hrEmail
+                      ? `HR: ${log.hrName || log.hrEmail} đã xem thông tin liên hệ`
+                      : "Doanh nghiệp đã xem thông tin liên hệ"}
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-3 text-sm">

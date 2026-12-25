@@ -249,6 +249,15 @@ export const learningApi = {
     return api.post<LearningPathResponse>("/learning/me/learning-path");
   },
 
+  /**
+   * DT-04 (Mentor): Xem lộ trình học bổ sung LMS của thực tập sinh mình phụ trách
+   */
+  getMentorCandidateLearningPath(candidateId: string): Promise<ApiResponse<LearningPathResponse | null>> {
+    return api.get<LearningPathResponse | null>(`/learning/mentor/candidates/${candidateId}/learning-path`, {
+      silentError: true,
+    });
+  },
+
   // ============================================================================
   // DT-04: CÁN BỘ THEO DÕI ĐÀO TẠO BỔ SUNG THEO LỚP, KHOÁ
   // ============================================================================

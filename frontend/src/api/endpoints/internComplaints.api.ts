@@ -264,4 +264,24 @@ export const internComplaintsApi = {
   getDetail(id: string): Promise<ApiResponse<InternComplaintResponse>> {
     return api.get<InternComplaintResponse>(`/intern-complaints/${id}`);
   },
+
+  listActiveRestrictions(): Promise<ApiResponse<DisciplinaryRestrictionItem[]>> {
+    return api.get<DisciplinaryRestrictionItem[]>("/staff/intern-restrictions");
+  },
+
+  liftRestriction(id: string): Promise<ApiResponse<DisciplinaryRestrictionItem>> {
+    return api.post<DisciplinaryRestrictionItem>(`/staff/intern-restrictions/${id}/lift`);
+  },
 };
+
+export interface DisciplinaryRestrictionItem {
+  id: string;
+  userId: string;
+  sourceComplaintId?: string | null;
+  restrictionType: "GLOBAL_INTERNAL_REVOKED" | "BATCH_SUSPENDED" | string;
+  scopeBatchId?: string | null;
+  reason?: string | null;
+  active: boolean;
+  createdAt?: string | null;
+  liftedAt?: string | null;
+}
