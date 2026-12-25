@@ -107,6 +107,7 @@ export function AdminManagementPage() {
     const [skillSearch, setSkillSearch] = useState("");
     const [skillGroupFilter, setSkillGroupFilter] = useState("");
     const [skillActiveFilter, setSkillActiveFilter] = useState<"" | "true" | "false">("");
+    const [skillSortBy, setSkillSortBy] = useState<"code_asc" | "name_asc" | "group_asc">("code_asc");
 
     // =====================================
     // WEIGHTS STATE
@@ -543,6 +544,16 @@ export function AdminManagementPage() {
                                     <option value="true">Hoạt động</option>
                                     <option value="false">Đã vô hiệu hóa</option>
                                 </select>
+                                <select
+                                    aria-label="Sắp xếp kỹ năng"
+                                    value={skillSortBy}
+                                    onChange={e => setSkillSortBy(e.target.value as typeof skillSortBy)}
+                                    className="w-40 rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
+                                >
+                                    <option value="code_asc">Mã A → Z</option>
+                                    <option value="name_asc">Tên A → Z</option>
+                                    <option value="group_asc">Nhóm A → Z</option>
+                                </select>
                             </div>
 
                             {skillsLoading ? (
@@ -573,6 +584,11 @@ export function AdminManagementPage() {
                                                     const matchesGroup = !skillGroupFilter || s.group === skillGroupFilter;
                                                     const matchesActive = !skillActiveFilter || String(s.active) === skillActiveFilter;
                                                     return matchesSearch && matchesGroup && matchesActive;
+                                                })
+                                                .sort((a, b) => {
+                                                    if (skillSortBy === "name_asc") return (a.name || "").localeCompare(b.name || "", "vi");
+                                                    if (skillSortBy === "group_asc") return (a.group || "").localeCompare(b.group || "", "vi");
+                                                    return (a.code || "").localeCompare(b.code || "", "vi");
                                                 })
                                                 .map(skill => (
                                                 <tr key={skill.id} className="border-b border-border-subtle hover:bg-slate-50">

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Search,
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +56,8 @@ export const AdminOverridesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<ActiveTab>("evidence");
   const [statusFilter, setStatusFilter] = useState<string>("OPEN");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest">("newest");
   const [page, setPage] = useState<number>(0);
 
   const [actionModal, setActionModal] = useState<{
@@ -149,6 +152,20 @@ export const AdminOverridesPage: React.FC = () => {
   const activeQuery = tab === "evidence" ? evidenceQuery : violationQuery;
   const pageData = activeQuery.data?.data;
   const pagination = pageData?.pagination;
+
+  const filteredItems = useMemo(() => {
+    const raw = (pageData?.items ?? []) as Array<EvidenceReportItem | ViolationReportItem>;
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? raw.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
+      : [...raw];
+    list.sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime();
+      const tb = new Date(b.createdAt || 0).getTime();
+      return sortBy === "oldest" ? ta - tb : tb - ta;
+    });
+    return list;
+  }, [pageData?.items, searchQuery, sortBy]);
 
   const statusOptions =
     tab === "evidence"
@@ -247,6 +264,28 @@ export const AdminOverridesPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex flex-col sm:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm theo lý do, mô tả, ID người báo cáo hoặc đối tượng..."
+            className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+          />
+        </div>
+        <select
+          aria-label="Sắp xếp báo cáo"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none focus:border-primary sm:w-44"
+        >
+          <option value="newest">Mới nhất</option>
+          <option value="oldest">Cũ nhất</option>
+        </select>
+      </div>
+
       <Card>
         <CardContent className="p-0">
           {activeQuery.isLoading ? (
@@ -255,7 +294,7 @@ export const AdminOverridesPage: React.FC = () => {
             <div className="p-6 text-center text-sm text-rose-500">
               Không thể kết nối tới `evidence-service`. Vui lòng thử lại sau.
             </div>
-          ) : (pageData?.items?.length ?? 0) === 0 ? (
+          ) : filteredItems.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted">Không có yêu cầu nào trong trạng thái này.</div>
           ) : tab === "evidence" ? (
             <div className="overflow-x-auto">
@@ -271,7 +310,7 @@ export const AdminOverridesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(evidenceQuery.data?.data?.items ?? []).map((item) => (
+                  {(filteredItems as EvidenceReportItem[]).map((item) => (
                     <tr key={item.id} className="hover:bg-background/60">
                       <td className="px-4 py-3 whitespace-nowrap text-xs text-muted">
                         {formatDateTime(item.createdAt)}
@@ -386,7 +425,7 @@ export const AdminOverridesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(violationQuery.data?.data?.items ?? []).map((item) => (
+                  {(filteredItems as ViolationReportItem[]).map((item) => (
                     <tr key={item.id} className="hover:bg-background/60">
                       <td className="px-4 py-3 whitespace-nowrap text-xs text-muted">
                         {formatDateTime(item.createdAt)}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -77,6 +77,7 @@ export function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState<"" | AdminUserStatus>("");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"default" | "name_asc" | "email_asc" | "last_login_desc">("default");
   const [page, setPage] = useState(0);
 
   useEffect(() => {
@@ -241,7 +242,18 @@ export function AdminUsersPage() {
     (summary?.byRole?.MENTOR ?? 0);
 
   const pageData = data?.data;
-  const users = pageData?.items ?? pageData?.content ?? [];
+  const users = useMemo(() => {
+    const raw = pageData?.items ?? pageData?.content ?? [];
+    const list = [...raw];
+    if (sortBy === "name_asc") {
+      list.sort((a, b) => (a.fullName || "").localeCompare(b.fullName || "", "vi"));
+    } else if (sortBy === "email_asc") {
+      list.sort((a, b) => (a.email || "").localeCompare(b.email || "", "vi"));
+    } else if (sortBy === "last_login_desc") {
+      list.sort((a, b) => new Date(b.lastLoginAt || 0).getTime() - new Date(a.lastLoginAt || 0).getTime());
+    }
+    return list;
+  }, [pageData?.items, pageData?.content, sortBy]);
   const totalElements = pageData?.pagination?.totalElements ?? pageData?.totalElements ?? users.length;
   const totalPages = pageData?.pagination?.totalPages ?? pageData?.totalPages ?? 0;
   const historyItems = historyRes?.data ?? [];
@@ -376,6 +388,18 @@ export function AdminUsersPage() {
             <option value="">Tất cả trạng thái</option>
             <option value="ACTIVE">Đang hoạt động</option>
             <option value="LOCKED">Đã khóa</option>
+          </select>
+
+          <select
+            aria-label="Sắp xếp tài khoản"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+          >
+            <option value="default">Sắp xếp: Mặc định</option>
+            <option value="name_asc">Họ tên A → Z</option>
+            <option value="email_asc">Email A → Z</option>
+            <option value="last_login_desc">Đăng nhập gần nhất</option>
           </select>
 
           <div className="relative w-64">

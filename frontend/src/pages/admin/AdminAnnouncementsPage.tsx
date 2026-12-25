@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Send,
@@ -15,6 +15,7 @@ import {
   MessageSquare,
   LayoutDashboard,
   RefreshCw,
+  Search,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -89,6 +90,9 @@ function StatusBadge({ status }: { status: SystemAnnouncement["status"] }) {
 export const AdminAnnouncementsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<string>("compose");
+  const [historySearch, setHistorySearch] = useState<string>("");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<"" | SystemAnnouncement["status"]>("");
+  const [historySort, setHistorySort] = useState<"newest" | "oldest" | "title_asc">("newest");
   const [page, setPage] = useState(0);
   const [pageSize] = useState(20);
   const [composeForm, setComposeForm] = useState<CreateSystemAnnouncementRequest>({
@@ -238,9 +242,31 @@ export const AdminAnnouncementsPage: React.FC = () => {
     setDetailDialogOpen(true);
   };
 
-  const announcements = announcementsData?.items ?? [];
+  const rawAnnouncements = useMemo(() => announcementsData?.items ?? [], [announcementsData?.items]);
+  const announcements = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    const list = rawAnnouncements.filter((a) => {
+      if (historyStatusFilter && a.status !== historyStatusFilter) return false;
+      if (!q) return true;
+      return (
+        (a.title || "").toLowerCase().includes(q) ||
+        (a.content || "").toLowerCase().includes(q) ||
+        (a.targetRoles || "").toLowerCase().includes(q)
+      );
+    });
+    list.sort((a, b) => {
+      if (historySort === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (historySort === "title_asc") {
+        return (a.title || "").localeCompare(b.title || "", "vi");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [rawAnnouncements, historySearch, historyStatusFilter, historySort]);
   const totalPages = Math.max(1, announcementsData?.pagination?.totalPages ?? 1);
-  const totalElements = announcementsData?.pagination?.totalElements ?? announcements.length;
+  const totalElements = announcementsData?.pagination?.totalElements ?? rawAnnouncements.length;
 
   return (
     <div className="w-full space-y-6">
@@ -481,14 +507,50 @@ export const AdminAnnouncementsPage: React.FC = () => {
         {/* History Tab */}
         <TabsContent value="history" className="mt-4">
           <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <LayoutDashboard className="h-5 w-5" />
-                Danh sách thông báo đã tạo
-              </CardTitle>
-              <CardDescription>
-                Quản lý và theo dõi trạng thái gửi các thông báo hệ thống
-              </CardDescription>
+            <CardHeader className="space-y-3">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <LayoutDashboard className="h-5 w-5" />
+                  Danh sách thông báo đã tạo
+                </CardTitle>
+                <CardDescription>
+                  Quản lý và theo dõi trạng thái gửi các thông báo hệ thống
+                </CardDescription>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Tìm theo tiêu đề, nội dung hoặc vai trò..."
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+                  />
+                </div>
+                <select
+                  aria-label="Lọc trạng thái thông báo"
+                  value={historyStatusFilter}
+                  onChange={(e) => setHistoryStatusFilter(e.target.value as "" | SystemAnnouncement["status"])}
+                  className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="SENT">Đã gửi</option>
+                  <option value="DRAFT">Nháp</option>
+                  <option value="SENDING">Đang gửi</option>
+                  <option value="FAILED">Thất bại</option>
+                </select>
+                <select
+                  aria-label="Sắp xếp thông báo"
+                  value={historySort}
+                  onChange={(e) => setHistorySort(e.target.value as typeof historySort)}
+                  className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                >
+                  <option value="newest">Mới nhất</option>
+                  <option value="oldest">Cũ nhất</option>
+                  <option value="title_asc">Tiêu đề A → Z</option>
+                </select>
+              </div>
             </CardHeader>
             <CardContent>
               {isLoading ? (
