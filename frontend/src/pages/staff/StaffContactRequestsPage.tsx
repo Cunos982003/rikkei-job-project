@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, CheckCircle2, XCircle, Search } from "lucide-react";
 import { toast } from "sonner";
+import { confirmAction } from "@/store/useConfirmStore";
 import { Button } from "@/components/common/Button";
 import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
@@ -85,8 +86,13 @@ export function StaffContactRequestsPage() {
     },
   });
 
-  const handleApprove = (id: string) => {
-    if (confirm("Duyệt yêu cầu này?")) approveMutation.mutate(id);
+  const handleApprove = async (id: string) => {
+    const ok = await confirmAction({
+      title: "Duyệt yêu cầu mở liên hệ",
+      message: "Bạn có chắc chắn muốn duyệt yêu cầu mở khóa thông tin liên hệ này?",
+      confirmLabel: "Duyệt yêu cầu",
+    });
+    if (ok) approveMutation.mutate(id);
   };
 
   const handleReject = (id: string) => {

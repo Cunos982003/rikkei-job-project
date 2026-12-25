@@ -56,6 +56,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { candidateKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
+import { confirmAction } from "../../store/useConfirmStore";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
 import { CandidateContactAccessLogs } from "../../components/candidate/CandidateContactAccessLogs";
 // BỔ SUNG: Import component DG-03
@@ -674,14 +675,28 @@ export function CandidateProfilePage() {
     }
   };
 
-  const handleDeleteEducation = (id?: string) => {
-    if (id && confirm("Bạn có chắc chắn muốn xóa học vấn này?")) {
+  const handleDeleteEducation = async (id?: string) => {
+    if (!id) return;
+    const ok = await confirmAction({
+      title: "Xóa học vấn",
+      message: "Bạn có chắc chắn muốn xóa thông tin học vấn này?",
+      confirmLabel: "Xóa",
+      variant: "danger",
+    });
+    if (ok) {
       deleteEducationMutation.mutate(id);
     }
   };
 
-  const handleDeleteCertificate = (id?: string) => {
-    if (id && confirm("Bạn có chắc chắn muốn xóa chứng chỉ này?")) {
+  const handleDeleteCertificate = async (id?: string) => {
+    if (!id) return;
+    const ok = await confirmAction({
+      title: "Xóa chứng chỉ",
+      message: "Bạn có chắc chắn muốn xóa chứng chỉ này?",
+      confirmLabel: "Xóa",
+      variant: "danger",
+    });
+    if (ok) {
       deleteCertificateMutation.mutate(id);
     }
   };
@@ -789,12 +804,18 @@ export function CandidateProfilePage() {
     }
   };
 
-  const handleDeleteProject = (project: PortfolioProject) => {
+  const handleDeleteProject = async (project: PortfolioProject) => {
     if (project.source === "IOC") {
       setPortfolioErrors({ form: "Không thể xóa dự án thực tập (IOC)" });
       return;
     }
-    if (confirm("Bạn có chắc chắn muốn xóa dự án này?")) {
+    const ok = await confirmAction({
+      title: "Xóa dự án Portfolio",
+      message: `Bạn có chắc chắn muốn xóa dự án "${project.name}"?`,
+      confirmLabel: "Xóa dự án",
+      variant: "danger",
+    });
+    if (ok) {
       deleteProjectMutation.mutate(project.id);
     }
   };

@@ -20,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { confirmAction } from "../../store/useConfirmStore";
 
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
@@ -442,7 +443,13 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       toast.error("Staff chỉ được xóa mẫu do chính mình tạo; mẫu hệ thống chỉ Admin mới có thể xóa.");
       return;
     }
-    if (!window.confirm(`Bạn có chắc muốn xóa mẫu "${tpl.name}"? (Chỉ xóa được khi chưa có phiếu chấm nào)`)) {
+    const ok = await confirmAction({
+      title: "Xóa mẫu đánh giá",
+      message: `Bạn có chắc muốn xóa mẫu "${tpl.name}"? (Chỉ xóa được khi chưa có phiếu chấm nào)`,
+      confirmLabel: "Xóa mẫu",
+      variant: "danger",
+    });
+    if (!ok) {
       return;
     }
     setSaving(true);
@@ -537,7 +544,13 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
 
   const handleDeleteCriteria = async (criteria: EvaluationCriteria) => {
     if (!selectedTemplate) return;
-    if (!window.confirm(`Xóa tiêu chí "${criteria.skillName}" khỏi mẫu "${selectedTemplate.name}"?`)) {
+    const ok = await confirmAction({
+      title: "Xóa tiêu chí đánh giá",
+      message: `Xóa tiêu chí "${criteria.skillName}" khỏi mẫu "${selectedTemplate.name}"?`,
+      confirmLabel: "Xóa tiêu chí",
+      variant: "danger",
+    });
+    if (!ok) {
       return;
     }
     setSaving(true);

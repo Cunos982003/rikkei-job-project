@@ -19,6 +19,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
+import { confirmAction } from "@/store/useConfirmStore";
 import {
   evaluationApi,
   type EvaluationDetailResponse,
@@ -208,10 +209,23 @@ export function MentorJdEvaluationFlow({
       if (anchor.getAttribute("target") === "_blank") return;
       const href = anchor.getAttribute("href") || "";
       if (!href || href.startsWith("#")) return;
-      if (!window.confirm("Bạn đang có điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?")) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      void confirmAction({
+        title: "Rời khỏi trang đánh giá",
+        message: "Bạn đang có điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?",
+        confirmLabel: "Rời trang",
+        variant: "danger",
+      }).then((ok) => {
+        if (ok) {
+          setIsDirty(false);
+          if (href.startsWith("/")) {
+            navigate(href);
+          } else {
+            window.location.href = href;
+          }
+        }
+      });
     };
     window.addEventListener("beforeunload", handler);
     document.addEventListener("click", onLinkClick, true);
@@ -219,7 +233,7 @@ export function MentorJdEvaluationFlow({
       window.removeEventListener("beforeunload", handler);
       document.removeEventListener("click", onLinkClick, true);
     };
-  }, [isDirty, isExistingSubmitted]);
+  }, [isDirty, isExistingSubmitted, navigate]);
 
   const displayedSkills = useMemo(() => {
     if (isExistingSubmitted && existingEvaluation?.jdSkillScores?.length) {
@@ -365,10 +379,16 @@ export function MentorJdEvaluationFlow({
     },
   });
 
-  const handleSelectBatchFilter = (batchId: string) => {
+  const handleSelectBatchFilter = async (batchId: string) => {
     if (batchId === selectedBatchFilter) return;
-    if (selectedJobId && isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu. Đổi đợt thực tập sẽ đặt lại lựa chọn JD và ứng viên?")) {
-      return;
+    if (selectedJobId && isDirty) {
+      const ok = await confirmAction({
+        title: "Đổi đợt thực tập",
+        message: "Bạn đang có thay đổi chưa lưu. Đổi đợt thực tập sẽ đặt lại lựa chọn JD và ứng viên?",
+        confirmLabel: "Tiếp tục",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     setSelectedBatchFilter(batchId);
     if (selectedJobId && batchId) {
@@ -389,10 +409,16 @@ export function MentorJdEvaluationFlow({
     }
   };
 
-  const handleSelectJob = (jobId: string, batchId?: string | null) => {
+  const handleSelectJob = async (jobId: string, batchId?: string | null) => {
     if (jobId === selectedJobId) return;
-    if (isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu cho JD hiện tại. Bạn có chắc muốn chuyển sang JD khác?")) {
-      return;
+    if (isDirty) {
+      const ok = await confirmAction({
+        title: "Chuyển sang JD khác",
+        message: "Bạn đang có thay đổi chưa lưu cho JD hiện tại. Bạn có chắc muốn chuyển sang JD khác?",
+        confirmLabel: "Chuyển JD",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     setSelectedJobId(jobId);
     setSelectedBatchId(batchId || selectedBatchFilter || "");
@@ -407,10 +433,16 @@ export function MentorJdEvaluationFlow({
     setHydratedKey("");
   };
 
-  const handleSelectCandidate = (uid: string) => {
+  const handleSelectCandidate = async (uid: string) => {
     if (uid === selectedUserId) return;
-    if (isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu. Chuyển ứng viên sẽ xóa các điểm chưa lưu hiện tại?")) {
-      return;
+    if (isDirty) {
+      const ok = await confirmAction({
+        title: "Chuyển ứng viên",
+        message: "Bạn đang có thay đổi chưa lưu. Chuyển ứng viên sẽ xóa các điểm chưa lưu hiện tại?",
+        confirmLabel: "Chuyển ứng viên",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     setSelectedUserId(uid);
     setActiveEvalId(null);

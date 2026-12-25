@@ -13,6 +13,7 @@ import {
   FileText,
 } from "lucide-react";
 import { toast } from "sonner";
+import { confirmAction } from "../../store/useConfirmStore";
 import {
   adminEmailTemplatesApi,
   type EmailTemplate,
@@ -198,9 +199,15 @@ export const AdminEmailTemplatesPage: React.FC = () => {
     updateMutation.mutate({ code: selectedTemplate.code, request: editForm });
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (!selectedTemplate) return;
-    if (window.confirm(`Bạn có chắc muốn khôi phục template "${TEMPLATE_LABELS[selectedTemplate.code] || selectedTemplate.code}" về mặc định?`)) {
+    const ok = await confirmAction({
+      title: "Khôi phục mẫu email mặc định",
+      message: `Bạn có chắc muốn khôi phục mẫu "${TEMPLATE_LABELS[selectedTemplate.code] || selectedTemplate.code}" về mặc định?`,
+      confirmLabel: "Khôi phục",
+      variant: "danger",
+    });
+    if (ok) {
       resetMutation.mutate(selectedTemplate.code);
     }
   };

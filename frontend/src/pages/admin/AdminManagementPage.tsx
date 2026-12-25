@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { toast } from "sonner";
+import { confirmAction } from "../../store/useConfirmStore";
 
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
@@ -206,7 +207,13 @@ export function AdminManagementPage() {
     };
 
     const handleDeleteSkill = async (skill: AdminSkill) => {
-        if (!confirm(`Bạn có chắc muốn ${skill.active ? "vô hiệu hóa" : "xóa"} kỹ năng "${skill.name}"?`)) return;
+        const ok = await confirmAction({
+            title: skill.active ? "Vô hiệu hóa kỹ năng" : "Xóa kỹ năng",
+            message: `Bạn có chắc muốn ${skill.active ? "vô hiệu hóa" : "xóa"} kỹ năng "${skill.name}"?`,
+            confirmLabel: skill.active ? "Vô hiệu hóa" : "Xóa",
+            variant: "danger",
+        });
+        if (!ok) return;
 
         try {
             await adminSkillApi.deactivate(skill.id);
