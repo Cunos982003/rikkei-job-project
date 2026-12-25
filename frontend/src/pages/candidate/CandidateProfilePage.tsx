@@ -1931,7 +1931,7 @@ export function CandidateProfilePage() {
                   internName={profile?.fullName || user?.fullName}
                   variant="summary"
                   onViewDetail={(internshipId) =>
-                    navigate(`/candidate/internships?internshipId=${encodeURIComponent(internshipId)}`)
+                    navigate(`/profile/internships?internshipId=${encodeURIComponent(internshipId)}`)
                   }
                 />
               </div>
