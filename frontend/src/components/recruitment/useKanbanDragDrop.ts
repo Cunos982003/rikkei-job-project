@@ -7,19 +7,31 @@ import { boardApi } from "../../api/endpoints/board.api";
 import { boardKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { BOARD_COLUMN_LABELS } from "../../api/endpoints/board.api";
+import { localizeErrorMessage } from "../../utils/viErrorMessages";
 
 interface UseKanbanDragDropOptions {
   jobId: string;
   isReadOnly?: boolean;
+  onRequestSendOffer?: (card: BoardCard) => void;
 }
+
+const ALLOWED_DRAG_TRANSITIONS: Record<RecruitmentStatus, ReadonlySet<RecruitmentStatus>> = {
+  SUBMITTED: new Set(["SCREENING", "REJECTED"]),
+  SCREENING: new Set(["INTERVIEW", "REJECTED"]),
+  INTERVIEW: new Set(["REJECTED"]),
+  OFFER: new Set(["HIRED", "REJECTED"]),
+  HIRED: new Set(),
+  REJECTED: new Set(),
+  WITHDRAWN: new Set(),
+};
 
 /**
  * Custom hook for handling Kanban drag-and-drop with optimistic updates
  * Uses @dnd-kit/core for drag-and-drop functionality
  * Server is the source of truth for transition validity.
- * FE does optimistic update, then rolls back on error with server's error message.
+ * FE validates known workflow edges before optimistic update and rolls back on error.
  */
-export function useKanbanDragDrop({ jobId, isReadOnly = false }: UseKanbanDragDropOptions) {
+export function useKanbanDragDrop({ jobId, isReadOnly = false, onRequestSendOffer }: UseKanbanDragDropOptions) {
   const queryClient = useQueryClient();
 
   // Valid status transitions per backend RecruitmentTransitionPolicy (server is source of truth):
@@ -83,12 +95,15 @@ export function useKanbanDragDrop({ jobId, isReadOnly = false }: UseKanbanDragDr
       if (context?.previousBoard) {
         queryClient.setQueryData(boardKeys.detail(jobId), context.previousBoard);
       }
-      // Use server's error message if available, fallback to generic
-      const errorMessage = _error && typeof _error === 'object' && 'response' in _error
+      // Use server's error message if available (translated to Vietnamese), fallback to generic
+      const rawMessage = _error && typeof _error === 'object' && 'response' in _error
         && _error.response && typeof _error.response === 'object' && 'data' in _error.response
         && _error.response.data && typeof _error.response.data === 'object' && 'message' in _error.response.data
           ? String(_error.response.data.message)
-          : `Không thể chuyển sang "${BOARD_COLUMN_LABELS[variables.toStatus] || variables.toStatus}"`;
+          : undefined;
+      const errorMessage = rawMessage
+        ? localizeErrorMessage(rawMessage)
+        : `Không thể chuyển sang "${BOARD_COLUMN_LABELS[variables.toStatus] || variables.toStatus}"`;
       toast.error(errorMessage);
     },
     onSettled: () => {
@@ -100,16 +115,33 @@ export function useKanbanDragDrop({ jobId, isReadOnly = false }: UseKanbanDragDr
   const handleDragEnd = (
     applicationId: string,
     sourceStatus: RecruitmentStatus,
-    destinationStatus: RecruitmentStatus
+    destinationStatus: RecruitmentStatus,
+    card?: BoardCard
   ) => {
     if (isReadOnly) return;
     if (sourceStatus === destinationStatus) return;
 
-    // Optional: Quick FE check for UX (server is final authority)
-    // Skip known invalid transitions to avoid unnecessary API call
-    const isTerminalSource = sourceStatus === "HIRED" || sourceStatus === "WITHDRAWN";
-    if (isTerminalSource && destinationStatus !== "REJECTED") {
-      toast.error(`Không thể chuyển từ "${BOARD_COLUMN_LABELS[sourceStatus]}" - trạng thái kết thúc`);
+    // INTERVIEW -> OFFER phải đi qua luồng gửi thư mời nhận việc (Offer) sau khi các vòng phỏng vấn đạt
+    if (sourceStatus === "INTERVIEW" && destinationStatus === "OFFER") {
+      if (card && onRequestSendOffer) {
+        onRequestSendOffer(card);
+        return;
+      }
+      toast.info(
+        'Để chuyển từ "Phỏng vấn" sang "Đề nghị (Offer)", vui lòng mở chi tiết ứng viên và dùng chức năng Gửi thư mời nhận việc.'
+      );
+      return;
+    }
+
+    const allowedTargets = ALLOWED_DRAG_TRANSITIONS[sourceStatus];
+    if (allowedTargets && !allowedTargets.has(destinationStatus)) {
+      const sourceLabel = BOARD_COLUMN_LABELS[sourceStatus] || sourceStatus;
+      const destLabel = BOARD_COLUMN_LABELS[destinationStatus] || destinationStatus;
+      if (sourceStatus === "HIRED" || sourceStatus === "REJECTED" || sourceStatus === "WITHDRAWN") {
+        toast.error(`Không thể chuyển từ "${sourceLabel}" — đây là trạng thái kết thúc`);
+      } else {
+        toast.error(`Không thể chuyển trực tiếp từ "${sourceLabel}" sang "${destLabel}" theo quy trình hiện tại`);
+      }
       return;
     }
 

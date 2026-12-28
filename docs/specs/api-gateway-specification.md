@@ -77,6 +77,9 @@ Nguồn chuẩn: [backend/api-gateway/src/main/resources/application.yaml](../..
   - Xóa và ghi đè `X-User-Id`, `X-User-Role`, `X-Company-Id`, `X-User-Email` từ JWT đã xác thực.
   - Luôn strip `X-Internal-Service-Token` từ request bên ngoài.
   - Chỉ cho phép forward `X-Service-Key` duy nhất trên route `POST /integrations/pm/evaluation-links` (phục vụ hệ thống PM tích hợp); strip `X-Service-Key` trên toàn bộ route còn lại.
+- **Xử lý lỗi kết nối downstream & SSE (`GatewayHttpClientConfig`, `GatewayDownstreamExceptionResolver`)**:
+  - Ép HTTP/1.1 (`HttpClient.Version.HTTP_1_1`) cho kết nối nội bộ qua `JdkClientHttpRequestFactory`, giữ timeout đọc dài (`35m`) cho SSE `/api/v1/notifications/stream` và stream tệp/recording.
+  - Khi downstream tạm thời chưa sẵn sàng hoặc đóng socket (`ResourceAccessException`, `ClosedChannelException`, `ConnectException`, `HttpTimeoutException`), `GatewayDownstreamExceptionResolver` ghi log ngắn gọn mức `WARN` và trả JSON `503 Service Unavailable` theo chuẩn `GatewayError` (hoặc đóng sạch nếu response đã commit) thay vì để `DispatcherServlet` xả stacktrace `ERROR`.
 - **Upload multipart & đồng bộ Dev/Prod Nginx**:
   - `api-gateway` cấu hình đồng bộ `spring.servlet.multipart.max-file-size: 200MB`, `max-request-size: 250MB`, `server.tomcat.max-swallow-size: -1` (khớp Nginx `250m` cho recording phỏng vấn).
   - `infra/docker/frontend.conf` (dev) đã bổ sung proxy SSE `/api/v1/notifications/stream` (`proxy_buffering off`, timeout `3600s`) và `/uploads/` sang `job-service:8085` khớp với `frontend.prod.conf`.

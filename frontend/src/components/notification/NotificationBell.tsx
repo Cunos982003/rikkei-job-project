@@ -65,14 +65,23 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     let sseRetried401 = false;
     let reconnectTimer: number | null = null;
     let fallbackAbortTimer: number | null = null;
+    let visibilityReconnectHandler: (() => void) | null = null;
     let activeController: AbortController | null = null;
     let retryDelayMs = 2000;
 
     const apiBase = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
     const streamUrl = `${apiBase}/notifications/stream`;
 
+    const clearVisibilityHandler = () => {
+      if (visibilityReconnectHandler) {
+        document.removeEventListener("visibilitychange", visibilityReconnectHandler);
+        visibilityReconnectHandler = null;
+      }
+    };
+
     const connectSse = async () => {
       if (cancelled || stopReconnect) return;
+      clearVisibilityHandler();
       const token = getAccessToken();
       if (!token) {
         return;
@@ -154,10 +163,26 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
         }
         if (!cancelled && !stopReconnect && !reconnectingImmediately) {
           setSseConnected(false);
-          reconnectTimer = window.setTimeout(() => {
-            retryDelayMs = Math.min(30000, retryDelayMs * 2);
-            void connectSse();
-          }, retryDelayMs);
+          const scheduleConnect = () => {
+            const jitterMs = Math.floor(Math.random() * 1000);
+            const delay = retryDelayMs + jitterMs;
+            reconnectTimer = window.setTimeout(() => {
+              retryDelayMs = Math.min(30000, retryDelayMs * 2);
+              void connectSse();
+            }, delay);
+          };
+          if (typeof document !== "undefined" && document.hidden) {
+            clearVisibilityHandler();
+            visibilityReconnectHandler = () => {
+              if (!document.hidden && !cancelled && !stopReconnect) {
+                clearVisibilityHandler();
+                scheduleConnect();
+              }
+            };
+            document.addEventListener("visibilitychange", visibilityReconnectHandler);
+          } else {
+            scheduleConnect();
+          }
         }
       }
     };
@@ -174,6 +199,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       cancelled = true;
       stopReconnect = true;
       setSseConnected(false);
+      clearVisibilityHandler();
       window.clearInterval(presenceInterval);
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);

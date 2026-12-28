@@ -369,6 +369,7 @@ interface KanbanBoardProps {
   onCardClick: (card: BoardCard) => void;
   onQuickViewCv?: (cvId: string, applicationId: string) => void;
   onQuickActions?: (card: BoardCard, action: 'cv' | 'interview' | 'status' | 'reject') => void;
+  onRequestSendOffer?: (card: BoardCard) => void;
   selectedJobId?: string;
 }
 
@@ -378,6 +379,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onCardClick,
   onQuickViewCv,
   onQuickActions,
+  onRequestSendOffer,
   selectedJobId,
 }) => {
   const [filter, setFilter] = useState<BoardFilterParams>({
@@ -396,6 +398,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const handleDragEnd = useKanbanDragDrop({
     jobId: selectedJobId!,
     isReadOnly,
+    onRequestSendOffer,
   }).handleDragEnd;
 
   const debouncedSearchValue = useDebounce(filter.search, 250);
@@ -472,11 +475,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       const sourceStatus = active.data.current?.status as RecruitmentStatus;
       const destinationStatus = over.id as RecruitmentStatus;
       if (sourceStatus !== destinationStatus) {
-        handleDragEnd(applicationId, sourceStatus, destinationStatus);
+        const draggedCard = boardData.columns
+          .flatMap((c: BoardColumn) => c.items)
+          .find((c: BoardCard) => c.applicationId === applicationId);
+        handleDragEnd(applicationId, sourceStatus, destinationStatus, draggedCard);
       }
       setActiveCard(null);
     },
-    [isReadOnly, handleDragEnd]
+    [isReadOnly, handleDragEnd, boardData.columns]
   );
 
   const handleDragCancel = useCallback(() => setActiveCard(null), []);

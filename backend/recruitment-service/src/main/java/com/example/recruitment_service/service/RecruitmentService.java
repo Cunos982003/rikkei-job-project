@@ -496,9 +496,12 @@ public class RecruitmentService {
             }
             log.warn("Invalid transition attempted: applicationId={}, from={}, to={}, userId={}, traceId={}",
                     recruitmentId, currentStatus, nextStatus, actor.id(), getTraceId());
+            String errorMessage = currentStatus == RecruitmentStatus.INTERVIEW && nextStatus == RecruitmentStatus.OFFER
+                    ? "Không thể chuyển trực tiếp từ Phỏng vấn sang Offer; vui lòng dùng chức năng Gửi thư mời nhận việc sau khi các vòng phỏng vấn đạt"
+                    : "Không thể chuyển trạng thái đơn ứng tuyển từ " + currentStatus + " sang " + nextStatus + " theo quy trình hiện tại";
             throw new ApiException(
                     HttpStatus.CONFLICT,
-                    "This recruitment status transition is not allowed",
+                    errorMessage,
                     "INVALID_TRANSITION");
         }
 

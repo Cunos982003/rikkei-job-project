@@ -30,6 +30,7 @@ public class GatewayHttpClientConfig {
             @Value("${app.gateway.http-client.read-timeout:30s}") Duration defaultReadTimeout,
             @Value("${app.gateway.http-client.streaming-read-timeout:35m}") Duration streamingReadTimeout) {
         HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
