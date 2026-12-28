@@ -164,6 +164,28 @@ class OfferControllerTest {
     }
 
     @Test
+    void hrSendOfferWithDateOnlyDeadlineReturns400Not500() throws Exception {
+        String body = """
+                {
+                  "position": "Java Backend Developer",
+                  "salary": 18000000,
+                  "startDate": "2026-12-01",
+                  "workLocation": "Hà Nội",
+                  "responseDeadline": "2026-12-31"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/applications/{id}/offer", APP_ID)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(HR_ID, "HR", COMPANY_ID, "hr1@rikkeijobs.test"))
+                        .header("X-User-Id", HR_ID.toString())
+                        .header("X-User-Role", "HR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST_BODY"));
+    }
+
+    @Test
     void hrCanConfirmOnboard() throws Exception {
         Instant confirmedAt = Instant.now();
         when(offerService.confirmOnboard(eq(APP_ID), any(), anyString(), anyString(), anyString()))
