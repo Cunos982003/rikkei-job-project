@@ -29,6 +29,7 @@ import com.example.jobservice.security.UserPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -236,6 +237,61 @@ class StaffPrivateJdProposalTest {
         assertThrows(ConflictException.class, () -> service.acceptStaffProposal(proposalId, targetHr));
         verify(jobService, never()).activateStaffProposedPrivateJob(any(), any());
         verify(jobService, never()).activateStaffProposedPrivateJobInTx(any(), any());
+        verify(jobService, never()).activateStaffProposedPrivateJobInTx(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void acceptStaffProposal_locksProposalAndActivatesDraftWithoutUnlockedJobFindById() {
+        UUID companyId = UUID.randomUUID();
+        UUID targetHrId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setId(proposalId);
+        proposal.setCreatedByRole("STAFF");
+        proposal.setCreatedByUserId(staffId);
+        proposal.setCompanyId(companyId);
+        proposal.setTargetHrId(targetHrId);
+        proposal.setTitle("JD đề xuất");
+        proposal.setPosition("Intern");
+        proposal.setIocBatchId("IOC-2026-B1");
+        proposal.setCreatedJobId(jobId);
+        proposal.setStatus(ProposalStatus.PENDING);
+        proposal.setHrModified(false);
+
+        Job activatedJob = new Job();
+        activatedJob.setId(jobId);
+        activatedJob.setCompanyId(companyId);
+        activatedJob.setTitle("JD đề xuất");
+        activatedJob.setStatus(JobStatus.APPROVED);
+        activatedJob.setVisibility(JobVisibility.PRIVATE);
+
+        UserPrincipal targetHr = new UserPrincipal(targetHrId, "hr2@test.com", "HR Hai", "HR", companyId, false, null);
+        when(proposalRepository.findByIdForUpdate(proposalId)).thenReturn(Optional.of(proposal));
+        when(proposalRepository.findById(proposalId)).thenReturn(Optional.of(proposal));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        when(candidateRepository.findByProposalId(proposalId)).thenReturn(List.of());
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+        when(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(jobId)).thenReturn(List.of());
+        when(jobService.activateStaffProposedPrivateJobInTx(jobId, targetHr, true))
+                .thenReturn(new JobService.ActivatedPrivateJobResult(activatedJob, company));
+
+        ProposalResponse response = service.acceptStaffProposal(proposalId, targetHr);
+
+        assertEquals(ProposalStatus.ACCEPTED, response.status());
+        InOrder inOrder = inOrder(proposalRepository, jobService, jobRepository);
+        inOrder.verify(proposalRepository).findByIdForUpdate(proposalId);
+        inOrder.verify(jobService).activateStaffProposedPrivateJobInTx(jobId, targetHr, true);
+        inOrder.verify(jobService).notifyAndSyncActivatedPrivateJob(activatedJob, company, targetHrId);
+        inOrder.verify(jobRepository).findById(jobId);
+        verify(jobRepository, times(1)).findById(jobId);
     }
 
     @Test

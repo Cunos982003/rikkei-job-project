@@ -1267,16 +1267,8 @@ public class InternalProposalService {
                 throw new ConflictException(
                         "JD Nội bộ đã được HR chỉnh sửa so với bản đề xuất ban đầu của Staff. Vui lòng gửi lại Staff phê duyệt trước khi kích hoạt.");
             }
-            if (jobRepository != null) {
-                Job linkedJob = jobRepository.findById(proposal.getCreatedJobId()).orElse(null);
-                if (linkedJob != null && linkedJob.getStatus() != JobStatus.DRAFT) {
-                    throw new ConflictException(
-                            "JD Nội bộ không còn ở trạng thái chờ HR duyệt trực tiếp (trạng thái hiện tại: "
-                                    + linkedJob.getStatus() + ").");
-                }
-            }
             JobService.ActivatedPrivateJobResult jobResult =
-                    jobService.activateStaffProposedPrivateJobInTx(proposal.getCreatedJobId(), hr);
+                    jobService.activateStaffProposedPrivateJobInTx(proposal.getCreatedJobId(), hr, true);
             proposal.setStatus(ProposalStatus.ACCEPTED);
             proposal.setAwaitingParty(null);
             proposal.setReviewedBy(hr.getId());

@@ -245,6 +245,46 @@ class OfferServiceTest {
     }
 
     @Test
+    void acceptOffer_failsClosedWhenJobServiceReturns503Unavailable() {
+        Recruitment rec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(rec, FIXED_NOW.plus(2, ChronoUnit.DAYS));
+        CandidateInternshipEligibilityService eligibilityService = mock(CandidateInternshipEligibilityService.class);
+        offerService.setEligibilityService(eligibilityService);
+
+        when(offerRepository.findByIdAndCandidateId(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenThrow(new ApiException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
+                "SERVICE_UNAVAILABLE"));
+
+        assertThatThrownBy(() -> offerService.acceptOffer(offer.getId(), candidatePrincipal))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
+
+        verify(offerRepository, never()).save(any());
+        verify(recruitmentRepository, never()).save(any());
+        verify(employmentRecordRepository, never()).save(any());
+    }
+
+    @Test
+    void acceptOffer_allowsProceedingWhenJobReturns404NotFound() {
+        Recruitment rec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(rec, FIXED_NOW.plus(2, ChronoUnit.DAYS));
+        CandidateInternshipEligibilityService eligibilityService = mock(CandidateInternshipEligibilityService.class);
+        offerService.setEligibilityService(eligibilityService);
+
+        when(offerRepository.findByIdAndCandidateId(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(offerRepository.findByIdAndCandidateIdForUpdate(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Job not found"));
+        when(employmentRecordRepository.existsByApplicationId(rec.getId())).thenReturn(false);
+
+        var response = offerService.acceptOffer(offer.getId(), candidatePrincipal);
+        assertThat(response.status()).isEqualTo(OfferStatus.ACCEPTED);
+        assertThat(rec.getStatus()).isEqualTo(RecruitmentStatus.HIRED);
+    }
+
+    @Test
     void declineOfferRequiresReasonAndMarksApplicationRejected() {
         Recruitment rec = recruitment(RecruitmentStatus.OFFER);
         Offer offer = sentOffer(rec, FIXED_NOW.plus(2, ChronoUnit.DAYS));

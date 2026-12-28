@@ -98,7 +98,8 @@ public class JobService {
     public record ProposalJobPrefetch(
             IocBatchOptionDto batchOption,
             AuthClient.AuthUserSummary mentor,
-            EnrolledCandidatePrefetch enrolledCandidates
+            EnrolledCandidatePrefetch enrolledCandidates,
+            Map<String, CatalogSkill> catalogSkills
     ) {}
 
     public record EnrolledCandidatePrefetch(
@@ -1163,6 +1164,13 @@ public class JobService {
     }
 
     private List<JobSkillResponse> saveJobSkills(UUID jobId, List<JobSkillItem> skills) {
+        return saveJobSkills(jobId, skills, null);
+    }
+
+    private List<JobSkillResponse> saveJobSkills(
+            UUID jobId,
+            List<JobSkillItem> skills,
+            Map<String, CatalogSkill> prefetchedSkills) {
         if (skills == null || skills.isEmpty()) {
             return Collections.emptyList();
         }
@@ -1183,7 +1191,11 @@ public class JobService {
 
         for (JobSkillItem req : skills) {
             String skillId = req.skillId().trim();
-            CatalogSkill catalogSkill = skillCatalogClient.findByIdOrCode(skillId)
+            String key = skillId.toUpperCase(Locale.ROOT);
+            Optional<CatalogSkill> resolved = prefetchedSkills != null
+                    ? Optional.ofNullable(prefetchedSkills.get(key))
+                    : skillCatalogClient.findByIdOrCode(skillId);
+            CatalogSkill catalogSkill = resolved
                     .orElseThrow(() -> new BadRequestException("Kỹ năng không tồn tại trong hệ thống: " + skillId));
 
             JobSkill jobSkill = new JobSkill();
@@ -1205,6 +1217,27 @@ public class JobService {
 
         jobSkillRepository.saveAll(jobSkills);
         return responses;
+    }
+
+    private Map<String, CatalogSkill> prefetchCatalogSkills(List<JobSkillItem> skills) {
+        if (skills == null || skills.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, CatalogSkill> resolved = new HashMap<>();
+        for (JobSkillItem req : skills) {
+            if (req == null || req.skillId() == null || req.skillId().isBlank()) {
+                throw new BadRequestException("Mã kỹ năng không được để trống");
+            }
+            String skillId = req.skillId().trim();
+            String key = skillId.toUpperCase(Locale.ROOT);
+            if (resolved.containsKey(key)) {
+                throw new BadRequestException("Kỹ năng bị trùng lặp: " + skillId);
+            }
+            CatalogSkill catalogSkill = skillCatalogClient.findByIdOrCode(skillId)
+                    .orElseThrow(() -> new BadRequestException("Kỹ năng không tồn tại trong hệ thống: " + skillId));
+            resolved.put(key, catalogSkill);
+        }
+        return resolved;
     }
 
     @Transactional(readOnly = true)
@@ -2365,6 +2398,13 @@ public class JobService {
     }
 
     public ActivatedPrivateJobResult activateStaffProposedPrivateJobInTx(UUID jobId, UserPrincipal hr) {
+        return activateStaffProposedPrivateJobInTx(jobId, hr, false);
+    }
+
+    public ActivatedPrivateJobResult activateStaffProposedPrivateJobInTx(
+            UUID jobId,
+            UserPrincipal hr,
+            boolean requireDraftOnly) {
         UUID companyId = getRequiredCompanyId(hr);
         checkCompanyNotLocked(companyId, hr);
         Job job = jobRepository.findByIdAndCompanyIdForUpdate(jobId, companyId)
@@ -2373,7 +2413,13 @@ public class JobService {
             throw new BadRequestException("Chỉ áp dụng kích hoạt cho JD Nội bộ (Private)");
         }
         verifyHrCanManagePrivateJob(job, hr);
-        if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
+        if (requireDraftOnly) {
+            if (job.getStatus() != JobStatus.DRAFT) {
+                throw new ConflictException(
+                        "JD Nội bộ không còn ở trạng thái chờ HR duyệt trực tiếp (trạng thái hiện tại: "
+                                + job.getStatus() + ").");
+            }
+        } else if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
             throw new ConflictException("JD Nội bộ không ở trạng thái chờ HR xác nhận");
         }
         validateSalary(job.getSalaryMin(), job.getSalaryMax());
@@ -2392,12 +2438,13 @@ public class JobService {
             InternalInternshipProposal proposal,
             ProposalJdDraftDto jdDraft,
             List<UUID> enrolledCandidateIds) {
-        validateProposalJobInputs(proposal, jdDraft, enrolledCandidateIds);
+        List<JobSkillItem> skillItems = validateProposalJobInputs(proposal, jdDraft, enrolledCandidateIds);
         String resolvedBatchId = proposal.getIocBatchId().trim();
         IocBatchOptionDto batchOpt = resolveBatchOption(resolvedBatchId);
         AuthClient.AuthUserSummary prefetchedMentor = prefetchAndValidateMentor(proposal.getMentorId());
         EnrolledCandidatePrefetch candidatePrefetch = prefetchEnrolledCandidates(enrolledCandidateIds);
-        return new ProposalJobPrefetch(batchOpt, prefetchedMentor, candidatePrefetch);
+        Map<String, CatalogSkill> catalogSkills = prefetchCatalogSkills(skillItems);
+        return new ProposalJobPrefetch(batchOpt, prefetchedMentor, candidatePrefetch, catalogSkills);
     }
 
     public Job createActivatedPrivateJobFromProposal(
@@ -2424,6 +2471,7 @@ public class JobService {
         IocBatchOptionDto batchOpt = prefetched != null ? prefetched.batchOption() : null;
         AuthClient.AuthUserSummary prefetchedMentor = prefetched != null ? prefetched.mentor() : null;
         EnrolledCandidatePrefetch candidatePrefetch = prefetched != null ? prefetched.enrolledCandidates() : null;
+        Map<String, CatalogSkill> prefetchedSkills = prefetched != null ? prefetched.catalogSkills() : null;
 
         Company company = companyRepository.findById(proposal.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -2482,7 +2530,7 @@ public class JobService {
         }
 
         Job saved = jobRepository.save(job);
-        saveJobSkills(saved.getId(), skillItems);
+        saveJobSkills(saved.getId(), skillItems, prefetchedSkills);
         upsertEnrolledCandidates(saved, enrolledCandidateIds, actorId, candidatePrefetch);
         Job activated = activatePrivateJobInTx(saved, company, confirmingActor);
 
@@ -2690,7 +2738,11 @@ public class JobService {
             boolean alreadyActiveHere = existingRow != null
                     && JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(existingRow.getStatus());
             if (!alreadyActiveHere && complaintExecutionService != null) {
-                complaintExecutionService.validateCandidateEligibility(uid, job.getIocBatchId(), job.getId(), null);
+                if (prefetched != null) {
+                    complaintExecutionService.validateCandidateEligibilityLocalOnly(uid, job.getIocBatchId(), job.getId(), null);
+                } else {
+                    complaintExecutionService.validateCandidateEligibility(uid, job.getIocBatchId(), job.getId(), null);
+                }
             }
             InternalIocSyncClient.ActiveInternshipMatch active = activeInternships.get(uid);
             if (!alreadyActiveHere && active != null && !Objects.equals(active.jobId(), job.getId())) {

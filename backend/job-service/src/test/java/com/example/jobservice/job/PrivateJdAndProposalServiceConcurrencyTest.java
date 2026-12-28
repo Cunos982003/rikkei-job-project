@@ -40,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -313,5 +314,90 @@ class PrivateJdAndProposalServiceConcurrencyTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void confirmProposal_executesZeroHttpCallsInsideWriteTransaction() throws Exception {
+        when(authClient.getUserById(mentorId)).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "authClient.getUserById must not run inside an active DB transaction");
+            return new AuthClient.AuthUserSummary(mentorId, "mentor@rikkei.test", "Mentor Test", "MENTOR");
+        });
+        when(skillCatalogClient.findByIdOrCode("JAVA_CORE")).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "skillCatalogClient.findByIdOrCode must not run inside an active DB transaction");
+            return Optional.of(new CatalogSkill("JAVA_CORE", "JAVA_CORE", "Java Core", "BACKEND"));
+        });
+        when(internalIocSyncClient.fetchIocBatches()).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "fetchIocBatches must not run inside an active DB transaction");
+            return List.of(new IocBatchOptionDto("IOC-2026-B1", "Đợt B1", "ACTIVE", "2026-12-01", "2027-03-01", 12));
+        });
+        when(internalIocSyncClient.getCandidatesBatch(any())).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "getCandidatesBatch must not run inside an active DB transaction");
+            return Map.of(candidateId, new CandidateLookupDto(candidateId, "Ứng viên A", "a@rikkei.test", "RA-JAVA"));
+        });
+        when(internalIocSyncClient.findActiveInternships(any())).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "findActiveInternships must not run inside an active DB transaction");
+            return Map.of();
+        });
+        when(internalIocSyncClient.syncPrivateJobEnrollment(any())).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "syncPrivateJobEnrollment must run strictly after commit outside TX");
+            return new InternalIocSyncClient.SyncOutcome("SYNCED", List.of());
+        });
+
+        ProposalJdDraftDto draft = new ProposalJdDraftDto(
+                "Java Backend IOC No-HTTP-In-TX",
+                "Backend Intern",
+                JobLevel.INTERN,
+                2,
+                "Hà Nội",
+                "Handico",
+                WorkMode.HYBRID,
+                new BigDecimal("3000000"),
+                new BigDecimal("5000000"),
+                "Mô tả công việc",
+                "Biết Java Core",
+                "Hỗ trợ thực tập",
+                LocalDate.now().plusDays(60),
+                List.of(new ProposalSkillDraftDto("JAVA_CORE", "JAVA_CORE", "Java Core", true, 70))
+        );
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setCompanyId(company.getId());
+        proposal.setMentorId(mentorId);
+        proposal.setMentorEmail("mentor@rikkei.test");
+        proposal.setMentorName("Mentor Test");
+        proposal.setCreatedByRole("HR");
+        proposal.setCreatedByUserId(hrId);
+        proposal.setTargetHrId(hrId);
+        proposal.setTitle("Java Backend IOC No-HTTP-In-TX");
+        proposal.setPosition("Backend Intern");
+        proposal.setIocBatchId("IOC-2026-B1");
+        proposal.setIocBatchName("Đợt B1");
+        proposal.setDurationWeeks(12);
+        proposal.setStatus(ProposalStatus.IN_DISCUSSION);
+        proposal.setAwaitingParty("STAFF");
+        proposal.setJdDraftJson(objectMapper.writeValueAsString(draft));
+        proposal = proposalRepository.save(proposal);
+
+        InternalInternshipProposalCandidate candidate = new InternalInternshipProposalCandidate();
+        candidate.setProposalId(proposal.getId());
+        candidate.setUserId(candidateId);
+        candidate.setCandidateEmail("a@rikkei.test");
+        candidate.setCandidateName("Ứng viên A");
+        candidateRepository.save(candidate);
+
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Staff Test", "STAFF", null, false, null);
+        ProposalResponse res = internalProposalService.confirmProposal(proposal.getId(), staff);
+
+        assertEquals(ProposalStatus.ACCEPTED, res.status());
+        assertNotNull(res.createdJobId());
+        verify(internalIocSyncClient, times(1)).findActiveInternships(any());
+        verify(skillCatalogClient, times(1)).findByIdOrCode("JAVA_CORE");
+        verify(internalIocSyncClient, times(1)).syncPrivateJobEnrollment(any());
     }
 }

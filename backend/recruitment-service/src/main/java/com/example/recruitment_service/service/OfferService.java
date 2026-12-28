@@ -335,7 +335,7 @@ public class OfferService {
                             "không thể nhận thêm offer thực tập khác");
                 }
             } catch (ApiException ex) {
-                if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
+                if (ex.getStatus() != HttpStatus.NOT_FOUND) {
                     throw ex;
                 }
             }
