@@ -37,6 +37,7 @@ import type { InterviewRoundResult, InterviewRoundSummary } from "../../api/endp
 import type { JobSummaryItem } from "../../api/endpoints/jobCandidates.api";
 import type { SlotDraft, ResponseDeadlineMode } from "../../features/hr-interviews/interviewCalendarUtils";
 import { BOARD_COLUMNS, BOARD_COLUMN_LABELS } from "../../api/endpoints/board.api";
+import { localizeErrorMessage } from "../../utils/viErrorMessages";
 import { toast } from "sonner";
 
 function toLocalDateTimeInput(date: Date): string {
@@ -327,9 +328,10 @@ export const RecruitmentBoardPage: React.FC = () => {
     onError: (error: unknown, variables) => {
       const err = error as { response?: { data?: { message?: string } }; message?: string };
       const fallbackLabel = variables?.toStatus ? BOARD_COLUMN_LABELS[variables.toStatus] : "trạng thái mới";
-      const errorMessage = err.response?.data?.message
-        || err.message
-        || `Không thể chuyển sang "${fallbackLabel}"`;
+      const rawMessage = err.response?.data?.message || err.message;
+      const errorMessage = rawMessage
+        ? localizeErrorMessage(rawMessage)
+        : `Không thể chuyển sang "${fallbackLabel}"`;
       toast.error(errorMessage);
     },
   });
@@ -441,9 +443,9 @@ export const RecruitmentBoardPage: React.FC = () => {
     });
   }, [selectedCard, rounds]);
 
-  // Handle send offer - open dialog
-  const handleSendOffer = useCallback(() => {
-    if (!selectedCard) return;
+  // Handle send offer - open dialog for a specific card or currently selected card
+  const openSendOfferForCard = useCallback((card: BoardCard) => {
+    setSelectedCard(card);
     setSendOfferDialogOpen(true);
     setSendOfferForm({
       position: selectedJob?.title || "",
@@ -454,7 +456,12 @@ export const RecruitmentBoardPage: React.FC = () => {
       note: "",
       companyName: "",
     });
-  }, [selectedCard, selectedJob?.title]);
+  }, [selectedJob?.title]);
+
+  const handleSendOffer = useCallback(() => {
+    if (!selectedCard) return;
+    openSendOfferForCard(selectedCard);
+  }, [selectedCard, openSendOfferForCard]);
 
   // Handle select round detail
   const cardStatus = selectedCard ? getCardStatus(selectedCard) : null;
@@ -1003,6 +1010,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                 void handleOpenCvSnapshot(applicationId);
               }}
               onQuickActions={handleQuickAction}
+              onRequestSendOffer={openSendOfferForCard}
               selectedJobId={selectedJobId}
             />
           ) : null}

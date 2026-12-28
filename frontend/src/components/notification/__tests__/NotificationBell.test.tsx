@@ -177,4 +177,46 @@ describe("NotificationBell SSE lifecycle", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     unmount();
   });
+
+  it("pauses SSE reconnect while tab is hidden and resumes when visible", async () => {
+    const { stream } = createOpenSseStream();
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+    const hiddenSpy = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <NotificationBell />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers();
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    // Tab đang ẩn nên chưa reconnect ngay
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    hiddenSpy.mockReturnValue(false);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(2000);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    randomSpy.mockRestore();
+    hiddenSpy.mockRestore();
+    unmount();
+  });
 });
