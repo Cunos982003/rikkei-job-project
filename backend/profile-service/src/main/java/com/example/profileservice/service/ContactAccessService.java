@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 import java.time.Duration;
@@ -84,6 +85,9 @@ public class ContactAccessService {
 
     @Autowired(required = false)
     private UploadLimitSettingsClient settingsClient;
+
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
 
     void setSettingsClient(UploadLimitSettingsClient settingsClient) {
         this.settingsClient = settingsClient;
@@ -199,8 +203,22 @@ public class ContactAccessService {
         }
     }
 
-    @Transactional
     public ContactRequest requestContactAccess(UUID companyId, UUID hrId, UUID userId, UUID jobId, String reason) {
+        // Đọc cấu hình cooldown từ auth-service trước khi mở transaction DB
+        int cooldownDays = settingsClient != null ? settingsClient.getContactRequestCooldownDays() : 1;
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> doCreateContactRequest(companyId, hrId, userId, jobId, reason, cooldownDays));
+        }
+        return doCreateContactRequest(companyId, hrId, userId, jobId, reason, cooldownDays);
+    }
+
+    private ContactRequest doCreateContactRequest(
+            UUID companyId,
+            UUID hrId,
+            UUID userId,
+            UUID jobId,
+            String reason,
+            int cooldownDays) {
         // Chống gửi lặp ở cấp doanh nghiệp (kể cả khi đổi sang JD khác cho cùng 1 ứng viên)
         if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
             throw new IllegalStateException("Đã được duyệt mở liên hệ");
@@ -208,7 +226,6 @@ public class ContactAccessService {
         if (hasPendingRequest(companyId, userId)) {
             throw new IllegalStateException("Yêu cầu mở liên hệ đang chờ duyệt");
         }
-        int cooldownDays = settingsClient != null ? settingsClient.getContactRequestCooldownDays() : 1;
         if (cooldownDays > 0) {
             Optional<ContactRequest> latestOpt = requestRepo.findTopByCompanyIdAndUserIdOrderByCreatedAtDesc(companyId, userId);
             if (latestOpt.isPresent()) {
@@ -398,13 +415,14 @@ public class ContactAccessService {
         if (notificationClient == null || req == null || req.getUserId() == null) return;
         UUID reqId = req.getId();
         UUID candidateId = req.getUserId();
-        String companyName = resolveCompanyName(req.getCompanyId());
+        UUID companyId = req.getCompanyId();
         runAfterCommitAsync(() -> {
             try {
+                String companyName = resolveCompanyName(companyId);
                 Map<String, String> meta = Map.of(
                         "kind", "CONTACT_REQUEST_SUBMITTED",
                         "requestId", reqId != null ? reqId.toString() : "",
-                        "companyId", req.getCompanyId() != null ? req.getCompanyId().toString() : "");
+                        "companyId", companyId != null ? companyId.toString() : "");
                 notificationClient.sendNotification(
                         candidateId,
                         "CANDIDATE",
@@ -466,10 +484,10 @@ public class ContactAccessService {
 
     private void notifyCandidateContactUnlocked(UUID companyId, UUID candidateId, ContactAccessLog.ViaType via) {
         if (notificationClient == null || candidateId == null) return;
-        String companyName = resolveCompanyName(companyId);
         String todayKey = LocalDate.now().toString();
         runAfterCommitAsync(() -> {
             try {
+                String companyName = resolveCompanyName(companyId);
                 notificationClient.sendNotification(
                         candidateId,
                         "CANDIDATE",
@@ -547,7 +565,6 @@ public class ContactAccessService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestsForCandidate(
             UUID candidateId,
             ContactRequest.ContactRequestStatus status) {
@@ -558,7 +575,6 @@ public class ContactAccessService {
         return enrichContactRequests(requests);
     }
 
-    @Transactional(readOnly = true)
     public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestDtos(
             ContactRequest.ContactRequestStatus status) {
         List<ContactRequest> requests = status != null ? getRequestsByStatus(status) : getAllRequests();
