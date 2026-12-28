@@ -13,9 +13,25 @@ const zlib = require('zlib');
 const { renderLmsPortalHtml } = require('./portal');
 
 const PORT = Number(process.env.PORT || 9000);
+const HOST = (process.env.HOST || '127.0.0.1').trim() || '127.0.0.1';
 const DEFAULT_LMS_SERVICE_KEY = 'fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870';
-const SERVICE_KEY = process.env.LMS_SERVICE_KEY || DEFAULT_LMS_SERVICE_KEY;
 const CONFIGURED_FRONTEND_URL = (process.env.FRONTEND_URL || process.env.APP_FRONTEND_URL || '').trim().replace(/\/+$/, '');
+
+function isValidServiceKey(providedKey) {
+  if (!providedKey || typeof providedKey !== 'string') {
+    return false;
+  }
+  const configuredKey = (process.env.LMS_SERVICE_KEY || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (isProd) {
+    return Boolean(configuredKey) && providedKey === configuredKey;
+  }
+  if (configuredKey) {
+    return providedKey === configuredKey;
+  }
+  return providedKey === DEFAULT_LMS_SERVICE_KEY || providedKey === 'dev-key';
+}
 
 function resolveFrontendBaseUrl(req) {
   const forwardedHost = req.headers['x-forwarded-host'];
@@ -411,20 +427,22 @@ async function requestHandler(req, res) {
 
   // -------------------------------------------------------------
   // Require the configured service key for external-system routes.
-  // Tuyến cấp vé SSO (/lms/sso/tickets) được mở để browser/portal gọi trực tiếp.
+  // POST /lms/sso/tickets also requires X-Service-Key unless MOCK_ALLOW_PUBLIC_SSO_TICKET=true.
   // -------------------------------------------------------------
   const isSsoTicketCreation = method === 'POST' && pathname === '/lms/sso/tickets';
-  const isExternalSystemRoute = 
+  const allowPublicSsoTicket = process.env.MOCK_ALLOW_PUBLIC_SSO_TICKET === 'true';
+  const isExternalSystemRoute =
     !isPortalRoute &&
-    !isSsoTicketCreation &&
-    (pathname.startsWith('/lms') || 
-     pathname.startsWith('/exam') || 
-     pathname.startsWith('/pm') || 
+    !(isSsoTicketCreation && allowPublicSsoTicket) &&
+    (pathname.startsWith('/lms') ||
+     pathname.startsWith('/exam') ||
+     pathname.startsWith('/pm') ||
      pathname.startsWith('/meet'));
 
   if (isExternalSystemRoute) {
-    const serviceKey = req.headers['x-service-key'];
-    if (!serviceKey || (serviceKey !== SERVICE_KEY && serviceKey !== 'dev-key' && serviceKey !== DEFAULT_LMS_SERVICE_KEY)) {
+    const rawHeader = req.headers['x-service-key'];
+    const serviceKey = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    if (!isValidServiceKey(serviceKey)) {
       return sendError(res, 401, 'Khóa dịch vụ không hợp lệ hoặc bị thiếu (yêu cầu header X-Service-Key)');
     }
   }
@@ -3718,9 +3736,9 @@ const server = http.createServer((req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, HOST, () => {
     console.log(`=======================================================`);
-    console.log(`🚀 Rikkei Jobs Mock Server đang chạy tại http://localhost:${PORT}`);
+    console.log(`🚀 Rikkei Jobs Mock Server đang chạy tại http://${HOST}:${PORT}`);
     console.log('🔐 Các API hệ thống ngoài yêu cầu header X-Service-Key');
     console.log(`📚 Hệ thống hỗ trợ: LMS, Khảo thí, LMS-PM, Rikkei Meet, Auth & Candidate APIs`);
     console.log(`=======================================================`);
