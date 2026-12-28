@@ -98,8 +98,8 @@ class ContactRequestCandidateApprovalTest {
 
     @Test
     void hrBlockedWithinCooldownAndAllowedAfterCooldownOrWhenDisabled() {
-        when(requestRepo.countApprovedRequest(companyId, candidateId)).thenReturn(0L);
-        when(requestRepo.countPendingRequest(companyId, candidateId)).thenReturn(0L);
+        when(requestRepo.countApprovedRequestForHr(hrId, candidateId)).thenReturn(0L);
+        when(requestRepo.countPendingRequestForHr(hrId, candidateId)).thenReturn(0L);
 
         ContactRequest recentRejected = ContactRequest.builder()
                 .id(UUID.randomUUID())
@@ -111,7 +111,7 @@ class ContactRequestCandidateApprovalTest {
                 .reviewedAt(OffsetDateTime.now().minusHours(6))
                 .createdAt(OffsetDateTime.now().minusHours(8))
                 .build();
-        when(requestRepo.findTopByCompanyIdAndUserIdOrderByCreatedAtDesc(companyId, candidateId))
+        when(requestRepo.findTopByHrIdAndUserIdOrderByCreatedAtDesc(hrId, candidateId))
                 .thenReturn(Optional.of(recentRejected));
 
         assertThatThrownBy(() -> service.requestContactAccess(companyId, hrId, candidateId, null, "Xin liên hệ lần 2"))
@@ -133,9 +133,9 @@ class ContactRequestCandidateApprovalTest {
 
     @Test
     void requestContactAccessDoesNotFailWhenNotificationClientNull() {
-        when(requestRepo.countApprovedRequest(companyId, candidateId)).thenReturn(0L);
-        when(requestRepo.countPendingRequest(companyId, candidateId)).thenReturn(0L);
-        when(requestRepo.findTopByCompanyIdAndUserIdOrderByCreatedAtDesc(companyId, candidateId))
+        when(requestRepo.countApprovedRequestForHr(hrId, candidateId)).thenReturn(0L);
+        when(requestRepo.countPendingRequestForHr(hrId, candidateId)).thenReturn(0L);
+        when(requestRepo.findTopByHrIdAndUserIdOrderByCreatedAtDesc(hrId, candidateId))
                 .thenReturn(Optional.empty());
 
         ContactRequest saved = service.requestContactAccess(companyId, hrId, candidateId, null, "Cần trao đổi JD");

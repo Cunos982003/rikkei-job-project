@@ -42,8 +42,8 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT: HR | JSON body (`reason`, `jobId?`) | HR gửi yêu cầu mở khóa liên hệ tới chính ứng viên (chặn trùng `PENDING`/`APPROVED` và áp dụng thời gian chờ cấu hình `profile.contact_request_cooldown_days`, mặc định 1 ngày/lần) |
-| `GET` | `/api/v1/candidates/{userId}/contact` | JWT: HR | — | HR mở xem Email & SĐT ứng viên khi đủ quyền (`APPLICATION` hoặc `APPROVED_REQUEST`) và ghi nhật ký truy cập |
+| `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT: HR | JSON body (`reason`, `jobId?`) | HR gửi yêu cầu mở khóa liên hệ tới chính ứng viên (chặn trùng `PENDING`/`APPROVED` theo từng cặp `(hrId, userId)` và áp dụng thời gian chờ cấu hình `profile.contact_request_cooldown_days`, mặc định 1 ngày/lần) |
+| `GET` | `/api/v1/candidates/{userId}/contact` | JWT: HR | — | HR mở xem Email & SĐT ứng viên khi đủ quyền (`APPLICATION` theo công ty hoặc `APPROVED_REQUEST` của chính HR đó) và ghi nhật ký truy cập |
 | `GET` | `/api/v1/me/contact-access-logs` | JWT: CANDIDATE | — | Ứng viên xem nhật ký các HR/doanh nghiệp đã mở thông tin liên hệ của mình (kèm `companyName`, `hrName`, `hrEmail`) |
 | `GET` | `/api/v1/me/contact-requests` | JWT: CANDIDATE | query: `status?` | Ứng viên xem danh sách yêu cầu mở thông tin liên hệ gửi tới mình (kèm `companyName`, `hrName`/`hrEmail`, `reason`, `rejectReason`) |
 | `POST` | `/api/v1/me/contact-requests/{id}/approve` | JWT: CANDIDATE | — | Ứng viên tự chấp thuận yêu cầu mở thông tin liên hệ thuộc về mình và thông báo cho HR |

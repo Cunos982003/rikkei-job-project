@@ -103,30 +103,42 @@ public class ContactAccessService {
 
     // Shared function - used by ALL APIs returning candidate info (no @Transactional across HTTP call)
     public boolean canSeeContact(UUID companyId, UUID userId) {
-        return resolveAccessVia(companyId, userId).isPresent();
+        return canSeeContact(companyId, null, userId);
     }
 
-    public boolean hasPendingRequest(UUID companyId, UUID userId) {
-        if (companyId == null || userId == null) {
+    public boolean canSeeContact(UUID companyId, UUID hrId, UUID userId) {
+        return resolveAccessVia(companyId, hrId, userId).isPresent();
+    }
+
+    public boolean hasPendingRequest(UUID companyId, UUID hrId, UUID userId) {
+        if (hrId == null || userId == null) {
             return false;
         }
-        Long count = requestRepo.countPendingRequest(companyId, userId);
+        Long count = requestRepo.countPendingRequestForHr(hrId, userId);
         return count != null && count > 0;
     }
 
     /**
      * Xác định căn cứ hợp lệ giúp HR được xem PII của ứng viên:
-     * ưu tiên APPLICATION (ứng viên đã ứng tuyển vào công ty), sau đó mới tới APPROVED_REQUEST (Staff đã duyệt).
+     * ưu tiên APPLICATION (ứng viên đã ứng tuyển vào công ty), sau đó mới tới APPROVED_REQUEST
+     * (chỉ áp dụng cho đúng tài khoản HR đã gửi yêu cầu và được ứng viên chấp thuận).
      */
     public Optional<ContactAccessLog.ViaType> resolveAccessVia(UUID companyId, UUID userId) {
-        if (companyId == null || userId == null) {
+        return resolveAccessVia(companyId, null, userId);
+    }
+
+    public Optional<ContactAccessLog.ViaType> resolveAccessVia(UUID companyId, UUID hrId, UUID userId) {
+        if (userId == null) {
             return Optional.empty();
         }
-        if (hasApplication(companyId, userId)) {
+        if (companyId != null && hasApplication(companyId, userId)) {
             return Optional.of(ContactAccessLog.ViaType.APPLICATION);
         }
-        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
-            return Optional.of(ContactAccessLog.ViaType.APPROVED_REQUEST);
+        if (hrId != null) {
+            Long approvedCount = requestRepo.countApprovedRequestForHr(hrId, userId);
+            if (approvedCount != null && approvedCount > 0) {
+                return Optional.of(ContactAccessLog.ViaType.APPROVED_REQUEST);
+            }
         }
         return Optional.empty();
     }
@@ -134,8 +146,8 @@ public class ContactAccessService {
     /**
      * Batch alternative to canSeeContact to avoid 2*N HTTP+DB calls when listing candidates (X5-04).
      */
-    public java.util.Set<UUID> resolveVisibleContactUserIds(UUID companyId, java.util.Collection<UUID> userIds) {
-        if (companyId == null || userIds == null || userIds.isEmpty()) {
+    public java.util.Set<UUID> resolveVisibleContactUserIds(UUID companyId, UUID hrId, java.util.Collection<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
             return java.util.Set.of();
         }
         List<UUID> distinctIds = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
@@ -145,13 +157,17 @@ public class ContactAccessService {
         java.util.Set<UUID> visible = new java.util.HashSet<>();
         for (int start = 0; start < distinctIds.size(); start += 500) {
             List<UUID> chunk = distinctIds.subList(start, Math.min(start + 500, distinctIds.size()));
-            List<UUID> approved = requestRepo.findApprovedUserIdsByCompanyAndUsers(companyId, chunk);
-            if (approved != null) {
-                visible.addAll(approved);
+            if (hrId != null) {
+                List<UUID> approved = requestRepo.findApprovedUserIdsByHrAndUsers(hrId, chunk);
+                if (approved != null) {
+                    visible.addAll(approved);
+                }
             }
-            List<UUID> remaining = chunk.stream().filter(id -> !visible.contains(id)).toList();
-            if (!remaining.isEmpty()) {
-                visible.addAll(findApplicationsBatch(companyId, remaining));
+            if (companyId != null) {
+                List<UUID> remaining = chunk.stream().filter(id -> !visible.contains(id)).toList();
+                if (!remaining.isEmpty()) {
+                    visible.addAll(findApplicationsBatch(companyId, remaining));
+                }
             }
         }
         return visible;
@@ -218,15 +234,19 @@ public class ContactAccessService {
             UUID jobId,
             String reason,
             int cooldownDays) {
-        // Chống gửi lặp ở cấp doanh nghiệp (kể cả khi đổi sang JD khác cho cùng 1 ứng viên)
-        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
+        if (hrId == null) {
+            throw new AccessDeniedException("Không xác định được tài khoản HR gửi yêu cầu");
+        }
+        // Chống gửi lặp cho chính cặp HR - ứng viên (kể cả khi đổi sang JD khác)
+        Long approvedCount = requestRepo.countApprovedRequestForHr(hrId, userId);
+        if (approvedCount != null && approvedCount > 0) {
             throw new IllegalStateException("Đã được duyệt mở liên hệ");
         }
-        if (hasPendingRequest(companyId, userId)) {
+        if (hasPendingRequest(companyId, hrId, userId)) {
             throw new IllegalStateException("Yêu cầu mở liên hệ đang chờ duyệt");
         }
         if (cooldownDays > 0) {
-            Optional<ContactRequest> latestOpt = requestRepo.findTopByCompanyIdAndUserIdOrderByCreatedAtDesc(companyId, userId);
+            Optional<ContactRequest> latestOpt = requestRepo.findTopByHrIdAndUserIdOrderByCreatedAtDesc(hrId, userId);
             if (latestOpt.isPresent()) {
                 ContactRequest latest = latestOpt.get();
                 OffsetDateTime ref = latest.getReviewedAt() != null ? latest.getReviewedAt() : latest.getCreatedAt();
@@ -235,7 +255,7 @@ public class ContactAccessService {
                     OffsetDateTime now = OffsetDateTime.now();
                     if (now.isBefore(cooldownUntil)) {
                         throw new IllegalStateException(
-                                "Doanh nghiệp vừa gửi hoặc bị từ chối yêu cầu mở liên hệ ứng viên này. Vui lòng thử lại sau "
+                                "Bạn vừa gửi hoặc bị từ chối yêu cầu mở liên hệ ứng viên này. Vui lòng thử lại sau "
                                         + formatCooldownRemaining(Duration.between(now, cooldownUntil))
                                         + " (quy định chờ " + cooldownDays + " ngày/lần).");
                     }
@@ -308,18 +328,15 @@ public class ContactAccessService {
 
     @Transactional
     public ContactResponse getContact(UUID companyId, UUID hrId, UUID userId) {
-        if (!canSeeContact(companyId, userId)) {
+        Optional<ContactAccessLog.ViaType> viaOpt = resolveAccessVia(companyId, hrId, userId);
+        if (viaOpt.isEmpty()) {
             throw new ContactAccessDeniedException("CONTACT_LOCKED");
         }
 
         CandidateProfile profile = profileRepo.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy ứng viên"));
 
-        // Log access
-        ContactAccessLog.ViaType via = hasApplication(companyId, userId)
-                ? ContactAccessLog.ViaType.APPLICATION
-                : ContactAccessLog.ViaType.APPROVED_REQUEST;
-        logAccess(companyId, hrId, userId, via);
+        logAccess(companyId, hrId, userId, viaOpt.get());
 
         return ContactResponse.builder()
                 .email(profile.getEmail())
@@ -442,7 +459,7 @@ public class ContactAccessService {
                         candidateId,
                         "CANDIDATE",
                         "CONTACT_REQUEST_SUBMITTED",
-                        "Doanh nghiệp muốn xem thông tin liên hệ của bạn",
+                        "Nhà tuyển dụng muốn xem thông tin liên hệ của bạn",
                         companyName + " vừa gửi yêu cầu xem Email và Số điện thoại của bạn. Vui lòng xem xét và phản hồi.",
                         "/candidate/contact-requests",
                         meta,
@@ -485,7 +502,7 @@ public class ContactAccessService {
                             "CONTACT_REQUEST_RESOLVED",
                             approved ? "Ứng viên đã chấp thuận yêu cầu mở liên hệ" : "Ứng viên đã từ chối yêu cầu mở liên hệ",
                             approved
-                                    ? candidateName + " đã đồng ý chia sẻ thông tin liên hệ cho doanh nghiệp của bạn. Bạn có thể mở xem Email và Số điện thoại ngay."
+                                    ? candidateName + " đã đồng ý chia sẻ thông tin liên hệ với bạn. Bạn có thể mở xem Email và Số điện thoại ngay."
                                     : candidateName + " đã từ chối yêu cầu xem thông tin liên hệ." + reasonSuffix,
                             hrActionUrl,
                             meta,

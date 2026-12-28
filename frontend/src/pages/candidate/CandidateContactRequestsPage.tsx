@@ -131,9 +131,10 @@ export function CandidateContactRequestsPage() {
 
   const handleApprove = async (req: ContactRequest) => {
     const company = req.companyName || "Doanh nghiệp này";
+    const actorLabel = req.hrName ? `${req.hrName} (${company})` : company;
     const ok = await confirmAction({
       title: "Chấp thuận mở thông tin liên hệ",
-      message: `${company} sẽ được xem Email và Số điện thoại trong hồ sơ của bạn. Bạn có chắc chắn muốn chấp thuận không?`,
+      message: `${actorLabel} sẽ được xem Email và Số điện thoại trong hồ sơ của bạn. Các tài khoản HR khác chưa được cấp quyền vẫn không xem được. Bạn có chắc chắn muốn chấp thuận không?`,
       confirmLabel: "Chấp thuận",
     });
     if (ok) {
