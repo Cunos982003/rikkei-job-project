@@ -1,8 +1,11 @@
 package com.example.authservice;
 
 import com.example.authservice.entity.User;
+import com.example.authservice.entity.UserRole;
+import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
+import com.example.authservice.security.TokenRevocationService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
@@ -68,6 +71,9 @@ class SecurityIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private TokenRevocationService tokenRevocationService;
 
     @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}")
     private String jwtSecret;
@@ -419,6 +425,124 @@ class SecurityIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + grafanaToken))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code", is("UNAUTHORIZED")));
+    }
+
+    @Test
+    @DisplayName("LOCKED or Redis-revoked Admin cannot bypass filter on admin /login-history or /reset-password")
+    void lockedAndRevokedAdminRejectedOnAdminLoginHistoryAndResetPassword() throws Exception {
+        User target = new User(
+            null,
+            "target-user@rikkei.vn",
+            "Target User",
+            "ROLE_STAFF",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        );
+        target = userRepository.save(target);
+
+        User lockedAdmin = new User(
+            null,
+            "locked-sec-admin@rikkei.vn",
+            "Locked Admin",
+            "ROLE_ADMIN",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        );
+        lockedAdmin.setStatus(UserStatus.LOCKED);
+        lockedAdmin = userRepository.save(lockedAdmin);
+        String lockedToken = jwtTokenProvider.generateToken(lockedAdmin);
+
+        mockMvc.perform(get("/api/v1/admin/users/{id}/login-history", target.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + lockedToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")));
+
+        mockMvc.perform(post("/api/v1/admin/users/{id}/reset-password", target.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + lockedToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")));
+
+        User activeAdmin = new User(
+            null,
+            "revoked-sec-admin@rikkei.vn",
+            "Revoked Admin",
+            "ROLE_ADMIN",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        );
+        activeAdmin.setStatus(UserStatus.ACTIVE);
+        activeAdmin = userRepository.save(activeAdmin);
+        String revokedToken = jwtTokenProvider.generateToken(activeAdmin);
+        tokenRevocationService.markUserRevoked(activeAdmin.getId());
+
+        mockMvc.perform(get("/api/v1/admin/users/{id}/login-history", target.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + revokedToken))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code", is("TOKEN_REVOKED")));
+
+        mockMvc.perform(post("/api/v1/admin/users/{id}/reset-password", target.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + revokedToken))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code", is("TOKEN_REVOKED")));
+    }
+
+    @Test
+    @DisplayName("Public auth paths remain permitted even when a stale or locked token is attached")
+    void publicAuthPathsRemainPermittedWithoutTriggeringLockOrRevocationBlock() throws Exception {
+        User lockedUser = new User(
+            null,
+            "locked-public-path@rikkei.vn",
+            "Locked Public",
+            "ROLE_CANDIDATE",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        );
+        lockedUser.setStatus(UserStatus.LOCKED);
+        lockedUser = userRepository.save(lockedUser);
+        String lockedToken = jwtTokenProvider.generateToken(lockedUser);
+
+        for (String path : List.of(
+                "/api/v1/auth/login",
+                "/auth/login",
+                "/api/v1/auth/hr/login",
+                "/auth/hr/login",
+                "/api/v1/auth/reset-password",
+                "/auth/reset-password",
+                "/api/v1/auth/forgot-password",
+                "/auth/forgot-password",
+                "/api/v1/auth/sso",
+                "/auth/sso",
+                "/api/v1/auth/sso/callback")) {
+            int statusCode = mockMvc.perform(post(path)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + lockedToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+            assertThat(statusCode)
+                .as("Public path %s should not be rejected with 403 ACCOUNT_LOCKED", path)
+                .isNotIn(403);
+        }
+
+        for (String path : List.of(
+                "/api/v1/auth/refresh",
+                "/auth/refresh",
+                "/api/v1/auth/logout",
+                "/auth/logout")) {
+            int statusCode = mockMvc.perform(post(path)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + lockedToken))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+            assertThat(statusCode)
+                .as("Public path %s should not be rejected with 403 ACCOUNT_LOCKED", path)
+                .isNotIn(403);
+        }
     }
 }
 
