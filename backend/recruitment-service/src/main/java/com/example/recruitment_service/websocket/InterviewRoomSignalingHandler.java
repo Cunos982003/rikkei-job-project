@@ -21,6 +21,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
+import com.example.recruitment_service.security.InterviewRoomTokenService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -36,12 +37,20 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
 
     private final ObjectMapper objectMapper;
     private final InterviewScheduleRepository scheduleRepository;
+    private final InterviewRoomTokenService roomTokenService;
     private final Map<UUID, RoomState> rooms = new ConcurrentHashMap<>();
 
-    @Autowired
     public InterviewRoomSignalingHandler(InterviewScheduleRepository scheduleRepository) {
+        this(scheduleRepository, null);
+    }
+
+    @Autowired
+    public InterviewRoomSignalingHandler(
+            InterviewScheduleRepository scheduleRepository,
+            InterviewRoomTokenService roomTokenService) {
         this.objectMapper = new ObjectMapper();
         this.scheduleRepository = scheduleRepository;
+        this.roomTokenService = roomTokenService;
     }
 
     @Override
@@ -50,7 +59,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
     }
 
     public InterviewRoomSignalingHandler() {
-        this(null);
+        this(null, null);
     }
 
     @Override
@@ -60,6 +69,13 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         String roleInRoom = (String) session.getAttributes().get(InterviewRoomHandshakeInterceptor.ATTR_ROLE_IN_ROOM);
         String displayName = (String) session.getAttributes().get(InterviewRoomHandshakeInterceptor.ATTR_DISPLAY_NAME);
         if (scheduleId == null || userId == null || !StringUtils.hasText(roleInRoom)) {
+            closeQuietly(session, CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+        if (roomTokenService != null && roomTokenService.isParticipantRevoked(scheduleId, userId)) {
+            sendToSession(session, Map.of(
+                    "type", "REJECTED",
+                    "reason", "Nhà tuyển dụng đã từ chối yêu cầu vào phòng"));
             closeQuietly(session, CloseStatus.POLICY_VIOLATION);
             return;
         }
@@ -102,7 +118,8 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
                 hostAlreadyPresent = room.admittedParticipants.values().stream()
                         .anyMatch(p -> ROLE_HOST.equals(p.roleInRoom));
             }
-            autoAdmit = ROLE_HOST.equals(roleInRoom) && !hostAlreadyPresent;
+            autoAdmit = (ROLE_HOST.equals(roleInRoom) && !hostAlreadyPresent)
+                    || (!ROLE_HOST.equals(roleInRoom) && room.admittedUserIds.contains(userId));
             if (!hostAlreadyPresent) {
                 if (autoAdmit) {
                     existingPeers = room.admittedSnapshotExcluding(participant.peerId);
@@ -210,11 +227,14 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         boolean removedWaiting;
         boolean emptyRoom;
         boolean recordingStoppedOnDisconnect = false;
+        boolean removedAdmittedUserId = false;
         synchronized (room) {
             ParticipantSession removedSession = room.admittedParticipants.remove(session.getId());
             removedAdmitted = removedSession != null;
-            if (removedSession != null && removedSession.userId != null && !ROLE_HOST.equals(removedSession.roleInRoom)) {
-                room.admittedUserIds.remove(removedSession.userId);
+            boolean explicitNormalLeave = status != null && status.getCode() == CloseStatus.NORMAL.getCode();
+            if (explicitNormalLeave && removedSession != null && removedSession.userId != null
+                    && !ROLE_HOST.equals(removedSession.roleInRoom)) {
+                removedAdmittedUserId = room.admittedUserIds.remove(removedSession.userId);
             }
             removedWaiting = room.waitingParticipants.remove(session.getId()) != null;
             emptyRoom = room.admittedParticipants.isEmpty() && room.waitingParticipants.isEmpty();
@@ -236,7 +256,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
             }
         }
 
-        if (recordingStoppedOnDisconnect) {
+        if (recordingStoppedOnDisconnect || removedAdmittedUserId) {
             persistRoomState(scheduleId, room);
         }
         if (emptyRoom) {
@@ -290,6 +310,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         }
 
         for (ParticipantSession target : newlyAdmitted) {
+            if (roomTokenService != null && target.userId != null) {
+                roomTokenService.clearParticipantRevocation(scheduleId, target.userId);
+            }
             List<Map<String, Object>> peersForTarget;
             boolean recordingActive;
             synchronized (room) {
@@ -335,6 +358,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         ParticipantSession target = removedWaiting != null ? removedWaiting : removedAdmitted;
         if (target == null) {
             return;
+        }
+        if (roomTokenService != null && target.userId != null) {
+            roomTokenService.revokeParticipantToken(scheduleId, target.userId);
         }
         String reason = asString(payload.get("reason"));
         sendToSession(target.session, Map.of(
@@ -487,7 +513,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
                 scheduleRepository.save(schedule);
             });
         } catch (Exception ex) {
-            log.debug("Failed persisting room state for {}: {}", scheduleId, ex.getMessage());
+            log.warn("Failed persisting room state for {}: {}", scheduleId, ex.getMessage());
         }
     }
 
@@ -589,6 +615,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
             rooms.remove(scheduleId, room);
         }
         persistRoomState(scheduleId, room, true);
+        if (roomTokenService != null) {
+            roomTokenService.clearScheduleRevocations(scheduleId);
+        }
 
         Map<String, Object> endedEvent = Map.of(
                 "type", "ROOM_ENDED",
@@ -674,6 +703,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
     public void closeRoom(UUID scheduleId, String reason) {
         if (scheduleId == null) {
             return;
+        }
+        if (roomTokenService != null) {
+            roomTokenService.clearScheduleRevocations(scheduleId);
         }
         RoomState room = rooms.remove(scheduleId);
         if (room == null) {

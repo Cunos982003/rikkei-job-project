@@ -83,6 +83,10 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
         }
         try {
             RoomTokenPayload payload = roomTokenService.parseRoomToken(token.trim());
+            if (roomTokenService.isParticipantRevoked(payload.scheduleId(), payload.userId())) {
+                response.setStatusCode(HttpStatus.FORBIDDEN);
+                return false;
+            }
             if (scheduleRepository != null) {
                 var scheduleOpt = scheduleRepository.findById(payload.scheduleId());
                 if (scheduleOpt.isPresent()) {

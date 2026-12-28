@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.crypto.SecretKey;
 
@@ -27,6 +28,10 @@ public class InterviewRoomTokenService {
 
     private final SecretKey key;
     private final Clock clock;
+    private final ConcurrentHashMap<ParticipantKey, Instant> revokedParticipants = new ConcurrentHashMap<>();
+
+    private record ParticipantKey(UUID scheduleId, UUID userId) {
+    }
 
     @Autowired
     public InterviewRoomTokenService(
@@ -34,6 +39,50 @@ public class InterviewRoomTokenService {
             Clock clock) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.clock = clock;
+    }
+
+    public void revokeParticipantToken(UUID scheduleId, UUID userId) {
+        if (scheduleId == null || userId == null) {
+            return;
+        }
+        Instant now = Instant.now(clock);
+        pruneExpiredRevocations(now);
+        revokedParticipants.put(new ParticipantKey(scheduleId, userId), now.plus(TOKEN_TTL));
+    }
+
+    public boolean isParticipantRevoked(UUID scheduleId, UUID userId) {
+        if (scheduleId == null || userId == null) {
+            return false;
+        }
+        ParticipantKey key = new ParticipantKey(scheduleId, userId);
+        Instant expiresAt = revokedParticipants.get(key);
+        if (expiresAt == null) {
+            return false;
+        }
+        Instant now = Instant.now(clock);
+        if (!expiresAt.isAfter(now)) {
+            revokedParticipants.remove(key, expiresAt);
+            return false;
+        }
+        return true;
+    }
+
+    public void clearParticipantRevocation(UUID scheduleId, UUID userId) {
+        if (scheduleId == null || userId == null) {
+            return;
+        }
+        revokedParticipants.remove(new ParticipantKey(scheduleId, userId));
+    }
+
+    public void clearScheduleRevocations(UUID scheduleId) {
+        if (scheduleId == null) {
+            return;
+        }
+        revokedParticipants.keySet().removeIf(k -> scheduleId.equals(k.scheduleId()));
+    }
+
+    private void pruneExpiredRevocations(Instant now) {
+        revokedParticipants.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
     }
 
     public String issueRoomToken(

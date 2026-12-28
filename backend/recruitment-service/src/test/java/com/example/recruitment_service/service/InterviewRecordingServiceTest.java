@@ -7,22 +7,30 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -273,6 +281,217 @@ class InterviewRecordingServiceTest {
         assertThat(schedule.getRecordingPath()).endsWith(schedule.getId() + ".mp4");
         assertThat(Files.exists(tempDir.resolve(schedule.getId() + ".mp4"))).isTrue();
         assertThat(Files.exists(webmPath)).isFalse();
+    }
+
+    @Test
+    void uploadSegment_throwsConflictAndDoesNotRevertProcessingDuringAutoFinalizeRace() throws Exception {
+        InterviewSchedule staleReadSnapshot = sampleSchedule();
+        staleReadSnapshot.setRecordingStatus(InterviewRecordingStatus.RECORDING);
+        staleReadSnapshot.getSlot().setEndAt(FIXED_NOW.minusSeconds(3600));
+        UUID scheduleId = staleReadSnapshot.getId();
+
+        InterviewSchedule dbSchedule = sampleSchedule();
+        dbSchedule.setId(scheduleId);
+        dbSchedule.setRecordingStatus(InterviewRecordingStatus.RECORDING);
+        dbSchedule.getSlot().setEndAt(FIXED_NOW.minusSeconds(3600));
+
+        Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
+        Files.createDirectories(tmpDir);
+        Files.writeString(tmpDir.resolve("segment-00000.webm"), "SEG0", StandardCharsets.UTF_8);
+
+        CountDownLatch autoFinalizeInSave = new CountDownLatch(1);
+        CountDownLatch allowAutoFinalizeFinish = new CountDownLatch(1);
+
+        when(scheduleRepository.findStaleRecordingSchedules(any())).thenReturn(List.of(dbSchedule));
+        when(scheduleRepository.findWithDetailsById(scheduleId)).thenReturn(Optional.of(staleReadSnapshot));
+        when(scheduleRepository.findById(scheduleId)).thenReturn(Optional.of(dbSchedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+            InterviewSchedule saved = inv.getArgument(0);
+            if (saved.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                autoFinalizeInSave.countDown();
+                allowAutoFinalizeFinish.await(5, TimeUnit.SECONDS);
+            }
+            return saved;
+        });
+
+        CountDownLatch mergeFinish = new CountDownLatch(1);
+        InterviewRecordingService raceService = new InterviewRecordingService(
+                scheduleRepository,
+                null,
+                null,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void runFfmpegMerge(Path dir, List<Path> segments, Path outputMp4) throws IOException {
+                try {
+                    mergeFinish.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                Files.writeString(outputMp4, "MERGED", StandardCharsets.UTF_8);
+            }
+        };
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> autoFuture = pool.submit(raceService::autoFinalizeAbandonedRecordings);
+            assertThat(autoFinalizeInSave.await(5, TimeUnit.SECONDS)).isTrue();
+
+            MockMultipartFile seg1 = new MockMultipartFile("file", "s1.webm", "video/webm", "SEG1".getBytes());
+            Future<Throwable> uploadFuture = pool.submit(() -> {
+                try {
+                    raceService.uploadSegment(scheduleId, 1, seg1, hrActor);
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+
+            // Give uploadSegment a moment to hit the schedule lock while autoFinalize is mid-save
+            Thread.sleep(150);
+            allowAutoFinalizeFinish.countDown();
+            autoFuture.get(5, TimeUnit.SECONDS);
+
+            Throwable uploadErr = uploadFuture.get(5, TimeUnit.SECONDS);
+            assertThat(uploadErr)
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+            assertThat(dbSchedule.getRecordingStatus()).isEqualTo(InterviewRecordingStatus.PROCESSING);
+            assertThat(Files.exists(tmpDir.resolve("segment-00001.webm"))).isFalse();
+        } finally {
+            allowAutoFinalizeFinish.countDown();
+            mergeFinish.countDown();
+            raceService.shutdownExecutor();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void scheduleBackgroundMp4Conversion_defersWebmDeletionUntilActiveStreamReadersClose() throws Exception {
+        InterviewSchedule schedule = sampleSchedule();
+        Path webmPath = Files.writeString(
+                tempDir.resolve(schedule.getId() + ".webm"),
+                "WEBM-STREAM-CONTENT",
+                StandardCharsets.UTF_8);
+        schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+        schedule.setRecordingPath(webmPath.toString());
+        schedule.setRecordingSizeBytes(Files.size(webmPath));
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.findById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InterviewRecordingService convertStubService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void convertWebmToMp4(Path webmFile, Path mp4Output) throws IOException {
+                Files.writeString(mp4Output, "CONVERTED-MP4-BYTES", StandardCharsets.UTF_8);
+            }
+        };
+
+        ResponseEntity<?> playbackRes = convertStubService.streamRecording(
+                schedule.getId(), hrActor, new HttpHeaders(), false);
+        assertThat(playbackRes.getBody()).isInstanceOf(Resource.class);
+
+        try (InputStream activeStream = ((Resource) playbackRes.getBody()).getInputStream()) {
+            ResponseEntity<?> downloadRes = convertStubService.streamRecording(
+                    schedule.getId(), hrActor, new HttpHeaders(), true);
+            assertThat(downloadRes.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
+            assertThat(Files.exists(tempDir.resolve(schedule.getId() + ".mp4"))).isTrue();
+            assertThat(schedule.getRecordingPath()).endsWith(schedule.getId() + ".mp4");
+
+            // Must NOT delete .webm while active reader stream is still open
+            assertThat(Files.exists(webmPath)).isTrue();
+            assertThat(new String(activeStream.readAllBytes(), StandardCharsets.UTF_8))
+                    .isEqualTo("WEBM-STREAM-CONTENT");
+        }
+
+        // Once active reader stream closes, deferred .webm cleanup executes
+        assertThat(Files.exists(webmPath)).isFalse();
+    }
+
+    @Test
+    void scheduleBackgroundMp4Conversion_keepsWebmUntilLastConcurrentReaderCloses() throws Exception {
+        InterviewSchedule schedule = sampleSchedule();
+        Path webmPath = Files.writeString(
+                tempDir.resolve(schedule.getId() + ".webm"),
+                "WEBM-MULTI-READER",
+                StandardCharsets.UTF_8);
+        schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+        schedule.setRecordingPath(webmPath.toString());
+        schedule.setRecordingSizeBytes(Files.size(webmPath));
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.findById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InterviewRecordingService convertStubService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void convertWebmToMp4(Path webmFile, Path mp4Output) throws IOException {
+                Files.writeString(mp4Output, "CONVERTED-MP4-BYTES", StandardCharsets.UTF_8);
+            }
+        };
+
+        ResponseEntity<?> res1 = convertStubService.streamRecording(schedule.getId(), hrActor, new HttpHeaders(), false);
+        ResponseEntity<?> res2 = convertStubService.streamRecording(schedule.getId(), hrActor, new HttpHeaders(), false);
+
+        try (InputStream stream1 = ((Resource) res1.getBody()).getInputStream()) {
+            try (InputStream stream2 = ((Resource) res2.getBody()).getInputStream()) {
+                convertStubService.streamRecording(schedule.getId(), hrActor, new HttpHeaders(), true);
+                assertThat(Files.exists(webmPath)).isTrue();
+            }
+            // stream2 closed, stream1 still open -> .webm must still exist
+            assertThat(Files.exists(webmPath)).isTrue();
+        }
+        // Last reader closed -> deferred .webm cleanup completes
+        assertThat(Files.exists(webmPath)).isFalse();
+    }
+
+    @Test
+    void transcodeNormalizedSegment_capsFfmpegThreadsToConfiguredValue() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
+        Files.createDirectories(tmpDir);
+        Path seg0 = Files.writeString(tmpDir.resolve("segment-00000.webm"), "FAKE-WEBM", StandardCharsets.UTF_8);
+        Path outMp4 = tempDir.resolve(scheduleId + ".mp4");
+
+        AtomicReference<List<String>> capturedCommand = new AtomicReference<>();
+        InterviewRecordingService captureService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void executeFfmpegCommand(List<String> command, Path logFile, Path expectedOutput)
+                    throws IOException {
+                capturedCommand.set(new ArrayList<>(command));
+                Files.writeString(expectedOutput, "OUT-MP4", StandardCharsets.UTF_8);
+            }
+        };
+
+        captureService.convertWebmToMp4(seg0, outMp4);
+
+        List<String> cmd = capturedCommand.get();
+        assertThat(cmd).isNotNull();
+        int threadsIdx = cmd.indexOf("-threads");
+        assertThat(threadsIdx).isGreaterThanOrEqualTo(0);
+        assertThat(cmd.get(threadsIdx + 1)).isEqualTo("1");
+
+        captureService.setFfmpegThreads(0);
+        captureService.convertWebmToMp4(seg0, outMp4);
+        assertThat(capturedCommand.get().get(capturedCommand.get().indexOf("-threads") + 1)).isEqualTo("1");
+
+        captureService.setFfmpegThreads(2);
+        captureService.convertWebmToMp4(seg0, outMp4);
+        assertThat(capturedCommand.get().get(capturedCommand.get().indexOf("-threads") + 1)).isEqualTo("2");
     }
 
     private static boolean isFfmpegAvailable() {
