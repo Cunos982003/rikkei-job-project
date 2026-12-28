@@ -177,6 +177,8 @@ class OfferMetricsTest {
             sentOffers.add(created);
             when(offerRepository.findByIdAndCandidateId(created.getId(), candidateId))
                     .thenReturn(Optional.of(created));
+            when(offerRepository.findByIdAndCandidateIdForUpdate(created.getId(), candidateId))
+                    .thenReturn(Optional.of(created));
         }
 
         // Offer 0: ACCEPTED

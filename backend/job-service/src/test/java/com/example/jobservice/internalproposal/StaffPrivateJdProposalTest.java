@@ -196,6 +196,7 @@ class StaffPrivateJdProposalTest {
         assertTrue(service.listHrProposals(otherHr, "ALL").isEmpty(), "Other HR must not see proposal targeted to HR Hai");
 
         when(proposalRepository.findById(proposalId)).thenReturn(Optional.of(proposal));
+        when(proposalRepository.findByIdForUpdate(proposalId)).thenReturn(Optional.of(proposal));
         assertThrows(ForbiddenException.class, () -> service.acceptStaffProposal(proposalId, otherHr));
 
         Company company = new Company();
@@ -230,10 +231,11 @@ class StaffPrivateJdProposalTest {
         proposal.setHrModified(true);
 
         UserPrincipal targetHr = new UserPrincipal(targetHrId, "hr2@test.com", "HR Hai", "HR", companyId, false, null);
-        when(proposalRepository.findById(proposalId)).thenReturn(Optional.of(proposal));
+        when(proposalRepository.findByIdForUpdate(proposalId)).thenReturn(Optional.of(proposal));
 
         assertThrows(ConflictException.class, () -> service.acceptStaffProposal(proposalId, targetHr));
         verify(jobService, never()).activateStaffProposedPrivateJob(any(), any());
+        verify(jobService, never()).activateStaffProposedPrivateJobInTx(any(), any());
     }
 
     @Test
@@ -534,6 +536,7 @@ class StaffPrivateJdProposalTest {
             return p;
         });
         when(proposalRepository.findById(proposalId)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
+        when(proposalRepository.findByIdForUpdate(proposalId)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
         when(candidateRepository.findByProposalId(proposalId)).thenAnswer(inv -> new java.util.ArrayList<>(storedCandidates));
         when(candidateRepository.save(any(InternalInternshipProposalCandidate.class))).thenAnswer(inv -> {
             InternalInternshipProposalCandidate c = inv.getArgument(0);
@@ -601,8 +604,8 @@ class StaffPrivateJdProposalTest {
         activatedJob.setVisibility(JobVisibility.PRIVATE);
         activatedJob.setIocBatchId("IOC-2026-B1");
         activatedJob.setAssignedMentorId(mentorId);
-        when(jobService.createActivatedPrivateJobFromProposal(any(), any(), eq(List.of(candId)), eq(staff)))
-                .thenReturn(activatedJob);
+        when(jobService.createActivatedPrivateJobFromProposalInTx(any(), any(), eq(List.of(candId)), eq(staff), any()))
+                .thenReturn(new JobService.ActivatedPrivateJobResult(activatedJob, company));
         when(jobRepository.findById(createdJobId)).thenReturn(Optional.of(activatedJob));
         when(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(createdJobId)).thenReturn(List.of());
 
@@ -647,6 +650,7 @@ class StaffPrivateJdProposalTest {
             return p;
         });
         when(proposalRepository.findById(proposalId)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
+        when(proposalRepository.findByIdForUpdate(proposalId)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
         when(candidateRepository.findByProposalId(proposalId)).thenAnswer(inv -> new java.util.ArrayList<>(storedCandidates));
         when(candidateRepository.save(any(InternalInternshipProposalCandidate.class))).thenAnswer(inv -> {
             InternalInternshipProposalCandidate c = inv.getArgument(0);
@@ -691,8 +695,8 @@ class StaffPrivateJdProposalTest {
         activatedJob.setTitle("Thực tập Java Backend IOC");
         activatedJob.setStatus(JobStatus.APPROVED);
         activatedJob.setVisibility(JobVisibility.PRIVATE);
-        when(jobService.createActivatedPrivateJobFromProposal(any(), any(), eq(List.of(candId)), eq(staff)))
-                .thenReturn(activatedJob);
+        when(jobService.createActivatedPrivateJobFromProposalInTx(any(), any(), eq(List.of(candId)), eq(staff), any()))
+                .thenReturn(new JobService.ActivatedPrivateJobResult(activatedJob, company));
         when(jobRepository.findById(createdJobId)).thenReturn(Optional.of(activatedJob));
         when(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(createdJobId)).thenReturn(List.of());
 
@@ -710,10 +714,11 @@ class StaffPrivateJdProposalTest {
             return p;
         });
         when(proposalRepository.findById(proposal2Id)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
+        when(proposalRepository.findByIdForUpdate(proposal2Id)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
         when(candidateRepository.findByProposalId(proposal2Id)).thenAnswer(inv -> new java.util.ArrayList<>(storedCandidates));
         when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposal2Id)).thenReturn(List.of());
-        when(jobService.createActivatedPrivateJobFromProposal(any(), any(), eq(List.of(candId)), eq(hr)))
-                .thenReturn(activatedJob);
+        when(jobService.createActivatedPrivateJobFromProposalInTx(any(), any(), eq(List.of(candId)), eq(hr), any()))
+                .thenReturn(new JobService.ActivatedPrivateJobResult(activatedJob, company));
 
         ProposalResponse ext1 = service.createStaffPrivateJdProposal(staff, new CreateStaffPrivateJdProposalRequest(
                 companyId, targetHrId, "JD Gợi ý Đầy đủ", "Intern", JobLevel.INTERN, 1,

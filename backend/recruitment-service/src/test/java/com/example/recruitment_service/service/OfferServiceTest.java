@@ -169,6 +169,7 @@ class OfferServiceTest {
         Recruitment rec = recruitment(RecruitmentStatus.OFFER);
         Offer offer = sentOffer(rec, FIXED_NOW.plus(2, ChronoUnit.DAYS));
         when(offerRepository.findByIdAndCandidateId(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(offerRepository.findByIdAndCandidateIdForUpdate(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
         when(employmentRecordRepository.existsByApplicationId(rec.getId())).thenReturn(false);
 
         var response = offerService.acceptOffer(offer.getId(), candidatePrincipal);
@@ -215,6 +216,32 @@ class OfferServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("status")
                 .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void acceptOffer_rechecksActiveInternshipInsideWriteTxAndBlocksToctouRace() {
+        Recruitment rec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(rec, FIXED_NOW.plus(2, ChronoUnit.DAYS));
+        CandidateInternshipEligibilityService eligibilityService = mock(CandidateInternshipEligibilityService.class);
+        offerService.setEligibilityService(eligibilityService);
+
+        when(offerRepository.findByIdAndCandidateId(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(offerRepository.findByIdAndCandidateIdForUpdate(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(
+                new JobServiceClient.JobDetails("APPROVED", null, COMPANY_ID, List.of(), "Rikkei", "Java Intern", "INTERNSHIP"));
+        // Simulate TOCTOU: empty before TX, active internship committed by another request before in-TX check
+        when(eligibilityService.getActiveInternship(CANDIDATE_ID))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new CandidateInternshipEligibilityService.ActiveInternshipInfo(
+                        CANDIDATE_ID, true, "HIRED_RECRUITMENT", UUID.randomUUID(), "Other Intern", UUID.randomUUID(), "IOC-B1", "HIRED")));
+
+        assertThatThrownBy(() -> offerService.acceptOffer(offer.getId(), candidatePrincipal))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "ACTIVE_INTERNSHIP_EXISTS");
+
+        verify(employmentRecordRepository, never()).save(any());
+        verify(offerRepository, never()).save(any());
     }
 
     @Test

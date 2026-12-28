@@ -16,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -101,7 +102,13 @@ public class RecruitmentService {
     private NotificationClient notificationClient;
     private RecruitmentEmailNotifier emailNotifier;
     private InterviewRoomSignalingHandler signalingHandler;
+    private JdbcTemplate jdbcTemplate;
     private TransactionTemplate txTemplate;
+
+    @Autowired(required = false)
+    public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactionManager) {
@@ -255,22 +262,31 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.CONFLICT, "You have already applied for this job");
         }
         if ("INTERNSHIP".equalsIgnoreCase(job.type()) && eligibilityService != null) {
-            eligibilityService.getActiveInternship(candidate.id()).ifPresent(active -> {
-                String label = StringUtils.hasText(active.jobTitle())
-                        ? active.jobTitle()
-                        : (StringUtils.hasText(active.batchId()) ? "đợt " + active.batchId() : "hiện tại");
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Bạn đang có vị trí thực tập đang hoạt động (" + label + "), không thể ứng tuyển thêm vị trí thực tập khác",
-                        "ACTIVE_INTERNSHIP_EXISTS");
-            });
+            CandidateInternshipLockSupport.ensureNoOtherActiveInternship(
+                    eligibilityService,
+                    candidate.id(),
+                    null,
+                    "không thể ứng tuyển thêm vị trí thực tập khác");
         }
 
         byte[] pdf = request.cvId() != null
                 ? cvServiceClient.downloadPdf(request.cvId(), authorization)
                 : buildFallbackCvSnapshotPdf(candidate.email(), jobId, request.coverLetter());
 
-        return runInTx(() -> {
+        boolean isInternship = "INTERNSHIP".equalsIgnoreCase(job.type());
+        return CandidateInternshipLockSupport.withCandidateLock(candidate.id(), () -> runInTx(() -> {
+            CandidateInternshipLockSupport.acquirePgAdvisoryLock(jdbcTemplate, candidate.id());
+            if (recruitmentRepository.existsActiveByJobAndUser(
+                    jobId, candidate.id(), RecruitmentStatus.WITHDRAWN)) {
+                throw new ApiException(HttpStatus.CONFLICT, "You have already applied for this job");
+            }
+            if (isInternship && eligibilityService != null) {
+                CandidateInternshipLockSupport.ensureNoOtherActiveInternship(
+                        eligibilityService,
+                        candidate.id(),
+                        null,
+                        "không thể ứng tuyển thêm vị trí thực tập khác");
+            }
             Recruitment recruitment = new Recruitment();
             recruitment.setJob_id(jobId);
             recruitment.setCompany_id(job.companyId());
@@ -303,7 +319,7 @@ public class RecruitmentService {
                 snapshotStorage.delete(saved.getId());
                 throw exception;
             }
-        });
+        }));
     }
 
     @Transactional(readOnly = true)
@@ -474,7 +490,6 @@ public class RecruitmentService {
         return RecruitmentSummary.from(saved);
     }
 
-    @Transactional
     public RecruitmentSummary transition(
             UUID recruitmentId,
             TransitionRequest request,
@@ -482,103 +497,143 @@ public class RecruitmentService {
             String authorization,
             String userId,
             String userRole) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
-        if (!StringUtils.hasText(recruitment.getCandidate_email())) {
+        Recruitment precheck = recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+        if (!"HR".equals(actor.role()) || actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
+        }
+        // Fetch JobDetails outside TX so DB locks never wait on job-service HTTP
+        JobServiceClient.JobDetails jobDetails = verifyHrOwnsRecruitmentAndGetJob(precheck, actor);
+        if (!StringUtils.hasText(precheck.getCandidate_email())) {
             throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before transitioning");
         }
         RecruitmentStatus nextStatus = request.toStatus();
-        RecruitmentStatus currentStatus = recruitment.getStatus();
-
-        if (!transitionPolicy.allows(currentStatus, nextStatus)) {
-            // REC-01: Increment invalid transition counter
+        RecruitmentStatus precheckStatus = precheck.getStatus();
+        if (!transitionPolicy.allows(precheckStatus, nextStatus)) {
             if (invalidTransitionCounter != null) {
                 invalidTransitionCounter.increment();
             }
             log.warn("Invalid transition attempted: applicationId={}, from={}, to={}, userId={}, traceId={}",
-                    recruitmentId, currentStatus, nextStatus, actor.id(), getTraceId());
+                    recruitmentId, precheckStatus, nextStatus, actor.id(), getTraceId());
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "This recruitment status transition is not allowed",
                     "INVALID_TRANSITION");
         }
-
-        RecruitmentStatus previousStatus = recruitment.getStatus();
-        String note = request.note() == null ? null : request.note().trim();
-        if (nextStatus == RecruitmentStatus.REJECTED) {
-            if (!StringUtils.hasText(note)) {
-                throw new ApiException(
-                        HttpStatus.BAD_REQUEST,
-                        "Vui lòng nhập lý do từ chối ứng viên",
-                        "REJECTION_REASON_REQUIRED");
-            }
-            String rejectedRoundLabel = resolveRejectedRoundLabel(recruitment, previousStatus, request.rejectedRound());
-            if (StringUtils.hasText(rejectedRoundLabel) && !note.startsWith("[Vòng:")) {
-                note = "[Vòng: " + rejectedRoundLabel + "] " + note;
-            }
+        String rawNote = request.note() == null ? null : request.note().trim();
+        if (nextStatus == RecruitmentStatus.REJECTED && !StringUtils.hasText(rawNote)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Vui lòng nhập lý do từ chối ứng viên",
+                    "REJECTION_REASON_REQUIRED");
         }
-        recruitment.setStatus(nextStatus);
-        Recruitment saved = recruitmentRepository.save(recruitment);
-        recordStatus(saved, actor.id(), previousStatus, note);
-        final String transitionNote = note;
-        if (previousStatus == RecruitmentStatus.OFFER && offerRepository != null) {
-            offerRepository.findByRecruitment_Id(saved.getId()).ifPresent(offer -> {
-                if (offer.getStatus() == com.example.recruitment_service.enums.OfferStatus.SENT) {
-                    if (nextStatus == RecruitmentStatus.HIRED) {
-                        offer.setStatus(com.example.recruitment_service.enums.OfferStatus.ACCEPTED);
-                        offer.setRespondedAt(Instant.now());
-                        offerRepository.save(offer);
-                        if (employmentRecordRepository != null
-                                && !employmentRecordRepository.existsByApplicationId(saved.getId())) {
-                            com.example.recruitment_service.entity.EmploymentRecord record =
-                                    new com.example.recruitment_service.entity.EmploymentRecord();
-                            record.setUserId(saved.getUser_id());
-                            record.setCompanyId(saved.getCompany_id() != null
-                                    ? saved.getCompany_id()
-                                    : new UUID(0L, 0L));
-                            record.setCompanyName(offer.getCompanyName());
-                            record.setJobId(saved.getJob_id());
-                            record.setApplicationId(saved.getId());
-                            record.setPosition(offer.getPosition());
-                            record.setStartDate(offer.getStartDate());
-                            employmentRecordRepository.save(record);
-                        }
-                    } else if (nextStatus == RecruitmentStatus.REJECTED) {
-                        offer.setStatus(com.example.recruitment_service.enums.OfferStatus.DECLINED);
-                        offer.setRespondedAt(Instant.now());
-                        offer.setDeclineReason(transitionNote);
-                        offerRepository.save(offer);
-                    }
+
+        boolean hiringInternship = nextStatus == RecruitmentStatus.HIRED
+                && jobDetails != null
+                && "INTERNSHIP".equalsIgnoreCase(jobDetails.type());
+        UUID candidateLockUserId = nextStatus == RecruitmentStatus.HIRED ? precheck.getUser_id() : null;
+
+        return CandidateInternshipLockSupport.withCandidateLock(candidateLockUserId, () -> runInTx(() -> {
+            if (candidateLockUserId != null) {
+                CandidateInternshipLockSupport.acquirePgAdvisoryLock(jdbcTemplate, candidateLockUserId);
+            }
+            Recruitment recruitment = recruitmentRepository.findByIdForUpdate(recruitmentId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+            if (!StringUtils.hasText(recruitment.getCandidate_email())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before transitioning");
+            }
+            RecruitmentStatus currentStatus = recruitment.getStatus();
+            if (!transitionPolicy.allows(currentStatus, nextStatus)) {
+                if (invalidTransitionCounter != null) {
+                    invalidTransitionCounter.increment();
                 }
-            });
-        }
-        if (nextStatus == RecruitmentStatus.REJECTED) {
-            cancelOpenInterviewsForRecruitment(saved.getId(), "Đơn ứng tuyển đã chuyển sang trạng thái không đạt");
-        }
-        eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
-                saved.getId(),
-                saved.getCompany_id(),
-                saved.getUser_id(),
-                saved.getCandidate_email(),
-                previousStatus,
-                nextStatus));
-
-        // REC-01: Increment valid transition counter with tags after commit succeeds and log
-        String traceId = getTraceId();
-        runAfterCommit(() -> {
-            if (this.meterRegistry != null) {
-                Counter transitionCounterWithTags = Counter.builder("application_transition_total")
-                        .description("Total number of application status transitions")
-                        .tag("from", previousStatus.name())
-                        .tag("to", nextStatus.name())
-                        .register(this.meterRegistry);
-                transitionCounterWithTags.increment();
+                log.warn("Invalid transition attempted: applicationId={}, from={}, to={}, userId={}, traceId={}",
+                        recruitmentId, currentStatus, nextStatus, actor.id(), getTraceId());
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "This recruitment status transition is not allowed",
+                        "INVALID_TRANSITION");
+            }
+            if (hiringInternship && eligibilityService != null) {
+                CandidateInternshipLockSupport.ensureNoOtherActiveInternship(
+                        eligibilityService,
+                        recruitment.getUser_id(),
+                        recruitment.getId(),
+                        "không thể chuyển sang trạng thái HIRED cho vị trí thực tập khác");
             }
 
-            log.info("Application transition: applicationId={}, from={}, to={}, userId={}, traceId={}",
-                    saved.getId(), previousStatus, nextStatus, actor.id(), traceId);
-        });
+            RecruitmentStatus previousStatus = recruitment.getStatus();
+            String note = rawNote;
+            if (nextStatus == RecruitmentStatus.REJECTED) {
+                String rejectedRoundLabel = resolveRejectedRoundLabel(recruitment, previousStatus, request.rejectedRound());
+                if (StringUtils.hasText(rejectedRoundLabel) && !note.startsWith("[Vòng:")) {
+                    note = "[Vòng: " + rejectedRoundLabel + "] " + note;
+                }
+            }
+            recruitment.setStatus(nextStatus);
+            Recruitment saved = recruitmentRepository.save(recruitment);
+            recordStatus(saved, actor.id(), previousStatus, note);
+            final String transitionNote = note;
+            if (previousStatus == RecruitmentStatus.OFFER && offerRepository != null) {
+                offerRepository.findByRecruitment_Id(saved.getId()).ifPresent(offer -> {
+                    if (offer.getStatus() == com.example.recruitment_service.enums.OfferStatus.SENT) {
+                        if (nextStatus == RecruitmentStatus.HIRED) {
+                            offer.setStatus(com.example.recruitment_service.enums.OfferStatus.ACCEPTED);
+                            offer.setRespondedAt(Instant.now());
+                            offerRepository.save(offer);
+                            if (employmentRecordRepository != null
+                                    && !employmentRecordRepository.existsByApplicationId(saved.getId())) {
+                                com.example.recruitment_service.entity.EmploymentRecord record =
+                                        new com.example.recruitment_service.entity.EmploymentRecord();
+                                record.setUserId(saved.getUser_id());
+                                record.setCompanyId(saved.getCompany_id() != null
+                                        ? saved.getCompany_id()
+                                        : new UUID(0L, 0L));
+                                record.setCompanyName(offer.getCompanyName());
+                                record.setJobId(saved.getJob_id());
+                                record.setApplicationId(saved.getId());
+                                record.setPosition(offer.getPosition());
+                                record.setStartDate(offer.getStartDate());
+                                employmentRecordRepository.save(record);
+                            }
+                        } else if (nextStatus == RecruitmentStatus.REJECTED) {
+                            offer.setStatus(com.example.recruitment_service.enums.OfferStatus.DECLINED);
+                            offer.setRespondedAt(Instant.now());
+                            offer.setDeclineReason(transitionNote);
+                            offerRepository.save(offer);
+                        }
+                    }
+                });
+            }
+            if (nextStatus == RecruitmentStatus.REJECTED) {
+                cancelOpenInterviewsForRecruitment(saved.getId(), "Đơn ứng tuyển đã chuyển sang trạng thái không đạt");
+            }
+            eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
+                    saved.getId(),
+                    saved.getCompany_id(),
+                    saved.getUser_id(),
+                    saved.getCandidate_email(),
+                    previousStatus,
+                    nextStatus));
 
-        return RecruitmentSummary.from(saved);
+            // REC-01: Increment valid transition counter with tags after commit succeeds and log
+            String traceId = getTraceId();
+            runAfterCommit(() -> {
+                if (this.meterRegistry != null) {
+                    Counter transitionCounterWithTags = Counter.builder("application_transition_total")
+                            .description("Total number of application status transitions")
+                            .tag("from", previousStatus.name())
+                            .tag("to", nextStatus.name())
+                            .register(this.meterRegistry);
+                    transitionCounterWithTags.increment();
+                }
+
+                log.info("Application transition: applicationId={}, from={}, to={}, userId={}, traceId={}",
+                        saved.getId(), previousStatus, nextStatus, actor.id(), traceId);
+            });
+
+            return RecruitmentSummary.from(saved);
+        }));
     }
 
     private String resolveRejectedRoundLabel(
@@ -990,6 +1045,10 @@ public class RecruitmentService {
     }
 
     private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor) {
+        verifyHrOwnsRecruitmentAndGetJob(recruitment, actor);
+    }
+
+    private JobServiceClient.JobDetails verifyHrOwnsRecruitmentAndGetJob(Recruitment recruitment, UserPrincipal actor) {
         JobServiceClient.JobDetails job = null;
         try {
             job = jobServiceClient.getJobInternal(recruitment.getJob_id());
@@ -998,7 +1057,7 @@ public class RecruitmentService {
                 if (!actor.companyId().equals(recruitment.getCompany_id())) {
                     throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
                 }
-                return;
+                return null;
             }
             throw ex;
         }
@@ -1007,6 +1066,7 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
         }
         JobServiceClient.verifyHrCanAccessJob(job, actor);
+        return job;
     }
 
     private void requireInterviewStatus(Recruitment recruitment) {
