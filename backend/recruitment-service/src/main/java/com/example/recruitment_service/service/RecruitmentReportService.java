@@ -135,8 +135,13 @@ public class RecruitmentReportService {
         if (hrScoped && actorUserId != null && jobServiceClient != null) {
             if (jobId != null) {
                 JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(jobId);
-                UserPrincipal hrPrincipal = new UserPrincipal(actorUserId, "HR", companyId, null);
-                JobServiceClient.verifyHrCanAccessJob(job, hrPrincipal);
+                if (job != null && job.companyId() != null && (companyId == null || !companyId.equals(job.companyId()))) {
+                    return emptyReport(List.of());
+                }
+                if (job != null && companyId != null && companyId.equals(job.companyId())) {
+                    UserPrincipal hrPrincipal = new UserPrincipal(actorUserId, "HR", companyId, null);
+                    JobServiceClient.verifyHrCanAccessJob(job, hrPrincipal);
+                }
             } else {
                 Set<UUID> found = jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, actorUserId);
                 restrictedJobIds = found != null ? found : Set.of();

@@ -353,4 +353,68 @@ class RecruitmentReportControllerTest {
         assertThat(profileCallInTx.get()).isFalse();
         assertThat(queryInReadOnlyTx.get()).isTrue();
     }
+
+    @Test
+    void hrReportWithCrossCompanyPrivateJobIdReturnsEmptyReportWithoutOwnershipLeak() {
+        UUID companyA = UUID.randomUUID();
+        UUID companyB = UUID.randomUUID();
+        UUID hrOwnerAId = UUID.randomUUID();
+        UUID hrSiblingAId = UUID.randomUUID();
+        UUID hrCompanyBId = UUID.randomUUID();
+        UUID privateJobA = UUID.randomUUID();
+        UUID publicJobA = UUID.randomUUID();
+
+        JobServiceClient jobServiceClient = mock(JobServiceClient.class);
+        when(jobServiceClient.getJobInternal(privateJobA))
+                .thenReturn(new JobServiceClient.JobDetails(
+                        "APPROVED", null, companyA, List.of(), "Company A", "Secret A",
+                        "INTERNSHIP", "PRIVATE", hrOwnerAId));
+        when(jobServiceClient.getJobInternal(publicJobA))
+                .thenReturn(new JobServiceClient.JobDetails(
+                        "APPROVED", null, companyA, List.of(), "Company A", "Public A",
+                        "INTERNSHIP", "PUBLIC", hrOwnerAId));
+
+        ReportJobClient reportJobClient = mock(ReportJobClient.class);
+        when(reportJobClient.getJobViewsStats(any(), any(), any(), any()))
+                .thenReturn(ReportJobClient.JobViewsStats.empty());
+        ReportProfileClient profileClient = mock(ReportProfileClient.class);
+        when(profileClient.getCandidateCourses(any()))
+                .thenReturn(ReportProfileClient.CandidateCoursesInfo.empty());
+
+        EntityManager emOwner = mockEntityManager(List.of(), List.of());
+        RecruitmentReportService ownerService = new RecruitmentReportService(emOwner, reportJobClient, profileClient);
+        ownerService.setJobServiceClient(jobServiceClient);
+        RecruitmentReportController controller = new RecruitmentReportController(ownerService);
+
+        UserPrincipal hrCompanyB = new UserPrincipal(hrCompanyBId, "HR", companyB, "hrb@companyb.vn");
+        UserPrincipal hrSiblingA = new UserPrincipal(hrSiblingAId, "HR", companyA, "hr2@companya.vn");
+        UserPrincipal hrOwnerA = new UserPrincipal(hrOwnerAId, "HR", companyA, "hr1@companya.vn");
+        LocalDate from = LocalDate.of(2026, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 15);
+
+        // Cross-company HR requesting Company A's PRIVATE JD gets consistent empty 200 (no same-company error leak)
+        var privateCrossResp = controller.getReport(hrCompanyB, from, to, companyB, privateJobA, null);
+        assertThat(privateCrossResp.getBody().data().totals().views()).isZero();
+        assertThat(privateCrossResp.getBody().data().totals().applications()).isZero();
+        assertThat(privateCrossResp.getBody().data().byJob()).isEmpty();
+        assertThat(privateCrossResp.getBody().data().byCompany()).isEmpty();
+        assertThat(privateCrossResp.getBody().data().byDay()).isEmpty();
+
+        var publicCrossResp = controller.getReport(hrCompanyB, from, to, companyB, publicJobA, null);
+        assertThat(publicCrossResp.getBody().data()).isEqualTo(privateCrossResp.getBody().data());
+
+        // Same-company sibling HR is still blocked with 403 PRIVATE_JD_OTHER_HR_MESSAGE
+        assertThatThrownBy(() -> controller.getReport(hrSiblingA, from, to, companyA, privateJobA, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(apiEx.getMessage()).isEqualTo(JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
+                });
+
+        // Owner HR-A still succeeds
+        var ownerResp = controller.getReport(hrOwnerA, from, to, companyA, privateJobA, null);
+        assertThat(ownerResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ownerResp.getBody().data().totals().applications()).isZero();
+    }
 }
