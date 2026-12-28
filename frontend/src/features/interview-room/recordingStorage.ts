@@ -210,3 +210,61 @@ export async function listLiveChunks(scheduleId: string): Promise<Blob[]> {
 export function clearLiveChunks(scheduleId: string): Promise<void> {
   return clearBySchedule(LIVE_STORE_NAME, scheduleId);
 }
+
+const FAILED_SEGMENTS_KEY_PREFIX = "rikkei_failed_segments_";
+
+function failedSegmentsKey(scheduleId: string): string {
+  return `${FAILED_SEGMENTS_KEY_PREFIX}${scheduleId}`;
+}
+
+export function getFailedSegmentIndices(scheduleId: string): Set<number> {
+  try {
+    const raw = localStorage.getItem(failedSegmentsKey(scheduleId));
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(
+      parsed.filter(
+        (n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0
+      )
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function persistFailedSegmentIndices(scheduleId: string, indices: Set<number>): void {
+  try {
+    if (indices.size === 0) {
+      localStorage.removeItem(failedSegmentsKey(scheduleId));
+      return;
+    }
+    localStorage.setItem(
+      failedSegmentsKey(scheduleId),
+      JSON.stringify(Array.from(indices).sort((a, b) => a - b))
+    );
+  } catch {
+    // Ignore localStorage quota/access errors
+  }
+}
+
+export function markSegmentUploadFailed(scheduleId: string, segmentIndex: number): void {
+  const indices = getFailedSegmentIndices(scheduleId);
+  indices.add(segmentIndex);
+  persistFailedSegmentIndices(scheduleId, indices);
+}
+
+export function clearSegmentUploadFailed(scheduleId: string, segmentIndex: number): void {
+  const indices = getFailedSegmentIndices(scheduleId);
+  if (indices.delete(segmentIndex)) {
+    persistFailedSegmentIndices(scheduleId, indices);
+  }
+}
+
+export function clearAllFailedSegments(scheduleId: string): void {
+  try {
+    localStorage.removeItem(failedSegmentsKey(scheduleId));
+  } catch {
+    // Ignore localStorage errors
+  }
+}

@@ -1,9 +1,13 @@
 import { interviewsApi, type InterviewRecordingResult } from "@/api/endpoints/interviews.api";
 import {
   clearLiveChunks,
+  clearSegmentUploadFailed,
+  getFailedSegmentIndices,
   listLiveChunks,
   listRecordingSegments,
+  markSegmentUploadFailed,
   saveRecordingSegment,
+  type StoredRecordingSegment,
 } from "@/features/interview-room/recordingStorage";
 
 export interface RetryMergeOutcome {
@@ -26,25 +30,48 @@ export async function retryInterviewRecordingMerge(scheduleId: string): Promise<
 
   // Nếu máy chủ chưa có đoạn nào (hoặc mất do restart), thử khôi phục từ IndexedDB của trình duyệt
   if (typeof indexedDB !== "undefined") {
+    let localSegments: StoredRecordingSegment[] = [];
+    let liveChunks: Blob[] = [];
     try {
-      const liveChunks = await listLiveChunks(scheduleId);
-      if (liveChunks.length > 0) {
-        const liveBlob = new Blob(liveChunks, { type: "video/webm" });
-        if (liveBlob.size >= 512) {
-          await saveRecordingSegment(scheduleId, serverCount, liveBlob);
-          await clearLiveChunks(scheduleId);
-        }
-      }
-
-      const localSegments = await listRecordingSegments(scheduleId);
-      for (const seg of localSegments) {
-        if (seg.segmentIndex >= serverCount && seg.blob.size >= 512) {
-          await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
-          serverCount = Math.max(serverCount, seg.segmentIndex + 1);
-        }
-      }
+      localSegments = await listRecordingSegments(scheduleId);
+      liveChunks = await listLiveChunks(scheduleId);
     } catch {
-      // Bỏ qua lỗi IndexedDB (ví dụ chế độ ẩn danh) và tiếp tục dựa theo serverCount
+      // Bỏ qua lỗi đọc IndexedDB (ví dụ chế độ ẩn danh) và tiếp tục dựa theo serverCount
+      localSegments = [];
+      liveChunks = [];
+    }
+
+    const failedIndices = getFailedSegmentIndices(scheduleId);
+    for (const seg of localSegments) {
+      const needsUpload =
+        (seg.segmentIndex >= serverCount || failedIndices.has(seg.segmentIndex)) &&
+        seg.blob.size >= 512;
+      if (needsUpload) {
+        try {
+          await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
+          clearSegmentUploadFailed(scheduleId, seg.segmentIndex);
+          serverCount = Math.max(serverCount, seg.segmentIndex + 1);
+        } catch (err) {
+          markSegmentUploadFailed(scheduleId, seg.segmentIndex);
+          throw err;
+        }
+      }
+    }
+
+    if (liveChunks.length > 0) {
+      const liveBlob = new Blob(liveChunks, { type: "video/webm" });
+      if (liveBlob.size >= 512) {
+        const nextSegmentIdx = localSegments.reduce(
+          (maxIdx, seg) => Math.max(maxIdx, seg.segmentIndex + 1),
+          serverCount
+        );
+        // Upload trước rồi lưu backup + xóa liveChunks sau để không mất dữ liệu hoặc nhân đôi nếu upload lỗi
+        await interviewsApi.uploadRecordingSegment(scheduleId, nextSegmentIdx, liveBlob);
+        await saveRecordingSegment(scheduleId, nextSegmentIdx, liveBlob);
+        await clearLiveChunks(scheduleId);
+        clearSegmentUploadFailed(scheduleId, nextSegmentIdx);
+        serverCount = Math.max(serverCount, nextSegmentIdx + 1);
+      }
     }
   }
 

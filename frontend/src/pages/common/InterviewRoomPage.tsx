@@ -232,7 +232,7 @@ export function InterviewRoomPage() {
         recorder.recorderState === "error" ||
         recorder.segmentCount > 0)
     ) {
-      await recorder.finalizeAndMerge();
+      await recorder.finalizeAndMerge({ waitForProcessing: false });
     }
     if (scheduleId) {
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);

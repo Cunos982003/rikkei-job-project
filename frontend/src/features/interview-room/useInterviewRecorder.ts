@@ -6,10 +6,14 @@ import {
 } from "@/api/endpoints/interviews.api";
 import {
   appendLiveChunk,
+  clearAllFailedSegments,
   clearLiveChunks,
   clearRecordingSegments,
+  clearSegmentUploadFailed,
+  getFailedSegmentIndices,
   listLiveChunks,
   listRecordingSegments,
+  markSegmentUploadFailed,
   saveRecordingSegment,
 } from "./recordingStorage";
 import { saveBlobWithFilePicker } from "./fileDownload";
@@ -21,6 +25,7 @@ export type RecorderUiState =
   | "paused"
   | "uploading"
   | "finalizing"
+  | "processing"
   | "ready"
   | "error";
 
@@ -173,6 +178,30 @@ export function useInterviewRecorder({
     chatMessagesRef.current = chatMessages;
     selfPeerIdRef.current = selfPeerId;
   }, [chatMessages, selfPeerId]);
+
+  useEffect(() => {
+    if (!scheduleId) {
+      failedSegmentIndicesRef.current = new Set();
+      return;
+    }
+    failedSegmentIndicesRef.current = getFailedSegmentIndices(scheduleId);
+  }, [scheduleId]);
+
+  const recordSegmentUploadFailure = useCallback(
+    (targetScheduleId: string, segmentIndex: number) => {
+      failedSegmentIndicesRef.current.add(segmentIndex);
+      markSegmentUploadFailed(targetScheduleId, segmentIndex);
+    },
+    []
+  );
+
+  const recordSegmentUploadSuccess = useCallback(
+    (targetScheduleId: string, segmentIndex: number) => {
+      failedSegmentIndicesRef.current.delete(segmentIndex);
+      clearSegmentUploadFailed(targetScheduleId, segmentIndex);
+    },
+    []
+  );
 
   useEffect(() => {
     const list: MixerParticipant[] = [
@@ -592,6 +621,21 @@ export function useInterviewRecorder({
 
         chunksRef.current = [];
         liveChunkIndexRef.current = 0;
+        const staleLiveChunks = await listLiveChunks(scheduleId);
+        if (staleLiveChunks.length > 0) {
+          const archivedBlob = new Blob(staleLiveChunks, { type: "video/webm" });
+          if (archivedBlob.size > 0) {
+            const existingSegments = await listRecordingSegments(scheduleId);
+            const archiveIndex = existingSegments.reduce(
+              (maxIdx, seg) => Math.max(maxIdx, seg.segmentIndex + 1),
+              nextSegmentIndexRef.current
+            );
+            await saveRecordingSegment(scheduleId, archiveIndex, archivedBlob);
+            recordSegmentUploadFailure(scheduleId, archiveIndex);
+            nextSegmentIndexRef.current = archiveIndex + 1;
+            setSegmentCount((c) => Math.max(c, archiveIndex + 1));
+          }
+        }
         await clearLiveChunks(scheduleId);
         localStorage.setItem(`rikkei_meet_rec_active_${scheduleId}`, String(Date.now()));
 
@@ -619,7 +663,15 @@ export function useInterviewRecorder({
         toast.error(msg);
       }
     },
-    [cleanupMixer, drawMixerFrame, enabled, onRecordingStateChange, scheduleId, syncAudioSources]
+    [
+      cleanupMixer,
+      drawMixerFrame,
+      enabled,
+      onRecordingStateChange,
+      recordSegmentUploadFailure,
+      scheduleId,
+      syncAudioSources,
+    ]
   );
 
   const pauseRecording = useCallback(() => {
@@ -650,20 +702,20 @@ export function useInterviewRecorder({
         .then(async (): Promise<boolean> => {
           try {
             await interviewsApi.uploadRecordingSegment(targetScheduleId, segmentIndex, blob);
-            failedSegmentIndicesRef.current.delete(segmentIndex);
+            recordSegmentUploadSuccess(targetScheduleId, segmentIndex);
             if (notifyOnSuccess) {
               toast.success(`Đã lưu đoạn ghi hình #${segmentIndex + 1}`);
             }
             return true;
           } catch {
-            failedSegmentIndicesRef.current.add(segmentIndex);
+            recordSegmentUploadFailure(targetScheduleId, segmentIndex);
             return false;
           }
         });
       uploadQueueRef.current = nextUpload.then(() => undefined);
       return nextUpload;
     },
-    []
+    [recordSegmentUploadFailure, recordSegmentUploadSuccess]
   );
 
   const captureCurrentSegment = useCallback(
@@ -801,16 +853,20 @@ export function useInterviewRecorder({
 
       // Re-upload any locally cached segments that failed or did not reach the server
       const localSegments = await listRecordingSegments(scheduleId);
+      const persistedFailed = getFailedSegmentIndices(scheduleId);
       for (const seg of localSegments) {
         const needsUpload =
-          (seg.segmentIndex >= serverCount || failedSegmentIndicesRef.current.has(seg.segmentIndex)) &&
+          (seg.segmentIndex >= serverCount ||
+            failedSegmentIndicesRef.current.has(seg.segmentIndex) ||
+            persistedFailed.has(seg.segmentIndex)) &&
           seg.blob.size > 0;
         if (needsUpload) {
           try {
             await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
-            failedSegmentIndicesRef.current.delete(seg.segmentIndex);
+            recordSegmentUploadSuccess(scheduleId, seg.segmentIndex);
             serverCount = Math.max(serverCount, seg.segmentIndex + 1);
           } catch (err) {
+            recordSegmentUploadFailure(scheduleId, seg.segmentIndex);
             const msg =
               (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
               "Không thể tải đoạn ghi hình lên máy chủ trước khi tổng hợp";
@@ -837,15 +893,7 @@ export function useInterviewRecorder({
         const res = await interviewsApi.finalizeRecording(scheduleId, elapsedRef.current);
         let finalData = res.data;
 
-        if (finalData.recordingStatus === "PROCESSING" && !waitForProcessing) {
-          setFinalResult(finalData);
-          localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
-          localStorage.removeItem(`rikkei_meet_rec_elapsed_${scheduleId}`);
-          await clearLiveChunks(scheduleId);
-          return finalData;
-        }
-
-        if (finalData.recordingStatus === "PROCESSING") {
+        if (finalData.recordingStatus === "PROCESSING" && waitForProcessing) {
           for (let attempt = 0; attempt < 150; attempt += 1) {
             await new Promise((resolve) => window.setTimeout(resolve, 2000));
             const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
@@ -856,8 +904,22 @@ export function useInterviewRecorder({
           }
         }
 
+        if (finalData.recordingStatus === "PROCESSING") {
+          setFinalResult(finalData);
+          setRecorderState("processing");
+          localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
+          localStorage.removeItem(`rikkei_meet_rec_elapsed_${scheduleId}`);
+          await clearLiveChunks(scheduleId);
+          toast.info("Đang xử lý ghép video ở máy chủ...");
+          return finalData;
+        }
+
         if (finalData.recordingStatus === "FAILED") {
           throw new Error("Quá trình ghép video trên máy chủ thất bại");
+        }
+
+        if (finalData.recordingStatus !== "READY") {
+          throw new Error("Trạng thái bản ghi trên máy chủ chưa sẵn sàng");
         }
 
         setFinalResult(finalData);
@@ -866,6 +928,8 @@ export function useInterviewRecorder({
         localStorage.removeItem(`rikkei_meet_rec_elapsed_${scheduleId}`);
         await clearLiveChunks(scheduleId);
         await clearRecordingSegments(scheduleId);
+        clearAllFailedSegments(scheduleId);
+        failedSegmentIndicesRef.current.clear();
         toast.success("Đã tổng hợp video buổi phỏng vấn thành công");
         return finalData;
       } catch (err) {
@@ -879,7 +943,7 @@ export function useInterviewRecorder({
         return null;
       }
     },
-    [scheduleId, stopCurrentSegment]
+    [recordSegmentUploadFailure, recordSegmentUploadSuccess, scheduleId, stopCurrentSegment]
   );
 
   // Background polling after closing room when server is still merging video
@@ -899,6 +963,8 @@ export function useInterviewRecorder({
             setFinalResult(next);
             setRecorderState("ready");
             await clearRecordingSegments(scheduleId);
+            clearAllFailedSegments(scheduleId);
+            failedSegmentIndicesRef.current.clear();
             toast.success("Đã tổng hợp video buổi phỏng vấn thành công");
             return;
           }
@@ -1016,13 +1082,13 @@ export function useInterviewRecorder({
               targetIdx,
               recoveredBlob
             );
-            failedSegmentIndicesRef.current.delete(targetIdx);
+            recordSegmentUploadSuccess(scheduleId, targetIdx);
             serverCount = Math.max(serverCount, targetIdx + 1);
             toast.success(
               `Đã khôi phục đoạn ghi hình #${targetIdx + 1} trước khi tải lại trang`
             );
           } catch {
-            failedSegmentIndicesRef.current.add(targetIdx);
+            recordSegmentUploadFailure(scheduleId, targetIdx);
             toast.warning(
               `Đã lưu tạm đoạn ghi hình #${targetIdx + 1} cục bộ và sẽ tự tải lên lại khi tổng hợp`
             );
@@ -1059,7 +1125,7 @@ export function useInterviewRecorder({
     return () => {
       cancelled = true;
     };
-  }, [enabled, scheduleId, startRecording]);
+  }, [enabled, recordSegmentUploadFailure, recordSegmentUploadSuccess, scheduleId, startRecording]);
 
   useEffect(() => {
     return () => {
