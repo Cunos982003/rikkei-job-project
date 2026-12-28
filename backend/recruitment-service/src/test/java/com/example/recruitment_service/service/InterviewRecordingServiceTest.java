@@ -494,6 +494,99 @@ class InterviewRecordingServiceTest {
         assertThat(capturedCommand.get().get(capturedCommand.get().indexOf("-threads") + 1)).isEqualTo("2");
     }
 
+    @Test
+    void executeFinalizeMerge_releasesScheduleLockWhenScheduleNotFound() throws Exception {
+        InterviewSchedule schedule = sampleSchedule();
+        UUID scheduleId = schedule.getId();
+        when(scheduleRepository.findWithDetailsById(scheduleId))
+                .thenReturn(Optional.of(schedule), Optional.of(schedule), Optional.empty());
+        when(scheduleRepository.findById(scheduleId)).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MockMultipartFile seg0 = new MockMultipartFile("file", "s0.webm", "video/webm", "PART1".getBytes());
+        recordingService.uploadSegment(scheduleId, 0, seg0, hrActor);
+
+        assertThatThrownBy(() -> recordingService.finalizeRecording(scheduleId, 10, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+
+        when(scheduleRepository.findWithDetailsById(scheduleId)).thenReturn(Optional.of(schedule));
+        MockMultipartFile seg1 = new MockMultipartFile("file", "s1.webm", "video/webm", "PART2".getBytes());
+
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Throwable> future = pool.submit(() -> {
+                try {
+                    recordingService.uploadSegment(scheduleId, 1, seg1, hrActor);
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            Throwable err = future.get(2, TimeUnit.SECONDS);
+            assertThat(err)
+                    .isInstanceOf(ApiException.class)
+                    .extracting(ex -> ((ApiException) ex).getStatus())
+                    .isEqualTo(HttpStatus.CONFLICT);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(recordingService.hasScheduleLock(scheduleId)).isFalse();
+    }
+
+    @Test
+    void streamRecording_rangeFallsBackCleanlyToPromotedMp4AndEvictsReaderState() throws Exception {
+        InterviewSchedule schedule = sampleSchedule();
+        UUID scheduleId = schedule.getId();
+        Path webmPath = Files.writeString(
+                tempDir.resolve(scheduleId + ".webm"),
+                "012345678901234567890123456789",
+                StandardCharsets.UTF_8);
+        Path mp4Path = tempDir.resolve(scheduleId + ".mp4");
+        schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+        schedule.setRecordingPath(webmPath.toString());
+        schedule.setRecordingSizeBytes(Files.size(webmPath));
+
+        when(scheduleRepository.findWithDetailsById(scheduleId)).thenReturn(Optional.of(schedule));
+
+        InterviewRecordingService raceService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected Path acquireWebmReaderForPath(UUID id, Path path) {
+                try {
+                    Files.writeString(mp4Path, "MP4-DATA!", StandardCharsets.UTF_8);
+                    Files.deleteIfExists(webmPath);
+                } catch (IOException ex) {
+                    throw new RuntimeException(ex);
+                }
+                return super.acquireWebmReaderForPath(id, path);
+            }
+        };
+
+        HttpHeaders rangeHeaders = new HttpHeaders();
+        rangeHeaders.add(HttpHeaders.RANGE, "bytes=0-3");
+        ResponseEntity<?> res = raceService.streamRecording(scheduleId, hrActor, rangeHeaders, false);
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.PARTIAL_CONTENT);
+        assertThat(res.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
+        assertThat(res.getHeaders().getFirst(HttpHeaders.CONTENT_RANGE)).isEqualTo("bytes 0-3/9");
+        assertThat(new String((byte[]) res.getBody(), StandardCharsets.UTF_8)).isEqualTo("MP4-");
+        assertThat(raceService.hasWebmReaderState(scheduleId)).isFalse();
+
+        // Out-of-range relative to promoted MP4 (9 bytes) returns 416 rather than 500 EOFException
+        Files.writeString(webmPath, "012345678901234567890123456789", StandardCharsets.UTF_8);
+        HttpHeaders outOfRangeHeaders = new HttpHeaders();
+        outOfRangeHeaders.add(HttpHeaders.RANGE, "bytes=15-25");
+        ResponseEntity<?> outOfRangeRes = raceService.streamRecording(scheduleId, hrActor, outOfRangeHeaders, false);
+        assertThat(outOfRangeRes.getStatusCode()).isEqualTo(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+        assertThat(outOfRangeRes.getHeaders().getFirst(HttpHeaders.CONTENT_RANGE)).isEqualTo("bytes */9");
+        assertThat(raceService.hasWebmReaderState(scheduleId)).isFalse();
+    }
+
     private static boolean isFfmpegAvailable() {
         try {
             Process p = new ProcessBuilder("ffmpeg", "-version").start();

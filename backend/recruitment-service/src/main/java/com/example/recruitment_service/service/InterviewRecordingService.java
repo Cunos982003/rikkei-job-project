@@ -450,7 +450,7 @@ public class InterviewRecordingService {
         return webmReaderStates.computeIfAbsent(scheduleId, id -> new WebmReaderState());
     }
 
-    private Path acquireWebmReaderForPath(UUID scheduleId, Path webmPath) {
+    protected Path acquireWebmReaderForPath(UUID scheduleId, Path webmPath) {
         Path normalized = webmPath.toAbsolutePath().normalize();
         while (true) {
             WebmReaderState state = getOrCreateWebmReaderState(scheduleId);
@@ -459,12 +459,24 @@ public class InterviewRecordingService {
                     continue;
                 }
                 if (!Files.isRegularFile(normalized)) {
+                    webmReaderStates.computeIfPresent(scheduleId, (id, current) ->
+                            (current == state && current.activeReaders.get() <= 0 && current.deferredDeletePaths.isEmpty())
+                                    ? null
+                                    : current);
                     return null;
                 }
                 state.activeReaders.incrementAndGet();
                 return normalized;
             }
         }
+    }
+
+    boolean hasWebmReaderState(UUID scheduleId) {
+        return webmReaderStates.containsKey(scheduleId);
+    }
+
+    boolean hasScheduleLock(UUID scheduleId) {
+        return scheduleLocks.containsKey(scheduleId);
     }
 
     private void releaseWebmReader(UUID scheduleId) {
@@ -698,10 +710,12 @@ public class InterviewRecordingService {
             List<Path> segments,
             Integer durationSeconds) {
         LockEntry lockEntry = acquireScheduleLock(scheduleId);
-        InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
-        Path existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
+        InterviewSchedule schedule = null;
+        Path existingFile = null;
         try {
+            schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+            existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
             Files.createDirectories(recordingRoot);
             List<Path> inputsToMerge = new ArrayList<>();
             if (existingFile != null) {
@@ -796,23 +810,27 @@ public class InterviewRecordingService {
                     schedule.getRecordedAt(),
                     segments.size());
         } catch (ApiException ex) {
-            InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
-                    ? InterviewRecordingStatus.READY
-                    : InterviewRecordingStatus.FAILED;
-            schedule.setRecordingStatus(fallbackStatus);
-            scheduleRepository.save(schedule);
-            if (fallbackStatus == InterviewRecordingStatus.FAILED) {
-                notifyHrRecordingOutcome(schedule, false);
+            if (schedule != null) {
+                InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
+                        ? InterviewRecordingStatus.READY
+                        : InterviewRecordingStatus.FAILED;
+                schedule.setRecordingStatus(fallbackStatus);
+                scheduleRepository.save(schedule);
+                if (fallbackStatus == InterviewRecordingStatus.FAILED) {
+                    notifyHrRecordingOutcome(schedule, false);
+                }
             }
             throw ex;
         } catch (Exception ex) {
-            InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
-                    ? InterviewRecordingStatus.READY
-                    : InterviewRecordingStatus.FAILED;
-            schedule.setRecordingStatus(fallbackStatus);
-            scheduleRepository.save(schedule);
-            if (fallbackStatus == InterviewRecordingStatus.FAILED) {
-                notifyHrRecordingOutcome(schedule, false);
+            if (schedule != null) {
+                InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
+                        ? InterviewRecordingStatus.READY
+                        : InterviewRecordingStatus.FAILED;
+                schedule.setRecordingStatus(fallbackStatus);
+                scheduleRepository.save(schedule);
+                if (fallbackStatus == InterviewRecordingStatus.FAILED) {
+                    notifyHrRecordingOutcome(schedule, false);
+                }
             }
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
         } finally {
@@ -1003,10 +1021,28 @@ public class InterviewRecordingService {
                     .body(resource);
         }
 
+        boolean readerHeld = false;
         try {
-            long contentLength = resource.contentLength();
             List<HttpRange> ranges = requestHeaders != null ? requestHeaders.getRange() : List.of();
             if (ranges.isEmpty()) {
+                long contentLength;
+                try {
+                    contentLength = resource.contentLength();
+                } catch (IOException ex) {
+                    if ("webm".equals(ext)) {
+                        Path promotedMp4 = deriveMp4Sibling(filePath);
+                        if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
+                            filePath = promotedMp4;
+                            mediaType = MediaType.parseMediaType("video/mp4");
+                            resource = new FileSystemResource(promotedMp4);
+                            contentLength = resource.contentLength();
+                        } else {
+                            throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+                        }
+                    } else {
+                        throw ex;
+                    }
+                }
                 return ResponseEntity.ok()
                         .contentType(mediaType)
                         .header(HttpHeaders.ACCEPT_RANGES, "bytes")
@@ -1015,6 +1051,24 @@ public class InterviewRecordingService {
                         .contentLength(contentLength)
                         .body(resource);
             }
+            Path targetReadPath = filePath;
+            if ("webm".equals(ext)) {
+                Path acquiredPath = acquireWebmReaderForPath(scheduleId, filePath);
+                if (acquiredPath != null) {
+                    readerHeld = true;
+                    targetReadPath = acquiredPath;
+                } else {
+                    Path promotedMp4 = deriveMp4Sibling(filePath);
+                    if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
+                        targetReadPath = promotedMp4;
+                        filePath = promotedMp4;
+                        mediaType = MediaType.parseMediaType("video/mp4");
+                    } else {
+                        throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+                    }
+                }
+            }
+            long contentLength = Files.size(targetReadPath);
             HttpRange range = ranges.get(0);
             long start = range.getRangeStart(contentLength);
             long end = range.getRangeEnd(contentLength);
@@ -1026,30 +1080,9 @@ public class InterviewRecordingService {
             int regionLength = (int) Math.min(CHUNK_SIZE, end - start + 1);
             long rangeEnd = start + regionLength - 1;
             byte[] chunk = new byte[regionLength];
-            boolean readerHeld = false;
-            Path targetReadPath = filePath;
-            if ("webm".equals(ext)) {
-                Path acquiredPath = acquireWebmReaderForPath(scheduleId, filePath);
-                if (acquiredPath != null) {
-                    readerHeld = true;
-                    targetReadPath = acquiredPath;
-                } else {
-                    Path promotedMp4 = deriveMp4Sibling(filePath);
-                    if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
-                        targetReadPath = promotedMp4;
-                        mediaType = MediaType.parseMediaType("video/mp4");
-                    } else {
-                        throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
-                    }
-                }
-            }
             try (RandomAccessFile raf = new RandomAccessFile(targetReadPath.toFile(), "r")) {
                 raf.seek(start);
                 raf.readFully(chunk);
-            } finally {
-                if (readerHeld) {
-                    releaseWebmReader(scheduleId);
-                }
             }
             return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
                     .contentType(mediaType)
@@ -1063,6 +1096,10 @@ public class InterviewRecordingService {
             return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc luồng video ghi hình");
+        } finally {
+            if (readerHeld) {
+                releaseWebmReader(scheduleId);
+            }
         }
     }
 

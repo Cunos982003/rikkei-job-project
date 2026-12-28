@@ -6,9 +6,13 @@ import { InterviewRoomPage } from "../InterviewRoomPage";
 import { interviewsApi } from "@/api/endpoints/interviews.api";
 import { recruitmentApi } from "@/api/endpoints/recruitment.api";
 import * as meetLinkUtils from "@/features/interview-room/meetLinkUtils";
+import type { RecorderUiState } from "@/features/interview-room/useInterviewRecorder";
 
 const mockFinalizeAndMerge = vi.fn();
 const mockLeaveRoom = vi.fn();
+const mockEndRoomForAll = vi.fn();
+let mockRecorderState: RecorderUiState = "recording";
+let mockSegmentCount = 1;
 
 vi.mock("@/features/interview-room/useInterviewWebRtcRoom", () => ({
   useInterviewWebRtcRoom: () => ({
@@ -34,14 +38,14 @@ vi.mock("@/features/interview-room/useInterviewWebRtcRoom", () => ({
     admitPeer: vi.fn(),
     rejectPeer: vi.fn(),
     sendRecordingState: vi.fn(),
-    endRoomForAll: vi.fn(),
+    endRoomForAll: mockEndRoomForAll,
   }),
 }));
 
 vi.mock("@/features/interview-room/useInterviewRecorder", () => ({
   useInterviewRecorder: () => ({
-    recorderState: "recording",
-    segmentCount: 1,
+    recorderState: mockRecorderState,
+    segmentCount: mockSegmentCount,
     elapsedSeconds: 42,
     finalResult: null,
     errorMessage: null,
@@ -58,6 +62,8 @@ describe("InterviewRoomPage non-blocking leave", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
+    mockRecorderState = "recording";
+    mockSegmentCount = 1;
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -70,6 +76,15 @@ describe("InterviewRoomPage non-blocking leave", () => {
       uploadedSegmentsCount: 1,
     });
     mockLeaveRoom.mockReset();
+    mockEndRoomForAll.mockReset();
+
+    vi.spyOn(interviewsApi, "completeInterview").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "",
+      data: undefined as never,
+    });
 
     vi.spyOn(interviewsApi, "getRoomAccess").mockResolvedValue({
       success: true,
@@ -148,4 +163,90 @@ describe("InterviewRoomPage non-blocking leave", () => {
     expect(mockLeaveRoom).toHaveBeenCalledTimes(1);
     expect(meetLinkUtils.closeMeetRoomOrNavigate).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["ready", "processing"] as const)(
+    "does NOT re-run finalizeAndMerge when host leaves with recorderState=%s even if segmentCount > 0",
+    async (state) => {
+      mockRecorderState = state;
+      mockSegmentCount = 2;
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/interviews/room/sched-leave"]}>
+            <Routes>
+              <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      const leaveButton = await screen.findByRole("button", { name: /Rời phòng/i });
+      fireEvent.click(leaveButton);
+
+      await waitFor(() => {
+        expect(mockLeaveRoom).toHaveBeenCalledTimes(1);
+      });
+      expect(mockFinalizeAndMerge).not.toHaveBeenCalled();
+      expect(meetLinkUtils.closeMeetRoomOrNavigate).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(["ready", "processing"] as const)(
+    "does NOT re-run finalizeAndMerge when host ends interview with recorderState=%s even if segmentCount > 0",
+    async (state) => {
+      mockRecorderState = state;
+      mockSegmentCount = 3;
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/interviews/room/sched-leave"]}>
+            <Routes>
+              <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      const endButton = await screen.findByRole("button", { name: /Kết thúc phỏng vấn/i });
+      fireEvent.click(endButton);
+
+      await waitFor(() => {
+        expect(interviewsApi.completeInterview).toHaveBeenCalledWith("sched-leave");
+      });
+      expect(mockEndRoomForAll).toHaveBeenCalledTimes(1);
+      expect(mockFinalizeAndMerge).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { state: "paused" as const, segmentCount: 0 },
+    { state: "uploading" as const, segmentCount: 1 },
+    { state: "error" as const, segmentCount: 1 },
+    { state: "idle" as const, segmentCount: 1 },
+  ])(
+    "still runs finalizeAndMerge({ waitForProcessing: false }) when host ends interview with recorderState=$state and segmentCount=$segmentCount",
+    async ({ state, segmentCount }) => {
+      mockRecorderState = state;
+      mockSegmentCount = segmentCount;
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/interviews/room/sched-leave"]}>
+            <Routes>
+              <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      const endButton = await screen.findByRole("button", { name: /Kết thúc phỏng vấn/i });
+      fireEvent.click(endButton);
+
+      await waitFor(() => {
+        expect(mockFinalizeAndMerge).toHaveBeenCalledWith({ waitForProcessing: false });
+      });
+      expect(interviewsApi.completeInterview).toHaveBeenCalledWith("sched-leave");
+      expect(mockEndRoomForAll).toHaveBeenCalledTimes(1);
+    }
+  );
 });

@@ -235,7 +235,7 @@ jobs:
               export MOCK_ALLOW_PUBLIC_SSO_TICKET="false"
               export LMS_SERVICE_KEY="$LMS_SERVICE_KEY_VAL"
               export FRONTEND_URL="${FRONTEND_BASE_URL_VAL:-https://rikkei-job.duckdns.org}"
-              pm2 restart all --update-env || pm2 start mock/server.js --name rikkei-mock --update-env
+              pm2 restart rikkei-mock --update-env || pm2 start mock/server.js --name rikkei-mock --update-env
               pm2 save || true
             else
               echo "pm2 not found, skipping mock restart"
