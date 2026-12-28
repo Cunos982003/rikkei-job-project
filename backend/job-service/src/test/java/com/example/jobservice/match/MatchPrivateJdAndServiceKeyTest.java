@@ -1,9 +1,11 @@
 package com.example.jobservice.match;
 
+import com.example.jobservice.common.exception.ForbiddenException;
 import com.example.jobservice.common.exception.ResourceNotFoundException;
 import com.example.jobservice.company.domain.Company;
 import com.example.jobservice.company.domain.CompanyRepository;
 import com.example.jobservice.company.domain.CompanyStatus;
+import com.example.jobservice.job.JobOwnershipGuard;
 import com.example.jobservice.job.domain.*;
 import com.example.jobservice.match.client.CandidateSkillClient;
 import com.example.jobservice.match.client.CandidateSkillScore;
@@ -65,6 +67,9 @@ class MatchPrivateJdAndServiceKeyTest {
 
     @Autowired
     private JwtTokenProvider tokenProvider;
+
+    @Autowired
+    private MatchService matchService;
 
     private MockMvc mockMvc;
 
@@ -292,6 +297,48 @@ class MatchPrivateJdAndServiceKeyTest {
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(tokenOnly.markUserScoresStale(userId, "real-internal-token", null).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    @DisplayName("PRIVATE JD: HR khác cùng công ty bị 403 khi gọi computeMatch và searchMatchedCandidates; HR chủ sở hữu thành công")
+    void computeMatchAndSearchMatchedCandidates_blockSiblingHrOnPrivateJd() {
+        UUID hrOwnerId = UUID.randomUUID();
+        UUID hrOtherId = UUID.randomUUID();
+
+        Job privateJob = saveJob(activeCompany.getId(), JobVisibility.PRIVATE, JobStatus.APPROVED, "Owner Private JD");
+        privateJob.setOwnerHrId(hrOwnerId);
+        privateJob = jobRepository.save(privateJob);
+
+        Job legacyCreatedByPrivateJob = saveJob(activeCompany.getId(), JobVisibility.PRIVATE, JobStatus.APPROVED, "Legacy Private JD");
+        legacyCreatedByPrivateJob.setOwnerHrId(null);
+        legacyCreatedByPrivateJob.setProposalId(null);
+        legacyCreatedByPrivateJob.setCreatedBy(hrOwnerId.toString());
+        legacyCreatedByPrivateJob = jobRepository.save(legacyCreatedByPrivateJob);
+
+        UserPrincipal ownerHr = UserPrincipal.of(hrOwnerId, "hr.owner@test.local", "Owner HR", "ROLE_HR", activeCompany.getId());
+        UserPrincipal otherHr = UserPrincipal.of(hrOtherId, "hr.other@test.local", "Other HR", "ROLE_HR", activeCompany.getId());
+
+        UUID privateJobId = privateJob.getId();
+        UUID legacyPrivateJobId = legacyCreatedByPrivateJob.getId();
+
+        assertThatThrownBy(() -> matchService.computeMatch(privateJobId, enrolledCandidateId, otherHr))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessage(JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+
+        assertThatThrownBy(() -> matchService.searchMatchedCandidates(privateJobId, 0, 10, null, otherHr))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessage(JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+
+        assertThatThrownBy(() -> matchService.computeMatch(legacyPrivateJobId, enrolledCandidateId, otherHr))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessage(JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+
+        assertThatThrownBy(() -> matchService.searchMatchedCandidates(legacyPrivateJobId, 0, 10, null, otherHr))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessage(JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+
+        assertThat(matchService.computeMatch(privateJobId, enrolledCandidateId, ownerHr).jobId()).isEqualTo(privateJobId);
+        assertThat(matchService.searchMatchedCandidates(privateJobId, 0, 10, null, ownerHr)).isNotNull();
     }
 }
 
