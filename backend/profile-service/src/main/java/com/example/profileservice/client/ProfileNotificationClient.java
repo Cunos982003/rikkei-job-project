@@ -41,11 +41,14 @@ public class ProfileNotificationClient {
     }
 
     private static RestClient createRestClient(String notificationServiceUrl) {
+        String normalizedBaseUrl = notificationServiceUrl != null && !notificationServiceUrl.isBlank()
+                ? notificationServiceUrl.trim().replaceAll("/+$", "")
+                : "http://localhost:8087";
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(4000);
         return RestClient.builder()
-                .baseUrl(notificationServiceUrl)
+                .baseUrl(normalizedBaseUrl)
                 .requestFactory(factory)
                 .requestInterceptor(new TracingClientHttpRequestInterceptor())
                 .build();
@@ -138,23 +141,28 @@ public class ProfileNotificationClient {
             payload.put("idempotencyKey", idempotencyKey.trim());
         }
 
+        if (internalServiceToken.isBlank()) {
+            log.warn("Cannot send notification to userId={}, type={}: app.internal.service-token / INTERNAL_SERVICE_TOKEN is blank",
+                    userId, type);
+            return;
+        }
+
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
-                var requestSpec = restClient.post()
+                restClient.post()
                         .uri("/api/v1/notifications/internal/send")
-                        .contentType(MediaType.APPLICATION_JSON);
-                if (!internalServiceToken.isBlank()) {
-                    requestSpec.header("X-Internal-Service-Token", internalServiceToken);
-                }
-                requestSpec.body(payload)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .body(payload)
                         .retrieve()
                         .toBodilessEntity();
                 return;
             } catch (RestClientResponseException ex) {
                 boolean retryable = ex.getStatusCode().is5xxServerError();
                 if (!retryable || attempt == MAX_ATTEMPTS) {
-                    log.warn("Failed to deliver notification to userId={}, type={} (status={}, attempt={}/{}): {}",
-                            userId, type, ex.getStatusCode().value(), attempt, MAX_ATTEMPTS, ex.getMessage());
+                    log.warn("Failed to deliver notification to userId={}, type={} (status={}, attempt={}/{}): {} body={}",
+                            userId, type, ex.getStatusCode().value(), attempt, MAX_ATTEMPTS,
+                            ex.getMessage(), ex.getResponseBodyAsString());
                     return;
                 }
                 sleepBeforeRetry(attempt);
