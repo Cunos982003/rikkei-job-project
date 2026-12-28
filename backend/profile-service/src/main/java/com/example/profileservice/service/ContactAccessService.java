@@ -28,7 +28,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -344,7 +343,6 @@ public class ContactAccessService {
                     .increment();
         }
         log.info("PII contact unlocked [actorId={}, profileId={}, via={}]", hrId, userId, via);
-        notifyCandidateContactUnlocked(companyId, userId, via);
     }
 
     private void runAfterCommitAsync(Runnable task) {
@@ -495,30 +493,6 @@ public class ContactAccessService {
                 }
             } catch (Exception ex) {
                 log.warn("Không gửi được thông báo kết quả duyệt mở liên hệ (requestId={}): {}", reqId, ex.getMessage());
-            }
-        });
-    }
-
-    private void notifyCandidateContactUnlocked(UUID companyId, UUID candidateId, ContactAccessLog.ViaType via) {
-        if (notificationClient == null || candidateId == null) return;
-        String todayKey = LocalDate.now().toString();
-        runAfterCommitAsync(() -> {
-            try {
-                String companyName = resolveCompanyName(companyId);
-                notificationClient.sendNotification(
-                        candidateId,
-                        "CANDIDATE",
-                        "CONTACT_REQUEST_RESOLVED",
-                        "Doanh nghiệp vừa xem thông tin liên hệ của bạn",
-                        companyName + " vừa mở xem thông tin liên hệ (email/SĐT) từ hồ sơ ứng viên của bạn.",
-                        "/candidate/profile",
-                        Map.of(
-                                "kind", "CONTACT_UNLOCKED_BY_HR",
-                                "companyId", companyId != null ? companyId.toString() : "",
-                                "via", via != null ? via.name() : ""),
-                        "contact-unlocked:" + companyId + ":" + candidateId + ":" + todayKey);
-            } catch (Exception ex) {
-                log.warn("Không gửi được thông báo mở xem liên hệ cho candidateId={}: {}", candidateId, ex.getMessage());
             }
         });
     }

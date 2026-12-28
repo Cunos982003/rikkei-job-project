@@ -1,7 +1,11 @@
 package com.example.profileservice.service;
 
 import com.example.profileservice.client.LmsClient;
+import com.example.profileservice.entity.CandidateProfile;
+import com.example.profileservice.entity.ContactAccessLog;
 import com.example.profileservice.entity.ContactRequest;
+import com.example.profileservice.repository.CandidateProfileRepository;
+import com.example.profileservice.repository.ContactAccessLogRepository;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -101,6 +105,12 @@ class ContactRequestNotificationSpringTest {
     private ContactAccessService contactAccessService;
 
     @Autowired
+    private CandidateProfileRepository candidateProfileRepository;
+
+    @Autowired
+    private ContactAccessLogRepository contactAccessLogRepository;
+
+    @Autowired
     private WebApplicationContext webApplicationContext;
 
     private MockMvc mockMvc;
@@ -165,5 +175,48 @@ class ContactRequestNotificationSpringTest {
                 .contains("\"recipientRole\":\"CANDIDATE\"")
                 .contains("\"type\":\"CONTACT_REQUEST_SUBMITTED\"")
                 .contains("\"actionUrl\":\"/candidate/contact-requests\"");
+    }
+
+    @Test
+    void logAccessDoesNotSendInAppNotificationAndApprovalRemainsCompanyScoped() throws Exception {
+        UUID companyA = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        UUID companyB = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        UUID hrA1 = UUID.randomUUID();
+        UUID hrA2 = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+
+        candidateProfileRepository.save(CandidateProfile.builder()
+                .userId(candidateId)
+                .fullName("Nguyễn Văn Test")
+                .email("cand@test.local")
+                .phone("0900000000")
+                .build());
+
+        ContactRequest saved = contactAccessService.requestContactAccess(
+                companyA, hrA1, candidateId, null, "Xin liên hệ trao đổi");
+        assertThat(requestLatch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedBody.get()).contains("\"type\":\"CONTACT_REQUEST_SUBMITTED\"");
+
+        // Ứng viên đồng ý yêu cầu của Công ty A -> phát sinh thông báo tới HR của Công ty A
+        requestLatch = new CountDownLatch(1);
+        receivedBody.set(null);
+        contactAccessService.approveRequestByCandidate(saved.getId(), candidateId);
+        assertThat(requestLatch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedBody.get()).contains("\"type\":\"CONTACT_REQUEST_RESOLVED\"");
+
+        // Cùng Công ty A (kể cả HR A2 khác) xem được liên hệ; Công ty B vẫn bị khóa
+        assertThat(contactAccessService.canSeeContact(companyA, candidateId)).isTrue();
+        assertThat(contactAccessService.canSeeContact(companyB, candidateId)).isFalse();
+
+        // Mỗi lần HR xem liên hệ chỉ ghi nhận access log, KHÔNG gửi thông báo in-app tới ứng viên
+        requestLatch = new CountDownLatch(1);
+        receivedBody.set(null);
+        ContactAccessService.ContactResponse contact = contactAccessService.getContact(companyA, hrA2, candidateId);
+        assertThat(contact.getEmail()).isEqualTo("cand@test.local");
+        assertThat(contactAccessLogRepository.findByCompanyIdAndUserId(companyA, candidateId))
+                .extracting(ContactAccessLog::getHrId)
+                .contains(hrA2);
+        assertThat(requestLatch.await(400, TimeUnit.MILLISECONDS)).isFalse();
+        assertThat(receivedBody.get()).isNull();
     }
 }
