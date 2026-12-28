@@ -28,10 +28,10 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
 
 | Vai trò | Phạm vi quyền cốt lõi ở Backend |
 |---|---|
-| `CANDIDATE` | Chỉ sửa hồ sơ/CV/portfolio/consent của chính mình; ứng tuyển `PUBLIC` JD (bị chặn `403 PRIVATE_JOB_DIRECT_APPLY_FORBIDDEN` với `PRIVATE` JD); rút đơn; tự đánh giá; xem lộ trình học bù & dùng AI trên dữ liệu của chính mình |
-| `HR` | Chỉ thao tác trên công ty/JD/đơn ứng tuyển thuộc doanh nghiệp của mình (`verifyHrOwnership`); không thấy Email/SĐT ứng viên khi tìm kiếm công khai cho đến khi ứng viên nộp đơn vào JD của mình hoặc được `STAFF` duyệt mở khóa |
+| `CANDIDATE` | Chỉ sửa hồ sơ/CV/portfolio/consent của chính mình; tự phê duyệt/từ chối yêu cầu mở thông tin liên hệ gửi tới mình (`/api/v1/me/contact-requests/**`); ứng tuyển `PUBLIC` JD (bị chặn `403 PRIVATE_JOB_DIRECT_APPLY_FORBIDDEN` với `PRIVATE` JD); rút đơn; tự đánh giá; xem lộ trình học bù & dùng AI trên dữ liệu của chính mình |
+| `HR` | Chỉ thao tác trên công ty/JD/đơn ứng tuyển thuộc doanh nghiệp của mình (`verifyHrOwnership`); không thấy Email/SĐT ứng viên khi tìm kiếm công khai cho đến khi ứng viên nộp đơn vào JD của mình hoặc chính ứng viên chấp thuận yêu cầu mở khóa |
 | `MENTOR` | Chấm phiếu đánh giá & kỹ năng JD cho ứng viên thuộc phạm vi phân công; xem lộ trình học bù của thực tập sinh mình phụ trách (`JobServiceClient.isMentorAssignedToCandidate`) |
-| `STAFF` | Duyệt hồ sơ công khai, duyệt JD (`PUBLIC` & `PRIVATE` IOC), ghép đợt thực tập IOC, mở khóa liên hệ, theo dõi đào tạo bổ sung, xem audit log |
+| `STAFF` | Duyệt hồ sơ công khai, duyệt JD (`PUBLIC` & `PRIVATE` IOC), ghép đợt thực tập IOC, theo dõi đào tạo bổ sung, giám sát (chỉ xem) lịch sử yêu cầu mở liên hệ và nhật ký truy cập PII |
 | `ADMIN` | Toàn quyền cấu hình hệ thống (`system_settings`, `ai_config`), quản lý tài khoản, danh mục kỹ năng/trọng số/huy hiệu, xử lý báo sai & khiếu nại, xem audit log bất biến |
 
 ---
@@ -56,7 +56,7 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
    - Kiểm tra phần mở rộng + **magic bytes/MIME thật**, chặn tuyệt đối `.svg`, `.html`, `.js` để chống Stored XSS.
 5. **Audit Log bất biến**: `audit_logs` và `edit_history` (`audit_db`) ghi theo cơ chế append-only (không cung cấp API sửa/xóa kể cả với `ADMIN`).
 6. **Xóa & ẩn danh dữ liệu theo GDPR (`DELETE /api/v1/profiles/me/erasure`)**: `profile-service` điều phối xóa/ẩn danh xuyên toàn bộ 10 service lưu dữ liệu qua chuẩn idempotent `DELETE <internal-prefix>/{userId}/erasure` (`X-Internal-Service-Token`). Thứ tự bắt buộc: gọi `auth-service` trước để khóa tài khoản + thu hồi toàn bộ JWT/refresh token trên Redis (ngăn request đồng thời tự tạo lại hồ sơ), xóa toàn bộ bảng và tệp cục bộ tại `profile_db`, sau đó fan-out tới 8 service còn lại (`assessment`, `evidence`, `learning`, `job`, `recruitment`, `ai_career`, `notification`, `audit` — riêng `audit-service` giữ bản ghi bất biến và xóa cache danh tính); không gửi thông báo in-app mới cho tài khoản vừa xóa và trả `502` nếu có service downstream lỗi.
-7. **Kiểm soát mở liên hệ PII 3 trạng thái & Nhật ký truy cập (`profile-service`)**: HR chỉ được xem Email & SĐT ứng viên khi ứng viên đã nộp đơn vào công ty (`APPLICATION`) hoặc yêu cầu mở liên hệ đã được `STAFF` duyệt (`APPROVED_REQUEST`), chặn gửi trùng đơn ở cấp doanh nghiệp và trả cờ `contactAccessStatus` (`LOCKED` / `PENDING` / `UNLOCKED`). Mọi lượt mở xem đều ghi vào `contact_access_logs` (enrich batch họ tên & email HR qua `auth-service`) để cả `STAFF` và chính ứng viên (`GET /api/v1/me/contact-access-logs`) đều tự kiểm soát được.
+7. **Kiểm soát mở liên hệ PII 3 trạng thái do Ứng viên tự duyệt & Cooldown chống spam (`profile-service`)**: HR chỉ được xem Email & SĐT ứng viên khi ứng viên đã nộp đơn vào công ty (`APPLICATION`) hoặc yêu cầu mở liên hệ được **chính ứng viên** chấp thuận qua `/api/v1/me/contact-requests/{id}/approve|reject` (`APPROVED_REQUEST`, kiểm tra ownership `candidateId == request.userId`). Chặn gửi trùng `PENDING`/`APPROVED` ở cấp doanh nghiệp, áp dụng thời gian chờ (`profile.contact_request_cooldown_days`, mặc định `1` ngày/lần, Admin tùy chỉnh `0 – 30` ngày qua `system_settings`) sau khi bị từ chối, và trả cờ `contactAccessStatus` (`LOCKED` / `PENDING` / `UNLOCKED`). `STAFF`/`ADMIN` giữ quyền giám sát chỉ xem (`GET /api/v1/staff/contact-requests`, `GET /api/v1/staff/contact-access-logs`), đồng thời chính ứng viên kiểm soát được lượt mở xem tại `GET /api/v1/me/contact-access-logs`.
 
 ---
 
