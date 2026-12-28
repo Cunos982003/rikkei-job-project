@@ -348,7 +348,24 @@ public class ContactAccessService {
     }
 
     private void runAfterCommitAsync(Runnable task) {
-        Runnable launch = () -> CompletableFuture.runAsync(task);
+        Map<String, String> mdcSnapshot = org.slf4j.MDC.getCopyOfContextMap();
+        Runnable launch = () -> CompletableFuture.runAsync(() -> {
+            Map<String, String> previous = org.slf4j.MDC.getCopyOfContextMap();
+            try {
+                if (mdcSnapshot != null) {
+                    org.slf4j.MDC.setContextMap(mdcSnapshot);
+                } else {
+                    org.slf4j.MDC.clear();
+                }
+                task.run();
+            } finally {
+                if (previous != null) {
+                    org.slf4j.MDC.setContextMap(previous);
+                } else {
+                    org.slf4j.MDC.clear();
+                }
+            }
+        });
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

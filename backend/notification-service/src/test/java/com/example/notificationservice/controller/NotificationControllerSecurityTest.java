@@ -46,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@org.springframework.test.context.TestPropertySource(properties = "app.internal-service-token=dev-internal-service-token-change-in-prod")
 class NotificationControllerSecurityTest {
 
     private static final String DEFAULT_JWT_SECRET =
@@ -263,5 +264,45 @@ class NotificationControllerSecurityTest {
                         org.hamcrest.Matchers.containsString("text/event-stream")))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
                         .string(org.hamcrest.Matchers.containsString("event:connected")));
+    }
+
+    @Test
+    void internalSendAcceptsContactRequestSubmittedPayloadFromProfileService() throws Exception {
+        UUID candidateId = UUID.randomUUID();
+        UUID reqId = UUID.randomUUID();
+        when(notificationService.createNotification(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> {
+                    var r = inv.getArgument(0, com.example.notificationservice.dto.CreateNotificationRequest.class);
+                    return com.example.notificationservice.dto.NotificationDto.builder()
+                            .id(UUID.randomUUID())
+                            .userId(r.userId())
+                            .recipientRole(r.recipientRole())
+                            .type(r.type())
+                            .title(r.title())
+                            .body(r.body())
+                            .actionUrl(r.actionUrl())
+                            .build();
+                });
+
+        String payload = """
+                {
+                  "userId": "%s",
+                  "recipientRole": "CANDIDATE",
+                  "type": "CONTACT_REQUEST_SUBMITTED",
+                  "title": "Doanh nghiệp muốn xem thông tin liên hệ của bạn",
+                  "body": "Rikkeisoft vừa gửi yêu cầu xem Email và Số điện thoại của bạn.",
+                  "actionUrl": "/candidate/contact-requests",
+                  "metadata": "{\\"kind\\":\\"CONTACT_REQUEST_SUBMITTED\\"}",
+                  "idempotencyKey": "contact-req-new:%s:%s"
+                }
+                """.formatted(candidateId, reqId, candidateId);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/notifications/internal/send")
+                        .header("X-Internal-Service-Token", "dev-internal-service-token-change-in-prod")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.type").value("CONTACT_REQUEST_SUBMITTED"))
+                .andExpect(jsonPath("$.data.actionUrl").value("/candidate/contact-requests"));
     }
 }
