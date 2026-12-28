@@ -267,6 +267,7 @@ export const RecruitmentBoardPage: React.FC = () => {
   const [scheduleMinDateTime, setScheduleMinDateTime] = useState(() => toLocalDateTimeInput(new Date()));
   const [recordResultDialogOpen, setRecordResultDialogOpen] = useState(false);
   const [sendOfferDialogOpen, setSendOfferDialogOpen] = useState(false);
+  const [offerMinDateTime, setOfferMinDateTime] = useState(() => toLocalDateTimeInput(new Date()));
 
   // Interview scheduling form state
   const [scheduleForm, setScheduleForm] = useState({
@@ -445,6 +446,7 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // Handle send offer - open dialog for a specific card or currently selected card
   const openSendOfferForCard = useCallback((card: BoardCard) => {
+    setOfferMinDateTime(toLocalDateTimeInput(new Date()));
     setSelectedCard(card);
     setSendOfferDialogOpen(true);
     setSendOfferForm({
@@ -604,7 +606,8 @@ export const RecruitmentBoardPage: React.FC = () => {
     },
     onError: (error: unknown) => {
       const err = error as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(err.response?.data?.message || err.message || "Không thể gửi Offer");
+      const rawMessage = err.response?.data?.message || err.message;
+      toast.error(rawMessage ? localizeErrorMessage(rawMessage) : "Không thể gửi Offer");
     },
   });
 
@@ -1416,7 +1419,8 @@ export const RecruitmentBoardPage: React.FC = () => {
             <Input
               label="Hạn phản hồi *"
               id="responseDeadline"
-              type="date"
+              type="datetime-local"
+              min={offerMinDateTime}
               value={sendOfferForm.responseDeadline}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, responseDeadline: e.target.value })}
             />
@@ -1443,17 +1447,29 @@ export const RecruitmentBoardPage: React.FC = () => {
             <Button
               onClick={() => {
                 if (!selectedCard) return;
+                const salaryNum = Number(sendOfferForm.salary);
+                const position = sendOfferForm.position.trim();
+                const workLocation = sendOfferForm.workLocation.trim();
+                if (!position || !workLocation || !sendOfferForm.startDate || !sendOfferForm.responseDeadline || Number.isNaN(salaryNum) || salaryNum <= 0) {
+                  toast.error("Vui lòng nhập đầy đủ vị trí, mức lương (> 0), ngày bắt đầu, địa điểm và hạn phản hồi.");
+                  return;
+                }
+                const deadlineDate = new Date(sendOfferForm.responseDeadline);
+                if (Number.isNaN(deadlineDate.getTime()) || deadlineDate.getTime() <= Date.now()) {
+                  toast.error("Hạn phản hồi offer phải hợp lệ và ở trong tương lai.");
+                  return;
+                }
                 sendOfferMutation.mutate({
-                  position: sendOfferForm.position,
-                  salary: parseInt(sendOfferForm.salary) || 0,
+                  position,
+                  salary: salaryNum,
                   startDate: sendOfferForm.startDate,
-                  workLocation: sendOfferForm.workLocation,
-                  responseDeadline: sendOfferForm.responseDeadline,
-                  note: sendOfferForm.note || undefined,
-                  companyName: sendOfferForm.companyName || undefined,
+                  workLocation,
+                  responseDeadline: deadlineDate.toISOString(),
+                  note: sendOfferForm.note.trim() || undefined,
+                  companyName: sendOfferForm.companyName.trim() || undefined,
                 });
               }}
-              disabled={sendOfferMutation.isPending || !sendOfferForm.position || !sendOfferForm.salary || !sendOfferForm.startDate || !sendOfferForm.workLocation || !sendOfferForm.responseDeadline}
+              disabled={sendOfferMutation.isPending || !sendOfferForm.position.trim() || !sendOfferForm.salary || !sendOfferForm.startDate || !sendOfferForm.workLocation.trim() || !sendOfferForm.responseDeadline}
               className="bg-red-700 text-white hover:bg-red-800 border-red-700"
             >
               {sendOfferMutation.isPending ? "Đang gửi..." : "Gửi Offer"}

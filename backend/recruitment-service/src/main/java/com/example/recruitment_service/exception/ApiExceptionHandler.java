@@ -11,6 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -64,6 +65,14 @@ public class ApiExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "Tham số '" + ex.getName() + "' không đúng định dạng",
                 "INVALID_PARAMETER");
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<Map<String, Object>> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Dữ liệu gửi lên không đúng định dạng (kiểm tra lại giá trị số hoặc ngày giờ)",
+                "INVALID_REQUEST_BODY");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
