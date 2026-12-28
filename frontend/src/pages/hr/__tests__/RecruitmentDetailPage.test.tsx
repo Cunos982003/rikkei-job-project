@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecruitmentDetailPage } from "../RecruitmentDetailPage";
 import { recruitmentApi, type RecruitmentReviewDetails } from "@/api/endpoints/recruitment.api";
+import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
 import { useAuthStore } from "@/store/useAuthStore";
 
 vi.mock("@/features/profile/components/InternshipBlock", () => ({
@@ -46,6 +47,7 @@ function renderPage() {
       <MemoryRouter initialEntries={["/hr/applications/f96a6856-1111-2222-3333-444455556666"]}>
         <Routes>
           <Route path="/hr/applications/:id" element={<RecruitmentDetailPage />} />
+          <Route path="/hr/jobs/:id" element={<div data-testid="hr-job-detail-route">Job Detail Route</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -147,5 +149,45 @@ describe("RecruitmentDetailPage inline CV display", () => {
       { timeout: 5000 }
     );
     expect(screen.getByRole("button", { name: /Thử lại/i })).toBeInTheDocument();
+  });
+
+  it("displays applied job title, position, and company name", async () => {
+    vi.spyOn(recruitmentApi, "getReviewDetails").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "2026-12-23T09:00:00Z",
+      data: BASE_DETAIL,
+    });
+    vi.spyOn(hrJobsApi, "getJob").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "2026-12-23T09:00:00Z",
+      data: {
+        id: "job-1",
+        companyId: "comp-1",
+        companyName: "RikkeiSoft",
+        title: "AI & Data Engineer",
+        position: "Data Engineer",
+        level: "JUNIOR",
+        type: "FULLTIME",
+        quantity: 2,
+        workMode: "ONSITE",
+        deadline: "2027-01-31",
+        status: "APPROVED",
+        skills: [],
+        updatedAt: "2026-12-23T09:00:00Z",
+      },
+    });
+
+    renderPage();
+
+    expect(await screen.findByText("AI & Data Engineer")).toBeInTheDocument();
+    expect(screen.getByText("(Data Engineer)")).toBeInTheDocument();
+    expect(screen.getByText("RikkeiSoft")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Xem tin tuyển dụng/i }));
+    expect(await screen.findByTestId("hr-job-detail-route")).toBeInTheDocument();
   });
 });

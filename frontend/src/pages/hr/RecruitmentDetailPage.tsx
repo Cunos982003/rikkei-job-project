@@ -29,6 +29,8 @@ import {
   MapPin,
   DollarSign,
   Loader2,
+  Briefcase,
+  Building2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/common/Card";
@@ -63,6 +65,7 @@ import {
 import { SlotDraftListEditor } from "@/features/hr-interviews/SlotDraftListEditor";
 import { ResponseDeadlineSelector } from "@/features/hr-interviews/ResponseDeadlineSelector";
 import { offersApi, type OfferStatus, type SendOfferPayload } from "@/api/endpoints/offers.api";
+import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
 import { MatchScorePanel } from "@/components/match/MatchScorePanel";
 
 const OFFER_STATUS_BADGE: Record<
@@ -229,7 +232,17 @@ export function RecruitmentDetailPage() {
 
   const detail = response?.data;
   const recruitmentId = detail?.recruitment.id;
+  const jobId = detail?.recruitment.jobId;
   const hasCvSnapshot = Boolean(detail?.cvSnapshotUrl && recruitmentId);
+
+  const { data: jobResponse } = useQuery({
+    queryKey: ["job-detail", jobId],
+    queryFn: () => hrJobsApi.getJob(jobId!),
+    enabled: !!jobId,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const jobDetail = jobResponse?.data;
 
   const {
     data: cvPdfBlob,
@@ -567,11 +580,12 @@ export function RecruitmentDetailPage() {
   const currentStatus = detail.recruitment.status;
   const statusCfg = STATUS_CONFIG[currentStatus] || { label: currentStatus, variant: "default" };
   const allowedTransitions = isHr ? ALLOWED_HR_TRANSITIONS[currentStatus] || [] : [];
+  const jobDetailPath = jobId ? (isHr ? `/hr/jobs/${jobId}` : `/staff/jobs/${jobId}`) : null;
 
   return (
     <div className="space-y-4 max-w-6xl mx-auto pb-6">
       {/* Top Navigation */}
-      <div className="flex items-center justify-between pb-3 border-b border-border">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
@@ -586,9 +600,21 @@ export function RecruitmentDetailPage() {
             Chi tiết đơn ứng tuyển #{detail.recruitment.id.substring(0, 8)}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Trạng thái:</span>
-          <Badge variant={statusCfg.variant}>{statusCfg.label}</Badge>
+        <div className="flex items-center gap-3">
+          {jobDetailPath && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(jobDetailPath)}
+              rightIcon={<ExternalLink className="h-3.5 w-3.5" />}
+            >
+              Xem tin tuyển dụng
+            </Button>
+          )}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Trạng thái:</span>
+            <Badge variant={statusCfg.variant}>{statusCfg.label}</Badge>
+          </div>
         </div>
       </div>
 
@@ -618,6 +644,37 @@ export function RecruitmentDetailPage() {
                   {new Date(detail.recruitment.createdAt).toLocaleString("vi-VN")}
                 </span>
               </div>
+              {jobDetail && (
+                <>
+                  <div>
+                    <span className="text-xs text-muted block">Vị trí ứng tuyển:</span>
+                    <div className="text-sm font-medium text-foreground flex items-center gap-1.5 mt-0.5">
+                      <Briefcase className="h-3.5 w-3.5 text-muted shrink-0" />
+                      {jobDetailPath ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(jobDetailPath)}
+                          className="text-left font-semibold text-primary hover:underline cursor-pointer"
+                        >
+                          {jobDetail.title}
+                        </button>
+                      ) : (
+                        <span>{jobDetail.title}</span>
+                      )}
+                      {jobDetail.position && jobDetail.position !== jobDetail.title && (
+                        <span className="text-xs text-muted font-normal">({jobDetail.position})</span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted block">Công ty:</span>
+                    <span className="text-sm font-medium text-foreground flex items-center gap-1.5 mt-0.5">
+                      <Building2 className="h-3.5 w-3.5 text-muted shrink-0" />
+                      {jobDetail.companyName || "Chưa cập nhật"}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Cover letter */}
