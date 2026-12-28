@@ -20,7 +20,7 @@ Tài liệu này chuẩn hóa đặc tả cho **toàn bộ 11 microservice** tro
 ## 2. `auth-service` (`:8081`)
 - **Mã nguồn**: `backend/auth-service` · **API docs**: [backend/auth-service/api-docs.md](../../backend/auth-service/api-docs.md)
 - **Trách nhiệm**: Xác thực đăng nhập HR/nội bộ (`BCrypt`), đổi vé SSO dùng một lần (hiệu lực 60 giây, chống phát lại), khóa tài khoản sau 5 lần nhập sai (15 phút), quên/đặt lại mật khẩu (token hash 30 phút), phát hành JWT `HS256`, quản lý tài khoản Admin & cấu hình hệ thống (`system_settings`), tra cứu nội bộ `lmsUserId`.
-- **Cơ sở dữ liệu**: `auth_db` (5 bảng, 8 Flyway migrations: `users`, `used_sso_tickets`, `password_reset_tokens`, `login_histories`, `system_settings`) + Redis 7.
+- **Cơ sở dữ liệu**: `auth_db` (5 bảng, 11 Flyway migrations: `users`, `used_sso_tickets`, `password_reset_tokens`, `login_histories`, `system_settings`) + Redis 7.
 - **Giao tiếp**:
   - *Inbound*: `api-gateway`, `learning-service` (`/api/v1/auth/internal/users/{userId}`), `recruitment-service`, `job-service`, `ai_career_service`.
   - *Outbound*: `notification-service` (email reset mật khẩu/cấp tài khoản), LMS/Mock (`POST /lms/sso/verify` kèm `X-Service-Key`).

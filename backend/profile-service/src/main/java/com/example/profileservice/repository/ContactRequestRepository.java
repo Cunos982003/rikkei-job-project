@@ -14,9 +14,15 @@ public interface ContactRequestRepository extends JpaRepository<ContactRequest, 
 
     Optional<ContactRequest> findTopByCompanyIdAndUserIdAndJobIdOrderByCreatedAtDesc(UUID companyId, UUID userId, UUID jobId);
 
+    Optional<ContactRequest> findTopByCompanyIdAndUserIdOrderByCreatedAtDesc(UUID companyId, UUID userId);
+
     List<ContactRequest> findByCompanyId(UUID companyId);
 
     List<ContactRequest> findByUserId(UUID userId);
+
+    List<ContactRequest> findByUserIdOrderByCreatedAtDesc(UUID userId);
+
+    List<ContactRequest> findByUserIdAndStatusOrderByCreatedAtDesc(UUID userId, ContactRequest.ContactRequestStatus status);
 
     List<ContactRequest> findByStatus(ContactRequest.ContactRequestStatus status);
 

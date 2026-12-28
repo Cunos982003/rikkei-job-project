@@ -36,7 +36,7 @@ Nguồn chuẩn: [backend/api-gateway/src/main/resources/application.yaml](../..
 | Route ID | Đường dẫn (Predicates) | Service đích | Bộ lọc đặc biệt |
 |---|---|---|---|
 | `auth` | `/api/v1/auth/**`, `/auth/**`, `/api/v1/admin/users/**`, `/api/v1/admin/settings/**` | `auth-service :8081` | Strip CORS downstream |
-| `profile` / `profile-admin` | `/api/v1/profiles/**`, `/api/v1/files/**`, `/api/v1/candidates/**`, `/api/v1/candidate-directory/**`, `/api/v1/staff/profile-reviews`, `/api/v1/staff/contact-requests/**`, `/api/v1/staff/sync/**`, `/me/**` | `profile-service :8082` | Strip CORS downstream |
+| `profile` / `profile-admin` | `/api/v1/profiles/**`, `/api/v1/files/**`, `/api/v1/candidates/**`, `/api/v1/candidate-directory/**`, `/api/v1/staff/profile-reviews`, `/api/v1/staff/contact-requests/**`, `/api/v1/me/contact-requests/**`, `/api/v1/me/contact-access-logs`, `/api/v1/staff/sync/**`, `/me/**` | `profile-service :8082` | Strip CORS downstream |
 | `assessment-profile-subresources` (`order: -1`) | `/api/v1/profiles/*/skills`, `/badges`, `/competency`, `/evaluations`, `/api/v1/profiles/me/self-skills` | `assessment-service :8084` | Ưu tiên cao hơn `profile` |
 | `assessment-skills` | `/api/v1/skills/**`, `/api/v1/skill-catalog/**` | `assessment-service :8084` | `RewritePath /api/v1/skills -> /api/v1/skill-catalog` |
 | `assessment` / `assessment-admin` / `assessment-self-assessment` | `/api/v1/evaluations/**`, `/api/v1/evaluation-templates/**`, `/api/v1/mentor/**`, `/api/v1/competency/**`, `/api/v1/me/self-assessments/**`, `/api/v1/admin/skills|score-weights|badges|evidences|change-logs/**` | `assessment-service :8084` | Strip CORS downstream |

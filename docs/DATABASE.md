@@ -13,7 +13,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 
 | # | Database | Service sở hữu | Migrations | Số bảng | Số FK | Nhóm nghiệp vụ chính |
 |---:|---|---|---:|---:|---:|---|
-| 1 | `auth_db` | `auth-service` (`:8081`) | 9 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
+| 1 | `auth_db` | `auth-service` (`:8081`) | 11 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
 | 2 | `profile_db` | `profile-service` (`:8082`) | 24 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
 | 3 | `evidence_db` | `evidence-service` (`:8083`) | 7 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 11 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
@@ -76,7 +76,7 @@ erDiagram
 ### 3.1. `auth_db` (`auth-service` `:8081`)
 
 - **Phạm vi**: Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống.
-- **Thống kê**: `5` bảng · `1` khóa ngoại vật lý · `8` Flyway migrations.
+- **Thống kê**: `5` bảng · `1` khóa ngoại vật lý · `11` Flyway migrations.
 
 ```mermaid
 erDiagram

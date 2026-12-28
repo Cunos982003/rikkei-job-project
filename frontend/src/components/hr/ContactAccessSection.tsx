@@ -37,7 +37,7 @@ export function ContactAccessSection({
   const requestMutation = useMutation({
     mutationFn: (data: CreateContactRequestRequest) => contactApi.createContactRequest(candidateId, data),
     onSuccess: () => {
-      toast.success("Đã gửi yêu cầu mở liên hệ. Yêu cầu đang chờ Cán bộ vận hành xét duyệt.");
+      toast.success("Đã gửi yêu cầu mở liên hệ tới ứng viên. Bạn sẽ nhận được thông báo khi ứng viên phản hồi.");
       setStatusOverride("pending");
       queryClient.invalidateQueries({ queryKey: ["hr", "candidate-detail", candidateId] });
       queryClient.invalidateQueries({ queryKey: ["candidate", candidateId] });
@@ -146,9 +146,9 @@ export function ContactAccessSection({
             <div className="flex items-center gap-3 min-w-[200px] flex-1">
               <Clock className="h-5 w-5 text-amber-500 shrink-0" />
               <div>
-                <p className="text-sm font-medium text-foreground">Yêu cầu mở liên hệ đang chờ xét duyệt</p>
+                <p className="text-sm font-medium text-foreground">Yêu cầu mở liên hệ đang chờ ứng viên xét duyệt</p>
                 <p className="text-xs text-muted">
-                  Cán bộ vận hành sẽ xem xét và thông báo cho bạn ngay khi phê duyệt.
+                  Ứng viên sẽ xem xét và hệ thống sẽ thông báo ngay cho bạn khi ứng viên phản hồi.
                 </p>
               </div>
             </div>
@@ -166,7 +166,7 @@ export function ContactAccessSection({
               <div>
                 <p className="text-sm font-medium text-foreground">Liên hệ đã ẩn</p>
                 <p className="text-xs text-muted">
-                  Ứng viên chưa ứng tuyển công ty bạn. Gửi yêu cầu để Cán bộ vận hành phê duyệt mở liên hệ.
+                  Ứng viên chưa ứng tuyển công ty bạn. Gửi yêu cầu để ứng viên xem xét và chấp thuận mở liên hệ.
                 </p>
               </div>
             </div>
@@ -191,7 +191,7 @@ export function ContactAccessSection({
       >
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            Nhập lý do cần xem Email / Số điện thoại của ứng viên để Cán bộ vận hành xét duyệt:
+            Nhập lý do cần xem Email / Số điện thoại để ứng viên xem xét và chấp thuận:
           </p>
           <textarea
             className="w-full p-3 border border-border rounded-lg text-sm bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"

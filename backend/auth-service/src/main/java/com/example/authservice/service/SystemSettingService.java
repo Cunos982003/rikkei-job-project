@@ -187,25 +187,43 @@ public class SystemSettingService {
     }
 
     private void validateSettingBounds(String key, Map<String, Object> newValue) {
+        if ("profile.contact_request_cooldown_days".equals(key)) {
+            int days = parseIntegerSettingValue(
+                    newValue,
+                    "Thiếu trường 'value' cho thời gian chờ gửi lại yêu cầu mở liên hệ",
+                    "Thời gian chờ gửi lại yêu cầu mở liên hệ phải là số nguyên (0 – 30 ngày)");
+            if (days < 0 || days > 30) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Thời gian chờ gửi lại yêu cầu mở liên hệ phải nằm trong khoảng 0 – 30 ngày");
+            }
+            return;
+        }
         if (!"profile.max_certificate_size_mb".equals(key) && !"profile.max_avatar_size_mb".equals(key)) {
             return;
         }
-        Object raw = newValue != null ? newValue.get("value") : null;
-        int mb;
-        if (raw instanceof Number num) {
-            mb = num.intValue();
-        } else if (raw instanceof String s) {
-            try {
-                mb = Integer.parseInt(s.trim());
-            } catch (NumberFormatException ex) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giới hạn dung lượng phải là số nguyên (1 – 10 MB)");
-            }
-        } else {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu trường 'value' cho cấu hình dung lượng tệp");
-        }
+        int mb = parseIntegerSettingValue(
+                newValue,
+                "Thiếu trường 'value' cho cấu hình dung lượng tệp",
+                "Giới hạn dung lượng phải là số nguyên (1 – 10 MB)");
         if (mb < 1 || mb > 10) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giới hạn dung lượng tải lên phải nằm trong khoảng 1 – 10 MB");
         }
+    }
+
+    private int parseIntegerSettingValue(Map<String, Object> newValue, String missingMsg, String invalidMsg) {
+        Object raw = newValue != null ? newValue.get("value") : null;
+        if (raw instanceof Number num) {
+            return num.intValue();
+        }
+        if (raw instanceof String s) {
+            try {
+                return Integer.parseInt(s.trim());
+            } catch (NumberFormatException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalidMsg);
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, missingMsg);
     }
 
     private Map<String, Object> parseJsonMap(String raw) {
