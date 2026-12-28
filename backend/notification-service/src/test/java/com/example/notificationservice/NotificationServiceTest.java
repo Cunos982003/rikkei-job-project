@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -85,6 +86,32 @@ class NotificationServiceTest {
         NotificationDto item = page.items().get(0);
 
         assertDoesNotThrow(() -> notificationService.deleteNotification(TEST_USER_ID, item.id()));
+    }
+
+    @Test
+    @DisplayName("Tạo và đọc thông báo CONTACT_REQUEST_SUBMITTED cho ứng viên thành công")
+    void testCreateAndFetchContactRequestSubmittedForCandidate() {
+        String candidateId = UUID.randomUUID().toString();
+        UUID reqId = UUID.randomUUID();
+        CreateNotificationRequest req = CreateNotificationRequest.builder()
+                .userId(candidateId)
+                .recipientRole("CANDIDATE")
+                .type(NotificationType.CONTACT_REQUEST_SUBMITTED)
+                .title("Doanh nghiệp muốn xem thông tin liên hệ của bạn")
+                .body("Rikkeisoft vừa gửi yêu cầu xem Email và Số điện thoại của bạn.")
+                .actionUrl("/candidate/contact-requests")
+                .metadata("{\"kind\":\"CONTACT_REQUEST_SUBMITTED\",\"requestId\":\"" + reqId + "\"}")
+                .idempotencyKey("contact-req-new:" + reqId + ":" + candidateId)
+                .build();
+
+        NotificationDto created = notificationService.createNotification(req);
+        assertEquals(NotificationType.CONTACT_REQUEST_SUBMITTED, created.type());
+        assertEquals("/candidate/contact-requests", created.actionUrl());
+
+        PageResponse<NotificationDto> list = notificationService.getMyNotifications(candidateId, false, 0, 10);
+        assertEquals(1, list.items().size());
+        assertEquals(NotificationType.CONTACT_REQUEST_SUBMITTED, list.items().get(0).type());
+        assertEquals(1L, notificationService.getUnreadCount(candidateId).get("unreadCount"));
     }
 
     @Test

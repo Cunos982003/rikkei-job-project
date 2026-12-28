@@ -517,7 +517,7 @@ public class RecruitmentService {
                     recruitmentId, precheckStatus, nextStatus, actor.id(), getTraceId());
             throw new ApiException(
                     HttpStatus.CONFLICT,
-                    "This recruitment status transition is not allowed",
+                    invalidTransitionMessage(precheckStatus, nextStatus),
                     "INVALID_TRANSITION");
         }
         String rawNote = request.note() == null ? null : request.note().trim();
@@ -551,7 +551,7 @@ public class RecruitmentService {
                         recruitmentId, currentStatus, nextStatus, actor.id(), getTraceId());
                 throw new ApiException(
                         HttpStatus.CONFLICT,
-                        "This recruitment status transition is not allowed",
+                        invalidTransitionMessage(currentStatus, nextStatus),
                         "INVALID_TRANSITION");
             }
             if (hiringInternship && eligibilityService != null) {
@@ -634,6 +634,14 @@ public class RecruitmentService {
 
             return RecruitmentSummary.from(saved);
         }));
+    }
+
+    private static String invalidTransitionMessage(
+            RecruitmentStatus currentStatus,
+            RecruitmentStatus nextStatus) {
+        return currentStatus == RecruitmentStatus.INTERVIEW && nextStatus == RecruitmentStatus.OFFER
+                ? "Không thể chuyển trực tiếp từ Phỏng vấn sang Offer; vui lòng dùng chức năng Gửi thư mời nhận việc sau khi các vòng phỏng vấn đạt"
+                : "Không thể chuyển trạng thái đơn ứng tuyển từ " + currentStatus + " sang " + nextStatus + " theo quy trình hiện tại";
     }
 
     private String resolveRejectedRoundLabel(

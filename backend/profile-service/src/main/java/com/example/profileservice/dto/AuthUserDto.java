@@ -11,7 +11,7 @@ public record AuthUserDto(
     String fullName,
     String role,
     UUID companyId,
-    boolean mustChangePassword,
+    Boolean mustChangePassword,
     String status
 ) {
 }

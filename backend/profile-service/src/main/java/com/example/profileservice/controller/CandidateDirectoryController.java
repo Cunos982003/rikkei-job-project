@@ -75,9 +75,10 @@ public class CandidateDirectoryController {
                 List.of(Visibility.PUBLIC, Visibility.RECRUITER));
 
         boolean isPrivileged = isStaffOrAdmin(role);
-        java.util.Set<UUID> batchVisibleContacts = (!isPrivileged && companyId != null && !visibleProfiles.isEmpty())
+        java.util.Set<UUID> batchVisibleContacts = (!isPrivileged && (companyId != null || requesterId != null) && !visibleProfiles.isEmpty())
                 ? contactAccessService.resolveVisibleContactUserIds(
                         companyId,
+                        requesterId,
                         visibleProfiles.stream().map(CandidateProfile::getUserId).toList())
                 : java.util.Set.of();
 
@@ -136,11 +137,11 @@ public class CandidateDirectoryController {
         boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
         boolean isExternalHr = !isOwner && !isPrivileged && companyId != null && requesterId != null;
         boolean hasPendingRequest = !canSee && isExternalHr && contactAccessService != null
-                && contactAccessService.hasPendingRequest(companyId, userId);
+                && contactAccessService.hasPendingRequest(companyId, requesterId, userId);
         if (canSee && isExternalHr && contactAccessService != null) {
             try {
                 com.example.profileservice.entity.ContactAccessLog.ViaType via =
-                        contactAccessService.resolveAccessVia(companyId, userId)
+                        contactAccessService.resolveAccessVia(companyId, requesterId, userId)
                                 .orElse(com.example.profileservice.entity.ContactAccessLog.ViaType.APPROVED_REQUEST);
                 contactAccessService.logAccess(companyId, requesterId, userId, via);
             } catch (Exception ignored) {
@@ -170,8 +171,8 @@ public class CandidateDirectoryController {
         if (isStaffOrAdmin(role)) {
             return true;
         }
-        if (companyId != null && contactAccessService != null) {
-            return contactAccessService.canSeeContact(companyId, profile.getUserId());
+        if ((companyId != null || requesterId != null) && contactAccessService != null) {
+            return contactAccessService.canSeeContact(companyId, requesterId, profile.getUserId());
         }
         return false;
     }

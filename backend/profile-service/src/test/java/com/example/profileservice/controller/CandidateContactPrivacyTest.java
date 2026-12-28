@@ -114,7 +114,7 @@ class CandidateContactPrivacyTest {
     @DisplayName("HR tìm kiếm ứng viên khi chưa mở liên hệ -> JSON không chứa email và phone (null)")
     void listCandidates_whenContactNotUnlocked_shouldHideEmailAndPhone() throws Exception {
         // canSeeContact = false
-        when(contactAccessService.canSeeContact(eq(companyId), eq(candidateId))).thenReturn(false);
+        when(contactAccessService.canSeeContact(eq(companyId), eq(hrId), eq(candidateId))).thenReturn(false);
 
         candidateDirMvc.perform(get("/api/v1/candidates")
                         .header("X-User-Id", hrId.toString())
@@ -132,7 +132,7 @@ class CandidateContactPrivacyTest {
     @DisplayName("HR xem chi tiết ứng viên khi chưa mở liên hệ -> JSON không chứa email và phone (null)")
     void getCandidateById_whenContactNotUnlocked_shouldHideEmailAndPhone() throws Exception {
         // canSeeContact = false
-        when(contactAccessService.canSeeContact(eq(companyId), eq(candidateId))).thenReturn(false);
+        when(contactAccessService.canSeeContact(eq(companyId), eq(hrId), eq(candidateId))).thenReturn(false);
 
         candidateDirMvc.perform(get("/api/v1/candidates/" + candidateId)
                         .header("X-User-Id", hrId.toString())
@@ -180,7 +180,7 @@ class CandidateContactPrivacyTest {
     @Test
     @DisplayName("HR xem chi tiết ứng viên SAU KHI ĐƯỢC DUYỆT mở liên hệ -> Trả về email và phone công khai")
     void getCandidateById_whenContactUnlocked_shouldReturnEmailAndPhone() throws Exception {
-        when(contactAccessService.canSeeContact(eq(companyId), eq(candidateId))).thenReturn(true);
+        when(contactAccessService.canSeeContact(eq(companyId), eq(hrId), eq(candidateId))).thenReturn(true);
 
         candidateDirMvc.perform(get("/api/v1/candidates/" + candidateId)
                         .header("X-User-Id", hrId.toString())

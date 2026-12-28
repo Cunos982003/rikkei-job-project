@@ -32,7 +32,7 @@ public class ContactRequestDto {
         private String reason;
     }
 
-    // For STAFF reject
+    // For candidate reject
     @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
     public static class RejectRequest {
         private String reason;

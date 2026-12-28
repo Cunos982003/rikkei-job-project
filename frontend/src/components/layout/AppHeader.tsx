@@ -214,6 +214,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Mail,
           },
           {
+            title: "Yêu cầu mở liên hệ",
+            description: "Phê duyệt hoặc từ chối doanh nghiệp đề nghị xem Email & SĐT",
+            path: "/candidate/contact-requests",
+            icon: KeyRound,
+          },
+          {
             title: "Lịch sử thực tập IOC",
             description: "Theo dõi quá trình thực tập và nghiệm thu dự án IOC",
             path: "/profile/internships",
@@ -423,10 +429,10 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
           },
           {
             title: "Yêu cầu mở khóa liên hệ",
-            description: "Danh sách yêu cầu mở khóa thông tin liên hệ ứng viên",
+            description: "Tra cứu lịch sử yêu cầu mở liên hệ giữa HR và Ứng viên",
             path: "/staff/contact-requests",
             icon: KeyRound,
-            badge: "Bảo mật",
+            badge: "Giám sát",
           },
           {
             title: "Nhật ký truy cập liên hệ",

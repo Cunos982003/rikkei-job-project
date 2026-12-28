@@ -15,6 +15,7 @@ export interface ContactRequest {
   candidateEmail?: string | null;
   jobId?: string;
   reason: string;
+  rejectReason?: string | null;
   status: ContactRequestStatus;
   reviewedBy?: string;
   reviewedAt?: string;
@@ -72,21 +73,30 @@ export const contactApi = {
     return api.get<ContactAccessLog[]>("/me/contact-access-logs", { silentError: true });
   },
 
-  // STAFF: Get contact requests
+  // Candidate: Get contact requests addressed to me
+  getMyContactRequests(status?: ContactRequestStatus): Promise<ApiResponse<ContactRequest[]>> {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    const query = params.toString();
+    return api.get<ContactRequest[]>(query ? `/me/contact-requests?${query}` : "/me/contact-requests");
+  },
+
+  // Candidate: Approve contact request
+  approveMyContactRequest(id: string): Promise<ApiResponse<ContactRequest>> {
+    return api.post<ContactRequest>(`/me/contact-requests/${id}/approve`);
+  },
+
+  // Candidate: Reject contact request (optional reason)
+  rejectMyContactRequest(id: string, reason?: string): Promise<ApiResponse<ContactRequest>> {
+    return api.post<ContactRequest>(`/me/contact-requests/${id}/reject`, reason ? { reason } : {});
+  },
+
+  // STAFF: Get contact requests (read-only audit)
   getContactRequests(status?: ContactRequestStatus): Promise<ApiResponse<ContactRequest[]>> {
     const params = new URLSearchParams();
     if (status) params.set("status", status);
-    return api.get<ContactRequest[]>(`/staff/contact-requests?${params.toString()}`);
-  },
-
-  // STAFF: Approve request
-  approveContactRequest(id: string): Promise<ApiResponse<ContactRequest>> {
-    return api.post<ContactRequest>(`/staff/contact-requests/${id}/approve`);
-  },
-
-  // STAFF: Reject request
-  rejectContactRequest(id: string, reason: string): Promise<ApiResponse<ContactRequest>> {
-    return api.post<ContactRequest>(`/staff/contact-requests/${id}/reject`, { reason });
+    const query = params.toString();
+    return api.get<ContactRequest[]>(query ? `/staff/contact-requests?${query}` : "/staff/contact-requests");
   },
 
   // STAFF: Get access logs
