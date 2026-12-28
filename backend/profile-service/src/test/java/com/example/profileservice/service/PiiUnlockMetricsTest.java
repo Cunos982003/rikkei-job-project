@@ -39,7 +39,7 @@ class PiiUnlockMetricsTest {
         CandidateProfileRepository profileRepo = mock(CandidateProfileRepository.class);
         RestTemplate restTemplate = mock(RestTemplate.class);
 
-        when(requestRepo.countApprovedRequest(companyId, candidateId)).thenReturn(1L);
+        when(requestRepo.countApprovedRequestForHr(hrId, candidateId)).thenReturn(1L);
         CandidateProfile profile = CandidateProfile.builder()
                 .userId(candidateId)
                 .email("candidate.secret@example.com")

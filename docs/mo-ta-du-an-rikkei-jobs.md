@@ -168,7 +168,7 @@ Hệ thống Rikkei Jobs đóng vai trò là trung tâm kết nối, yêu cầu 
     *   *Ngoại lệ:* Đối với các đơn ứng tuyển mà ứng viên đã chủ động nộp trước thời điểm rút công khai, các doanh nghiệp nhận đơn đó vẫn được quyền xem hồ sơ gắn với đơn ứng tuyển đó.
 3.  **Bảo vệ thông tin liên hệ cá nhân (PII Masking):**
     *   Doanh nghiệp **tuyệt đối không nhìn thấy Email và Số điện thoại** của ứng viên khi duyệt tìm kiếm hồ sơ công khai.
-    *   Thông tin liên hệ chỉ được mở khóa cho một doanh nghiệp cụ thể khi: **(1) Ứng viên chủ động nộp đơn ứng tuyển vào JD của doanh nghiệp đó**, HOẶC **(2) Chính ứng viên chấp thuận yêu cầu mở liên hệ từ HR** (áp dụng thời gian chờ cooldown chống spam do Admin cấu hình; Cán bộ vận hành giữ vai trò giám sát chỉ xem).
+    *   Thông tin liên hệ chỉ được mở khóa khi: **(1) Ứng viên chủ động nộp đơn ứng tuyển vào JD của doanh nghiệp đó**, HOẶC **(2) Chính ứng viên chấp thuận yêu cầu mở liên hệ từ đúng tài khoản HR đã gửi đề nghị** (quyền mở khóa gắn riêng với tài khoản HR đó thay vì dùng chung toàn công ty; áp dụng thời gian chờ cooldown chống spam do Admin cấu hình; Cán bộ vận hành giữ vai trò giám sát chỉ xem).
     *   Mọi hành động mở khóa thông tin liên hệ đều phải được ghi vào nhật ký hệ thống (Audit Log).
 4.  **Quyền riêng tư đối với Phiếu đánh giá của Mentor:**
     *   Ứng viên luôn xem được điểm số và lời nhận xét của Mentor dành cho mình.
