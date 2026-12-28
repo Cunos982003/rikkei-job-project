@@ -2,6 +2,8 @@ package com.example.profileservice.client;
 
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.dto.AuthUserDto;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +22,8 @@ import java.util.UUID;
 
 @Component
 public class AuthClient {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthClient.class);
 
     private final WebClient webClient;
 
@@ -82,7 +86,8 @@ public class AuthClient {
                 }
             }
             return result;
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            log.warn("Không lấy được thông tin batch người dùng từ auth-service ({} IDs): {}", distinctIds.size(), ex.getMessage());
             return Map.of();
         }
     }
