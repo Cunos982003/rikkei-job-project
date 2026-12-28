@@ -81,6 +81,7 @@ public class ContactController {
 
     @Operation(summary = "Lấy truy cập nhật ký của tôi")
     @GetMapping("/me/contact-access-logs")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CANDIDATE')")
     public ResponseEntity<ApiResponse<List<ContactAccessLogDto>>> getMyAccessLogs(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
         UUID effectiveUserId = resolveUserId(userId);
@@ -92,10 +93,64 @@ public class ContactController {
         return ResponseEntity.ok(ApiResponse.success("Lấy nhật ký xem liên hệ thành công", logs));
     }
 
-    // ========== STAFF Endpoints ==========
+    // ========== CANDIDATE Approval Endpoints ==========
 
-    @Operation(summary = "Lấy thông tin liên hệ yêu cầu")
+    @Operation(summary = "Ứng viên lấy danh sách yêu cầu mở thông tin liên hệ của mình")
+    @GetMapping("/me/contact-requests")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CANDIDATE')")
+    public ResponseEntity<ApiResponse<List<ContactRequestDto>>> getMyContactRequests(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestParam(required = false) ContactRequest.ContactRequestStatus status) {
+        UUID effectiveUserId = resolveUserId(userId);
+        if (effectiveUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
+        List<ContactRequestDto> requests = contactAccessService.getContactRequestsForCandidate(effectiveUserId, status);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách yêu cầu mở liên hệ thành công", requests));
+    }
+
+    @Operation(summary = "Ứng viên chấp thuận yêu cầu mở thông tin liên hệ")
+    @PostMapping("/me/contact-requests/{id}/approve")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CANDIDATE')")
+    public ResponseEntity<ApiResponse<ContactRequestDto>> approveMyContactRequest(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @PathVariable UUID id) {
+        UUID effectiveUserId = resolveUserId(userId);
+        if (effectiveUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
+        ContactRequestDto dto = ContactRequestDto.from(
+                contactAccessService.approveRequestByCandidate(id, effectiveUserId)
+        );
+        return ResponseEntity.ok(ApiResponse.success("Đã chấp thuận mở thông tin liên hệ", dto));
+    }
+
+    @Operation(summary = "Ứng viên từ chối yêu cầu mở thông tin liên hệ")
+    @PostMapping("/me/contact-requests/{id}/reject")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CANDIDATE')")
+    public ResponseEntity<ApiResponse<ContactRequestDto>> rejectMyContactRequest(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @PathVariable UUID id,
+            @RequestBody(required = false) ContactRequestDto.RejectRequest request) {
+        UUID effectiveUserId = resolveUserId(userId);
+        if (effectiveUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
+        String reason = request != null ? request.getReason() : null;
+        ContactRequestDto dto = ContactRequestDto.from(
+                contactAccessService.rejectRequestByCandidate(id, effectiveUserId, reason)
+        );
+        return ResponseEntity.ok(ApiResponse.success("Đã từ chối yêu cầu mở thông tin liên hệ", dto));
+    }
+
+    // ========== STAFF Audit Endpoints (Read-only) ==========
+
+    @Operation(summary = "Cán bộ vận hành tra cứu lịch sử yêu cầu mở liên hệ (chỉ xem)")
     @GetMapping("/staff/contact-requests")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<ContactRequestDto>>> getContactRequests(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
             @RequestParam(required = false) ContactRequest.ContactRequestStatus status) {
@@ -108,41 +163,9 @@ public class ContactController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách yêu cầu thành công", requests));
     }
 
-    @Operation(summary = "Phê duyệt yêu cầu")
-    @PostMapping("/staff/contact-requests/{id}/approve")
-    public ResponseEntity<ApiResponse<ContactRequestDto>> approveRequest(
-            @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
-            @PathVariable UUID id) {
-        UUID effectiveStaffId = resolveUserId(staffId);
-        if (effectiveStaffId == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
-        }
-        ContactRequestDto dto = ContactRequestDto.from(
-                contactAccessService.approveRequest(id, effectiveStaffId)
-        );
-        return ResponseEntity.ok(ApiResponse.success("Duyệt yêu cầu thành công", dto));
-    }
-
-    @Operation(summary = "Từ chối yêu cầu")
-    @PostMapping("/staff/contact-requests/{id}/reject")
-    public ResponseEntity<ApiResponse<ContactRequestDto>> rejectRequest(
-            @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
-            @PathVariable UUID id,
-            @Valid @RequestBody ContactRequestDto.RejectRequest request) {
-        UUID effectiveStaffId = resolveUserId(staffId);
-        if (effectiveStaffId == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
-        }
-        ContactRequestDto dto = ContactRequestDto.from(
-                contactAccessService.rejectRequest(id, effectiveStaffId, request.getReason())
-        );
-        return ResponseEntity.ok(ApiResponse.success("Từ chối yêu cầu thành công", dto));
-    }
-
     @Operation(summary = "Lấy Cán bộ truy cập nhật ký")
     @GetMapping("/staff/contact-access-logs")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<ContactAccessLogDto>>> getStaffAccessLogs(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
             @RequestParam(required = false) UUID companyId,

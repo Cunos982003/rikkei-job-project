@@ -19,12 +19,14 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -79,6 +81,13 @@ public class ContactAccessService {
 
     @Autowired(required = false)
     private AuthClient authClient;
+
+    @Autowired(required = false)
+    private UploadLimitSettingsClient settingsClient;
+
+    void setSettingsClient(UploadLimitSettingsClient settingsClient) {
+        this.settingsClient = settingsClient;
+    }
 
     // Static company name mapping from seed data
     private static final Map<UUID, String> COMPANY_NAMES = Map.of(
@@ -199,17 +208,23 @@ public class ContactAccessService {
         if (hasPendingRequest(companyId, userId)) {
             throw new IllegalStateException("Yêu cầu mở liên hệ đang chờ duyệt");
         }
-        // Check if already has pending or approved request for this specific jobId
-        Optional<ContactRequest> existing = requestRepo.findTopByCompanyIdAndUserIdAndJobIdOrderByCreatedAtDesc(companyId, userId, jobId);
-        if (existing.isPresent()) {
-            ContactRequest cr = existing.get();
-            if (cr.getStatus() == ContactRequest.ContactRequestStatus.PENDING) {
-                throw new IllegalStateException("Yêu cầu mở liên hệ đang chờ duyệt");
+        int cooldownDays = settingsClient != null ? settingsClient.getContactRequestCooldownDays() : 1;
+        if (cooldownDays > 0) {
+            Optional<ContactRequest> latestOpt = requestRepo.findTopByCompanyIdAndUserIdOrderByCreatedAtDesc(companyId, userId);
+            if (latestOpt.isPresent()) {
+                ContactRequest latest = latestOpt.get();
+                OffsetDateTime ref = latest.getReviewedAt() != null ? latest.getReviewedAt() : latest.getCreatedAt();
+                if (ref != null) {
+                    OffsetDateTime cooldownUntil = ref.plusDays(cooldownDays);
+                    OffsetDateTime now = OffsetDateTime.now();
+                    if (now.isBefore(cooldownUntil)) {
+                        throw new IllegalStateException(
+                                "Doanh nghiệp vừa gửi hoặc bị từ chối yêu cầu mở liên hệ ứng viên này. Vui lòng thử lại sau "
+                                        + formatCooldownRemaining(Duration.between(now, cooldownUntil))
+                                        + " (quy định chờ " + cooldownDays + " ngày/lần).");
+                    }
+                }
             }
-            if (cr.getStatus() == ContactRequest.ContactRequestStatus.APPROVED) {
-                throw new IllegalStateException("Đã được duyệt mở liên hệ");
-            }
-            // If REJECTED, allow new request
         }
 
         ContactRequest request = ContactRequest.builder()
@@ -221,19 +236,15 @@ public class ContactAccessService {
                 .status(ContactRequest.ContactRequestStatus.PENDING)
                 .build();
         ContactRequest saved = requestRepo.save(request);
-        notifyReviewersContactRequestSubmitted(saved);
+        notifyCandidateContactRequestSubmitted(saved);
         return saved;
     }
 
     @Transactional
-    public ContactRequest approveRequest(UUID requestId, UUID staffId) {
-        ContactRequest request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu"));
-        if (request.getStatus() != ContactRequest.ContactRequestStatus.PENDING) {
-            throw new IllegalStateException("Chỉ duyệt được yêu cầu đang chờ");
-        }
+    public ContactRequest approveRequestByCandidate(UUID requestId, UUID candidateId) {
+        ContactRequest request = findOwnedPendingRequest(requestId, candidateId);
         request.setStatus(ContactRequest.ContactRequestStatus.APPROVED);
-        request.setReviewedBy(staffId);
+        request.setReviewedBy(candidateId);
         request.setReviewedAt(OffsetDateTime.now());
         ContactRequest saved = requestRepo.save(request);
         notifyContactRequestResolved(saved, true, null);
@@ -241,14 +252,10 @@ public class ContactAccessService {
     }
 
     @Transactional
-    public ContactRequest rejectRequest(UUID requestId, UUID staffId, String reason) {
-        ContactRequest request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu"));
-        if (request.getStatus() != ContactRequest.ContactRequestStatus.PENDING) {
-            throw new IllegalStateException("Chỉ từ chối được yêu cầu đang chờ");
-        }
+    public ContactRequest rejectRequestByCandidate(UUID requestId, UUID candidateId, String reason) {
+        ContactRequest request = findOwnedPendingRequest(requestId, candidateId);
         request.setStatus(ContactRequest.ContactRequestStatus.REJECTED);
-        request.setReviewedBy(staffId);
+        request.setReviewedBy(candidateId);
         request.setReviewedAt(OffsetDateTime.now());
         if (StringUtils.hasText(reason)) {
             request.setRejectReason(reason.trim());
@@ -256,6 +263,31 @@ public class ContactAccessService {
         ContactRequest saved = requestRepo.save(request);
         notifyContactRequestResolved(saved, false, reason);
         return saved;
+    }
+
+    private ContactRequest findOwnedPendingRequest(UUID requestId, UUID candidateId) {
+        ContactRequest request = requestRepo.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu mở liên hệ"));
+        if (candidateId == null || !candidateId.equals(request.getUserId())) {
+            throw new AccessDeniedException("Bạn không có quyền xử lý yêu cầu mở liên hệ này");
+        }
+        if (request.getStatus() != ContactRequest.ContactRequestStatus.PENDING) {
+            throw new IllegalStateException("Yêu cầu mở liên hệ này đã được xử lý trước đó");
+        }
+        return request;
+    }
+
+    private String formatCooldownRemaining(Duration remaining) {
+        long totalMinutes = Math.max(1L, remaining.toMinutes());
+        long hours = totalMinutes / 60;
+        long minutes = totalMinutes % 60;
+        if (hours > 0 && minutes > 0) {
+            return hours + " giờ " + minutes + " phút";
+        }
+        if (hours > 0) {
+            return hours + " giờ";
+        }
+        return minutes + " phút";
     }
 
     @Transactional
@@ -362,33 +394,28 @@ public class ContactAccessService {
         return Map.of();
     }
 
-    private void notifyReviewersContactRequestSubmitted(ContactRequest req) {
-        if (notificationClient == null || authClient == null || req == null) return;
+    private void notifyCandidateContactRequestSubmitted(ContactRequest req) {
+        if (notificationClient == null || req == null || req.getUserId() == null) return;
         UUID reqId = req.getId();
-        UUID userId = req.getUserId();
+        UUID candidateId = req.getUserId();
         String companyName = resolveCompanyName(req.getCompanyId());
         runAfterCommitAsync(() -> {
             try {
-                List<UUID> reviewers = authClient.listReviewerUserIds(internalServiceToken);
-                if (reviewers == null || reviewers.isEmpty()) return;
                 Map<String, String> meta = Map.of(
                         "kind", "CONTACT_REQUEST_SUBMITTED",
                         "requestId", reqId != null ? reqId.toString() : "",
-                        "candidateUserId", userId != null ? userId.toString() : "");
-                for (UUID reviewerId : reviewers) {
-                    if (reviewerId == null) continue;
-                    notificationClient.sendNotification(
-                            reviewerId,
-                            "STAFF",
-                            "CONTACT_REQUEST_SUBMITTED",
-                            "Có yêu cầu mở liên hệ ứng viên mới",
-                            companyName + " vừa gửi yêu cầu xem thông tin liên hệ của ứng viên. Vui lòng xem xét và phê duyệt.",
-                            "/staff/contact-requests",
-                            meta,
-                            reqId != null ? "contact-req-new:" + reqId + ":" + reviewerId : null);
-                }
+                        "companyId", req.getCompanyId() != null ? req.getCompanyId().toString() : "");
+                notificationClient.sendNotification(
+                        candidateId,
+                        "CANDIDATE",
+                        "CONTACT_REQUEST_SUBMITTED",
+                        "Doanh nghiệp muốn xem thông tin liên hệ của bạn",
+                        companyName + " vừa gửi yêu cầu xem Email và Số điện thoại của bạn. Vui lòng xem xét và phản hồi.",
+                        "/candidate/contact-requests",
+                        meta,
+                        reqId != null ? "contact-req-new:" + reqId + ":" + candidateId : null);
             } catch (Exception ex) {
-                log.warn("Không gửi được thông báo yêu cầu mở liên hệ mới (requestId={}): {}", reqId, ex.getMessage());
+                log.warn("Không gửi được thông báo yêu cầu mở liên hệ tới ứng viên (requestId={}): {}", reqId, ex.getMessage());
             }
         });
     }
@@ -399,7 +426,12 @@ public class ContactAccessService {
         UUID candidateId = req.getUserId();
         UUID hrId = req.getHrId();
         UUID companyId = req.getCompanyId();
-        String companyName = resolveCompanyName(companyId);
+        String candidateName = candidateId != null
+                ? profileRepo.findByUserId(candidateId)
+                        .map(CandidateProfile::getFullName)
+                        .filter(StringUtils::hasText)
+                        .orElse("Ứng viên")
+                : "Ứng viên";
         String reasonSuffix = (!approved && StringUtils.hasText(rejectReason)) ? " Lý do: " + rejectReason.trim() : "";
 
         runAfterCommitAsync(() -> {
@@ -418,24 +450,13 @@ public class ContactAccessService {
                             targetHr,
                             "HR",
                             "CONTACT_REQUEST_RESOLVED",
-                            approved ? "Yêu cầu mở liên hệ ứng viên đã được phê duyệt" : "Yêu cầu mở liên hệ ứng viên bị từ chối",
+                            approved ? "Ứng viên đã chấp thuận yêu cầu mở liên hệ" : "Ứng viên đã từ chối yêu cầu mở liên hệ",
                             approved
-                                    ? "Cán bộ vận hành đã duyệt yêu cầu xem thông tin liên hệ ứng viên. Bạn có thể xem email và số điện thoại ngay."
-                                    : "Cán bộ vận hành đã từ chối yêu cầu xem thông tin liên hệ ứng viên." + reasonSuffix,
+                                    ? candidateName + " đã đồng ý chia sẻ thông tin liên hệ cho doanh nghiệp của bạn. Bạn có thể mở xem Email và Số điện thoại ngay."
+                                    : candidateName + " đã từ chối yêu cầu xem thông tin liên hệ." + reasonSuffix,
                             hrActionUrl,
                             meta,
                             reqId != null ? "contact-req-res:" + reqId + ":" + targetHr : null);
-                }
-                if (approved && candidateId != null) {
-                    notificationClient.sendNotification(
-                            candidateId,
-                            "CANDIDATE",
-                            "CONTACT_REQUEST_RESOLVED",
-                            "Doanh nghiệp được cấp quyền xem thông tin liên hệ của bạn",
-                            companyName + " đã được Cán bộ vận hành phê duyệt xem thông tin liên hệ trên hồ sơ của bạn.",
-                            "/candidate/profile",
-                            meta,
-                            reqId != null ? "contact-req-cand:" + reqId : null);
                 }
             } catch (Exception ex) {
                 log.warn("Không gửi được thông báo kết quả duyệt mở liên hệ (requestId={}): {}", reqId, ex.getMessage());
@@ -527,10 +548,25 @@ public class ContactAccessService {
     }
 
     @Transactional(readOnly = true)
+    public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestsForCandidate(
+            UUID candidateId,
+            ContactRequest.ContactRequestStatus status) {
+        if (candidateId == null) return List.of();
+        List<ContactRequest> requests = status != null
+                ? requestRepo.findByUserIdAndStatusOrderByCreatedAtDesc(candidateId, status)
+                : requestRepo.findByUserIdOrderByCreatedAtDesc(candidateId);
+        return enrichContactRequests(requests);
+    }
+
+    @Transactional(readOnly = true)
     public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestDtos(
             ContactRequest.ContactRequestStatus status) {
         List<ContactRequest> requests = status != null ? getRequestsByStatus(status) : getAllRequests();
-        if (requests.isEmpty()) return List.of();
+        return enrichContactRequests(requests);
+    }
+
+    private List<com.example.profileservice.dto.ContactRequestDto> enrichContactRequests(List<ContactRequest> requests) {
+        if (requests == null || requests.isEmpty()) return List.of();
         Map<UUID, String> companyNames = resolveCompanyNamesMap(
                 requests.stream().map(ContactRequest::getCompanyId).toList());
         Map<UUID, CandidateProfile> profilesById = loadCandidateProfilesMap(

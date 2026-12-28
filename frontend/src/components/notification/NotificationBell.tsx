@@ -39,6 +39,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     void queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
     void queryClient.invalidateQueries({ queryKey: ["staff", "profile-reviews"] });
     void queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] });
+    void queryClient.invalidateQueries({ queryKey: ["candidate", "contact-requests"] });
     void queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
     void queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
     void queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });

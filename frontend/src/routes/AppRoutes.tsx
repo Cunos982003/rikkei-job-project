@@ -122,6 +122,7 @@ const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage"
 // DN-03: HR và candidate pages
 const HrJobCandidatesPage = lazy(() => import("../pages/hr/HrJobCandidatesPage").then(m => ({ default: m.HrJobCandidatesPage })));
 const CandidateInvitationsPage = lazy(() => import("../pages/candidate/CandidateInvitationsPage").then(m => ({ default: m.CandidateInvitationsPage })));
+const CandidateContactRequestsPage = lazy(() => import("../pages/candidate/CandidateContactRequestsPage").then(m => ({ default: m.CandidateContactRequestsPage })));
 
 // UT-04: Recruitment Kanban Board
 const RecruitmentBoardPage = lazy(() => import("../pages/recruitment/RecruitmentBoardPage").then(m => ({ default: m.RecruitmentBoardPage })));
@@ -294,6 +295,11 @@ export function AppRoutes() {
                             <Route
                                 path="/candidate/invitations"
                                 element={<CandidateInvitationsPage />}
+                            />
+
+                            <Route
+                                path="/candidate/contact-requests"
+                                element={<CandidateContactRequestsPage />}
                             />
                         </Route>
 

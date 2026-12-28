@@ -23,13 +23,17 @@ public class UploadLimitSettingsClient {
     private static final int MAX_MB = 10;
     private static final int DEFAULT_CERTIFICATE_MB = 5;
     private static final int DEFAULT_AVATAR_MB = 2;
+    private static final int MIN_COOLDOWN_DAYS = 0;
+    private static final int MAX_COOLDOWN_DAYS = 30;
+    private static final int DEFAULT_COOLDOWN_DAYS = 1;
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String internalServiceToken;
 
-    private volatile CachedLimit cachedCertificate;
-    private volatile CachedLimit cachedAvatar;
+    private volatile CachedIntSetting cachedCertificate;
+    private volatile CachedIntSetting cachedAvatar;
+    private volatile CachedIntSetting cachedCooldownDays;
 
     @Autowired
     public UploadLimitSettingsClient(
@@ -52,30 +56,45 @@ public class UploadLimitSettingsClient {
     }
 
     public long getMaxCertificateSizeBytes() {
-        CachedLimit cached = this.cachedCertificate;
+        CachedIntSetting cached = this.cachedCertificate;
         long now = System.nanoTime();
         if (cached != null && now < cached.expiresAtNanos()) {
-            return cached.bytes();
+            return cached.value() * BYTES_PER_MB;
         }
-        long bytes = fetchLimitBytes("profile.max_certificate_size_mb", DEFAULT_CERTIFICATE_MB);
-        this.cachedCertificate = new CachedLimit(bytes, now + CACHE_TTL_NANOS);
-        return bytes;
+        int mb = fetchIntSetting("profile.max_certificate_size_mb", DEFAULT_CERTIFICATE_MB, MIN_MB, MAX_MB);
+        this.cachedCertificate = new CachedIntSetting(mb, now + CACHE_TTL_NANOS);
+        return mb * BYTES_PER_MB;
     }
 
     public long getMaxAvatarSizeBytes() {
-        CachedLimit cached = this.cachedAvatar;
+        CachedIntSetting cached = this.cachedAvatar;
         long now = System.nanoTime();
         if (cached != null && now < cached.expiresAtNanos()) {
-            return cached.bytes();
+            return cached.value() * BYTES_PER_MB;
         }
-        long bytes = fetchLimitBytes("profile.max_avatar_size_mb", DEFAULT_AVATAR_MB);
-        this.cachedAvatar = new CachedLimit(bytes, now + CACHE_TTL_NANOS);
-        return bytes;
+        int mb = fetchIntSetting("profile.max_avatar_size_mb", DEFAULT_AVATAR_MB, MIN_MB, MAX_MB);
+        this.cachedAvatar = new CachedIntSetting(mb, now + CACHE_TTL_NANOS);
+        return mb * BYTES_PER_MB;
     }
 
-    private long fetchLimitBytes(String settingKey, int defaultMb) {
+    public int getContactRequestCooldownDays() {
+        CachedIntSetting cached = this.cachedCooldownDays;
+        long now = System.nanoTime();
+        if (cached != null && now < cached.expiresAtNanos()) {
+            return cached.value();
+        }
+        int days = fetchIntSetting(
+                "profile.contact_request_cooldown_days",
+                DEFAULT_COOLDOWN_DAYS,
+                MIN_COOLDOWN_DAYS,
+                MAX_COOLDOWN_DAYS);
+        this.cachedCooldownDays = new CachedIntSetting(days, now + CACHE_TTL_NANOS);
+        return days;
+    }
+
+    private int fetchIntSetting(String settingKey, int defaultValue, int minValue, int maxValue) {
         if (internalServiceToken.isBlank()) {
-            return defaultMb * BYTES_PER_MB;
+            return defaultValue;
         }
         try {
             String raw = restClient.get()
@@ -88,17 +107,16 @@ public class UploadLimitSettingsClient {
                 JsonNode data = root.has("data") && !root.get("data").isNull() ? root.get("data") : root;
                 JsonNode valueObj = data != null ? data.get("value") : null;
                 if (valueObj != null && valueObj.has("value")) {
-                    int mb = valueObj.get("value").asInt(defaultMb);
-                    int clamped = Math.max(MIN_MB, Math.min(MAX_MB, mb));
-                    return clamped * BYTES_PER_MB;
+                    int parsed = valueObj.get("value").asInt(defaultValue);
+                    return Math.max(minValue, Math.min(maxValue, parsed));
                 }
             }
         } catch (Exception ex) {
-            log.debug("Không thể đọc cấu hình {} từ auth-service, dùng mặc định {}MB: {}",
-                    settingKey, defaultMb, ex.getMessage());
+            log.debug("Không thể đọc cấu hình {} từ auth-service, dùng mặc định {}: {}",
+                    settingKey, defaultValue, ex.getMessage());
         }
-        return defaultMb * BYTES_PER_MB;
+        return defaultValue;
     }
 
-    private record CachedLimit(long bytes, long expiresAtNanos) {}
+    private record CachedIntSetting(int value, long expiresAtNanos) {}
 }
