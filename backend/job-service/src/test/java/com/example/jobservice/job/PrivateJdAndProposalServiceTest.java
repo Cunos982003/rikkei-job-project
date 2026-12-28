@@ -518,4 +518,38 @@ class PrivateJdAndProposalServiceTest {
         assertEquals(1, owners.size());
         assertEquals(hrId, owners.get(0).ownerHrId());
     }
+
+    @Test
+    void activateStaffProposedPrivateJobInTx_usesForUpdateAndRejectsNonDraftWhenDraftRequired() {
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+
+        UUID jobId = UUID.randomUUID();
+        Job rejectedPrivateJob = new Job();
+        rejectedPrivateJob.setId(jobId);
+        rejectedPrivateJob.setCompanyId(companyId);
+        rejectedPrivateJob.setTitle("Staff Proposed Private");
+        rejectedPrivateJob.setPosition("Intern");
+        rejectedPrivateJob.setLevel(JobLevel.INTERN);
+        rejectedPrivateJob.setType(JobType.INTERNSHIP);
+        rejectedPrivateJob.setWorkMode(WorkMode.HYBRID);
+        rejectedPrivateJob.setQuantity(1);
+        rejectedPrivateJob.setDeadline(LocalDate.of(2027, 1, 30));
+        rejectedPrivateJob.setVisibility(JobVisibility.PRIVATE);
+        rejectedPrivateJob.setStatus(JobStatus.REJECTED);
+        rejectedPrivateJob.setAssignedMentorId(mentorId);
+        rejectedPrivateJob.setIocBatchId("IOC-2026-B1");
+
+        UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR", "HR", companyId, false, null);
+        when(jobRepository.findByIdAndCompanyIdForUpdate(jobId, companyId)).thenReturn(Optional.of(rejectedPrivateJob));
+
+        assertThrows(ConflictException.class,
+                () -> jobService.activateStaffProposedPrivateJobInTx(jobId, hr, true));
+        verify(jobRepository).findByIdAndCompanyIdForUpdate(jobId, companyId);
+        verify(jobRepository, never()).findById(any());
+        verify(jobRepository, never()).findByIdAndCompanyId(any(), any());
+    }
 }

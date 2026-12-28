@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +39,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             "^/api/v1/auth/internal/hr-accounts/[0-9a-fA-F-]{36}/?$");
     private static final Pattern INTERNAL_USER_ERASURE_PATTERN = Pattern.compile(
             "^/api/v1/auth/internal/[0-9a-fA-F-]{36}/erasure/?$");
+    private static final Set<String> PUBLIC_AUTH_SUBPATHS = Set.of(
+            "/login",
+            "/hr/login",
+            "/sso",
+            "/refresh",
+            "/logout",
+            "/forgot-password",
+            "/reset-password");
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
@@ -205,17 +214,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return false;
     }
 
-    private static boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
-        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
-            return true;
-        }
-        String uri = request.getRequestURI();
+    private static String normalizeUri(String uri) {
         if (uri == null || uri.isBlank()) {
-            return false;
+            return "";
         }
         String normalized = uri.replaceAll("/+", "/");
         if (normalized.endsWith("/") && normalized.length() > 1) {
             normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
+    }
+
+    private static boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+        String normalized = normalizeUri(request.getRequestURI());
+        if (normalized.isEmpty()) {
+            return false;
         }
         if (HttpMethod.GET.matches(request.getMethod())
                 && ("/api/v1/auth/me".equals(normalized) || "/auth/me".equals(normalized))) {
@@ -229,15 +245,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean isPublicAuthPath(String uri) {
-        if (uri == null) {
+        String normalized = normalizeUri(uri);
+        String subPath;
+        if (normalized.startsWith("/api/v1/auth/")) {
+            subPath = normalized.substring("/api/v1/auth".length());
+        } else if (normalized.startsWith("/auth/")) {
+            subPath = normalized.substring("/auth".length());
+        } else {
             return false;
         }
-        return uri.contains("/login")
-            || uri.contains("/sso")
-            || uri.contains("/refresh")
-            || uri.contains("/logout")
-            || uri.contains("/forgot-password")
-            || uri.contains("/reset-password");
+        return PUBLIC_AUTH_SUBPATHS.contains(subPath) || subPath.startsWith("/sso/");
     }
 
     private String resolveToken(HttpServletRequest request) {

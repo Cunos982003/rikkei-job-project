@@ -239,6 +239,115 @@ class InterviewRoomSignalingHandlerTest {
                         && "cand-screen-2".equals(m.get("screenStreamId")));
     }
 
+    @Test
+    void rejectedParticipant_cannotReconnectWithSameToken() throws Exception {
+        InterviewRoomSignalingHandler tokenAwareHandler = new InterviewRoomSignalingHandler(null, tokenService);
+        InterviewRoomHandshakeInterceptor interceptor = new InterviewRoomHandshakeInterceptor(tokenService);
+
+        UUID scheduleId = UUID.randomUUID();
+        UUID hostUserId = UUID.randomUUID();
+        UUID candUserId = UUID.randomUUID();
+        String candToken = tokenService.issueRoomToken(scheduleId, candUserId, "PARTICIPANT", "Ứng viên B");
+
+        WebSocketSession hostSession = mockSession("host-1", scheduleId, hostUserId, "HOST", "HR Lead");
+        WebSocketSession candSession = mockSession("cand-1", scheduleId, candUserId, "PARTICIPANT", "Ứng viên B");
+
+        tokenAwareHandler.afterConnectionEstablished(hostSession);
+        tokenAwareHandler.afterConnectionEstablished(candSession);
+
+        tokenAwareHandler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "REJECT_PARTICIPANT",
+                "targetPeerId", "cand-1",
+                "reason", "Không phù hợp")));
+
+        assertThat(sentMessages(candSession)).anyMatch(m -> "REJECTED".equals(m.get("type")));
+        verify(candSession).close(CloseStatus.NORMAL);
+
+        // Handshake must reject the revoked participant's 4h token
+        ServerHttpRequest reconnectReq = mock(ServerHttpRequest.class);
+        ServerHttpResponse reconnectRes = mock(ServerHttpResponse.class);
+        when(reconnectReq.getURI()).thenReturn(URI.create("http://localhost:8086/ws/interviews?token=" + candToken));
+        assertThat(interceptor.beforeHandshake(reconnectReq, reconnectRes, mock(WebSocketHandler.class), new HashMap<>()))
+                .isFalse();
+
+        // Even if WS reaches afterConnectionEstablished directly, it must be rejected immediately
+        WebSocketSession candReconnect = mockSession("cand-2", scheduleId, candUserId, "PARTICIPANT", "Ứng viên B");
+        tokenAwareHandler.afterConnectionEstablished(candReconnect);
+        assertThat(tokenAwareHandler.getWaitingCount(scheduleId)).isEqualTo(0);
+        assertThat(tokenAwareHandler.getAdmittedCount(scheduleId)).isEqualTo(1);
+        assertThat(sentMessages(candReconnect)).anyMatch(m -> "REJECTED".equals(m.get("type")));
+        verify(candReconnect).close(any(CloseStatus.class));
+    }
+
+    @Test
+    void abnormallyDisconnectedAdmittedCandidate_reconnectsDirectlyAsAdmitted() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        UUID hostUserId = UUID.randomUUID();
+        UUID candUserId = UUID.randomUUID();
+
+        WebSocketSession hostSession = mockSession("host-1", scheduleId, hostUserId, "HOST", "HR Lead");
+        WebSocketSession candFirst = mockSession("cand-1", scheduleId, candUserId, "PARTICIPANT", "Ứng viên A");
+
+        handler.afterConnectionEstablished(hostSession);
+        handler.afterConnectionEstablished(candFirst);
+
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "ADMIT_PARTICIPANT",
+                "targetPeerId", "cand-1")));
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(2);
+
+        // Transient/abnormal disconnect (e.g., network drop 1006)
+        handler.afterConnectionClosed(candFirst, CloseStatus.SESSION_NOT_RELIABLE);
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(1);
+
+        // Candidate reconnects -> restored directly as ADMITTED without waiting room
+        WebSocketSession candSecond = mockSession("cand-2", scheduleId, candUserId, "PARTICIPANT", "Ứng viên A");
+        handler.afterConnectionEstablished(candSecond);
+
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(2);
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(0);
+        assertThat(sentMessages(candSecond)).anyMatch(m ->
+                "ROOM_STATE".equals(m.get("type")) && "ADMITTED".equals(m.get("status")));
+
+        // Host moves candidate to waiting room, then candidate disconnects -> must return to WAITING
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "MOVE_TO_WAITING",
+                "targetPeerId", "cand-2")));
+        handler.afterConnectionClosed(candSecond, CloseStatus.SESSION_NOT_RELIABLE);
+        WebSocketSession candThird = mockSession("cand-3", scheduleId, candUserId, "PARTICIPANT", "Ứng viên A");
+        handler.afterConnectionEstablished(candThird);
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(1);
+        assertThat(sentMessages(candThird)).anyMatch(m ->
+                "ROOM_STATE".equals(m.get("type")) && "WAITING".equals(m.get("status")));
+    }
+
+    @Test
+    void tokenRevocation_expiresAfterTtlAndClearsOnRoomClose() {
+        var mutableClock = new java.time.Clock() {
+            private Instant current = FIXED_NOW;
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return current; }
+            void advanceSeconds(long seconds) { current = current.plusSeconds(seconds); }
+        };
+        InterviewRoomTokenService expiringService = new InterviewRoomTokenService(SECRET, mutableClock);
+        UUID scheduleId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        expiringService.revokeParticipantToken(scheduleId, userId);
+        assertThat(expiringService.isParticipantRevoked(scheduleId, userId)).isTrue();
+
+        // After 4h TTL, revocation expires automatically
+        mutableClock.advanceSeconds(4 * 3600L + 1);
+        assertThat(expiringService.isParticipantRevoked(scheduleId, userId)).isFalse();
+
+        // closeRoom clears revocations for the schedule
+        expiringService.revokeParticipantToken(scheduleId, userId);
+        InterviewRoomSignalingHandler tokenHandler = new InterviewRoomSignalingHandler(null, expiringService);
+        tokenHandler.closeRoom(scheduleId, "Done");
+        assertThat(expiringService.isParticipantRevoked(scheduleId, userId)).isFalse();
+    }
+
     private WebSocketSession mockSession(
             String id,
             UUID scheduleId,

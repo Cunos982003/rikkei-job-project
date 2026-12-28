@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -194,7 +195,7 @@ class RecruitmentServiceTest {
         var result = recruitmentService.recruit(JOB_ID, request, candidate, "", USER_ID.toString(), "CANDIDATE");
 
         assertEquals(RecruitmentStatus.SUBMITTED, result.status());
-        verify(recruitmentRepository).existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN);
+        verify(recruitmentRepository, atLeastOnce()).existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN);
         verify(historyRepository).save(any(RecruitmentStatusHistory.class));
     }
 
@@ -312,6 +313,7 @@ class RecruitmentServiceTest {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
         recruitment.setCandidate_email(CANDIDATE_EMAIL);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(recruitmentRepository.findByIdForUpdate(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
         when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(transitionPolicy.allows(RecruitmentStatus.SUBMITTED, RecruitmentStatus.SCREENING)).thenReturn(true);
         when(recruitmentRepository.save(recruitment)).thenReturn(recruitment);
@@ -660,6 +662,35 @@ class RecruitmentServiceTest {
                         "HR"));
         assertEquals(HttpStatus.CONFLICT, lockedEx.getStatus());
         assertEquals("ROUND_SCORE_EDIT_LOCKED", lockedEx.getCode());
+    }
+
+    @Test
+    void transition_offerToHired_blocksInternshipWhenCandidateHasActiveInternship() {
+        Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.OFFER);
+        recruitment.setCompany_id(COMPANY_ID);
+        recruitment.setCandidate_email(CANDIDATE_EMAIL);
+        CandidateInternshipEligibilityService eligibilityService = org.mockito.Mockito.mock(CandidateInternshipEligibilityService.class);
+        recruitmentService.setEligibilityService(eligibilityService);
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(recruitmentRepository.findByIdForUpdate(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(new JobServiceClient.JobDetails(
+                "APPROVED", Instant.now().plusSeconds(3600), COMPANY_ID, List.of(), "Rikkei", "Backend Intern", "INTERNSHIP"));
+        when(transitionPolicy.allows(RecruitmentStatus.OFFER, RecruitmentStatus.HIRED)).thenReturn(true);
+        when(eligibilityService.getActiveInternship(USER_ID)).thenReturn(java.util.Optional.of(
+                new CandidateInternshipEligibilityService.ActiveInternshipInfo(
+                        USER_ID, true, "PLACEMENT", UUID.randomUUID(), "Other Intern", UUID.randomUUID(), "IOC-B1", "PLACED")));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.transition(
+                        RECRUITMENT_ID, new TransitionRequest(RecruitmentStatus.HIRED, "Hired"),
+                        hr, "Bearer token", HR_ID.toString(), "HR"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("ACTIVE_INTERNSHIP_EXISTS", exception.getCode());
+        assertEquals(RecruitmentStatus.OFFER, recruitment.getStatus());
+        verify(recruitmentRepository, never()).save(any());
     }
 
     private JobServiceClient.JobDetails jobDetails() {

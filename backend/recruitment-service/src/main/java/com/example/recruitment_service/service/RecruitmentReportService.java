@@ -8,8 +8,10 @@ import com.example.recruitment_service.dto.RecruitmentReportDtos.JobStatDto;
 import com.example.recruitment_service.dto.RecruitmentReportDtos.RecruitmentReportResponse;
 import com.example.recruitment_service.dto.RecruitmentReportDtos.TotalsDto;
 import com.example.recruitment_service.enums.RecruitmentStatus;
+import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.integration.ReportJobClient;
 import com.example.recruitment_service.integration.ReportProfileClient;
+import com.example.recruitment_service.security.UserPrincipal;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -17,9 +19,12 @@ import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayOutputStream;
@@ -40,6 +45,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 @Service
 public class RecruitmentReportService {
@@ -54,6 +61,8 @@ public class RecruitmentReportService {
     private final EntityManager entityManager;
     private final ReportJobClient reportJobClient;
     private final ReportProfileClient reportProfileClient;
+    private JobServiceClient jobServiceClient;
+    private PlatformTransactionManager transactionManager;
 
     public RecruitmentReportService(
             EntityManager entityManager,
@@ -64,7 +73,16 @@ public class RecruitmentReportService {
         this.reportProfileClient = reportProfileClient;
     }
 
-    @Transactional(readOnly = true)
+    @Autowired(required = false)
+    public void setJobServiceClient(JobServiceClient jobServiceClient) {
+        this.jobServiceClient = jobServiceClient;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     public RecruitmentReportResponse getReport(
             LocalDate from,
             LocalDate to,
@@ -72,10 +90,9 @@ public class RecruitmentReportService {
             UUID jobId,
             String courseName,
             boolean hrScopedMissingCompany) {
-        return getReport(from, to, companyId, jobId, courseName, false, hrScopedMissingCompany);
+        return getReport(from, to, companyId, jobId, courseName, false, hrScopedMissingCompany, null);
     }
 
-    @Transactional(readOnly = true)
     public RecruitmentReportResponse getReport(
             LocalDate from,
             LocalDate to,
@@ -84,6 +101,18 @@ public class RecruitmentReportService {
             String courseName,
             boolean hrScoped,
             boolean hrScopedMissingCompany) {
+        return getReport(from, to, companyId, jobId, courseName, hrScoped, hrScopedMissingCompany, null);
+    }
+
+    public RecruitmentReportResponse getReport(
+            LocalDate from,
+            LocalDate to,
+            UUID companyId,
+            UUID jobId,
+            String courseName,
+            boolean hrScoped,
+            boolean hrScopedMissingCompany,
+            UUID actorUserId) {
         LocalDate effectiveTo = to != null ? to : LocalDate.now(REPORT_ZONE);
         LocalDate effectiveFrom = from != null ? from : effectiveTo.minusDays(30);
         if (effectiveFrom.isAfter(effectiveTo)) {
@@ -101,6 +130,28 @@ public class RecruitmentReportService {
             return emptyReport(List.of());
         }
 
+        // 0. Kiểm tra quyền ownerHrId đối với JD PRIVATE bên ngoài DB transaction
+        Set<UUID> restrictedJobIds = Set.of();
+        if (hrScoped && actorUserId != null && jobServiceClient != null) {
+            if (jobId != null) {
+                JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(jobId);
+                if (job != null && job.companyId() != null && (companyId == null || !companyId.equals(job.companyId()))) {
+                    return emptyReport(List.of());
+                }
+                if (job != null && companyId != null && companyId.equals(job.companyId())) {
+                    UserPrincipal hrPrincipal = new UserPrincipal(actorUserId, "HR", companyId, null);
+                    JobServiceClient.verifyHrCanAccessJob(job, hrPrincipal);
+                }
+            } else {
+                Set<UUID> found = jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, actorUserId);
+                restrictedJobIds = found != null ? found : Set.of();
+            }
+        }
+        Set<UUID> finalRestrictedJobIds = restrictedJobIds;
+        Set<String> restrictedJobIdStrings = finalRestrictedJobIds.stream()
+                .map(UUID::toString)
+                .collect(Collectors.toSet());
+
         ZoneId dbZone = ZoneOffset.UTC;
         LocalDateTime fromTs = effectiveFrom.atStartOfDay(REPORT_ZONE)
                 .withZoneSameInstant(dbZone)
@@ -110,61 +161,23 @@ public class RecruitmentReportService {
                 .withZoneSameInstant(dbZone)
                 .toLocalDateTime();
 
-        // 1. Lấy thống kê job_views và danh mục job/company từ job-service
+        // 1. Lấy thống kê job_views và danh mục job/company từ job-service (ngoài DB transaction)
         ReportJobClient.JobViewsStats viewStats = reportJobClient.getJobViewsStats(effectiveFrom, effectiveTo, companyId, jobId);
 
-        // 2. Truy vấn applications (tính theo recruitments.created_at) - dựng JPQL động để tránh lỗi bind NULL UUID trên PostgreSQL
-        StringBuilder appJpql = new StringBuilder("""
-                SELECT r.job_id, r.company_id, r.user_id, r.created_at
-                FROM Recruitment r
-                WHERE r.created_at >= :fromTs
-                  AND r.created_at <= :toTs
-                """);
-        if (companyId != null) {
-            appJpql.append(" AND r.company_id = :companyId");
-        }
-        if (jobId != null) {
-            appJpql.append(" AND r.job_id = :jobId");
-        }
-        TypedQuery<Object[]> appQuery = entityManager.createQuery(appJpql.toString(), Object[].class)
-                .setParameter("fromTs", fromTs)
-                .setParameter("toTs", toTs);
-        if (companyId != null) {
-            appQuery.setParameter("companyId", companyId);
-        }
-        if (jobId != null) {
-            appQuery.setParameter("jobId", jobId);
-        }
-        List<Object[]> applicationRows = appQuery.getResultList();
+        // 2 & 3. Truy vấn DB trong read-only TransactionTemplate ngắn để không giữ connection qua HTTP calls
+        ReportDbRows dbRows = runInReadOnlyTx(() -> fetchReportDbRows(fromTs, toTs, companyId, jobId));
+        List<Object[]> applicationRows = finalRestrictedJobIds.isEmpty()
+                ? dbRows.applicationRows()
+                : dbRows.applicationRows().stream()
+                        .filter(row -> !(row[0] instanceof UUID jId && finalRestrictedJobIds.contains(jId)))
+                        .toList();
+        List<Object[]> historyRows = finalRestrictedJobIds.isEmpty()
+                ? dbRows.historyRows()
+                : dbRows.historyRows().stream()
+                        .filter(row -> !(row[3] instanceof UUID jId && finalRestrictedJobIds.contains(jId)))
+                        .toList();
 
-        // 3. Truy vấn chuyển trạng thái INTERVIEW / OFFER / HIRED (tính theo recruitment_status_history.created_at)
-        StringBuilder histJpql = new StringBuilder("""
-                SELECT h.recruitment_id, h.to_status, h.created_at, r.job_id, r.company_id, r.user_id
-                FROM RecruitmentStatusHistory h
-                JOIN Recruitment r ON r.id = h.recruitment_id
-                WHERE h.to_status IN :statuses
-                  AND h.created_at >= :fromTs
-                  AND h.created_at <= :toTs
-                """);
-        if (companyId != null) {
-            histJpql.append(" AND r.company_id = :companyId");
-        }
-        if (jobId != null) {
-            histJpql.append(" AND r.job_id = :jobId");
-        }
-        TypedQuery<Object[]> histQuery = entityManager.createQuery(histJpql.toString(), Object[].class)
-                .setParameter("statuses", FUNNEL_HISTORY_STATUSES)
-                .setParameter("fromTs", fromTs)
-                .setParameter("toTs", toTs);
-        if (companyId != null) {
-            histQuery.setParameter("companyId", companyId);
-        }
-        if (jobId != null) {
-            histQuery.setParameter("jobId", jobId);
-        }
-        List<Object[]> historyRows = histQuery.getResultList();
-
-        // 4. Lấy thông tin khoá học của ứng viên từ profile-service (phục vụ lọc courseName & dropdown)
+        // 4. Lấy thông tin khoá học của ứng viên từ profile-service (ngoài DB transaction)
         Set<UUID> candidateIds = new LinkedHashSet<>();
         for (Object[] row : applicationRows) {
             if (row[2] instanceof UUID uid) candidateIds.add(uid);
@@ -183,8 +196,15 @@ public class RecruitmentReportService {
         Map<String, DayAccumulator> dayMap = new TreeMap<>();
 
         long totalViews = 0L;
+        boolean excludedRestrictedViews = false;
         if (normalizedCourse == null) {
             for (ReportJobClient.JobViewEntry entry : viewStats.byJob()) {
+                if (entry.jobId() != null && finalRestrictedJobIds.contains(entry.jobId())) {
+                    if (entry.views() > 0) {
+                        excludedRestrictedViews = true;
+                    }
+                    continue;
+                }
                 totalViews += entry.views();
                 JobAccumulator ja = jobMap.computeIfAbsent(entry.jobId(),
                         id -> new JobAccumulator(id, entry.jobTitle(), entry.companyId(), entry.companyName()));
@@ -196,14 +216,19 @@ public class RecruitmentReportService {
                     ca.views += entry.views();
                 }
             }
-            for (ReportJobClient.DailyViewEntry dayView : viewStats.byDay()) {
-                if (dayView.date() != null && !dayView.date().isBlank()) {
-                    dayMap.computeIfAbsent(dayView.date(), DayAccumulator::new).views += dayView.views();
+            if (!excludedRestrictedViews) {
+                for (ReportJobClient.DailyViewEntry dayView : viewStats.byDay()) {
+                    if (dayView.date() != null && !dayView.date().isBlank()) {
+                        dayMap.computeIfAbsent(dayView.date(), DayAccumulator::new).views += dayView.views();
+                    }
                 }
             }
         } else {
             // Vẫn giữ metadata tên JD/công ty để map ứng tuyển khi lọc theo courseName
             for (ReportJobClient.JobViewEntry entry : viewStats.byJob()) {
+                if (entry.jobId() != null && finalRestrictedJobIds.contains(entry.jobId())) {
+                    continue;
+                }
                 jobMap.computeIfAbsent(entry.jobId(),
                         id -> new JobAccumulator(id, entry.jobTitle(), entry.companyId(), entry.companyName()));
                 if (entry.companyId() != null) {
@@ -340,6 +365,7 @@ public class RecruitmentReportService {
 
         List<FilterOptionDto> availableJobs = !viewStats.availableJobs().isEmpty()
                 ? viewStats.availableJobs().stream()
+                        .filter(j -> !restrictedJobIdStrings.contains(j.id()))
                         .map(j -> new FilterOptionDto(j.id(), j.label()))
                         .toList()
                 : jobMap.values().stream()
@@ -367,7 +393,6 @@ public class RecruitmentReportService {
                 warnings);
     }
 
-    @Transactional(readOnly = true)
     public byte[] exportReportExcel(
             LocalDate from,
             LocalDate to,
@@ -375,10 +400,9 @@ public class RecruitmentReportService {
             UUID jobId,
             String courseName,
             boolean hrScopedMissingCompany) {
-        return exportReportExcel(from, to, companyId, jobId, courseName, false, hrScopedMissingCompany);
+        return exportReportExcel(from, to, companyId, jobId, courseName, false, hrScopedMissingCompany, null);
     }
 
-    @Transactional(readOnly = true)
     public byte[] exportReportExcel(
             LocalDate from,
             LocalDate to,
@@ -387,7 +411,20 @@ public class RecruitmentReportService {
             String courseName,
             boolean hrScoped,
             boolean hrScopedMissingCompany) {
-        RecruitmentReportResponse report = getReport(from, to, companyId, jobId, courseName, hrScoped, hrScopedMissingCompany);
+        return exportReportExcel(from, to, companyId, jobId, courseName, hrScoped, hrScopedMissingCompany, null);
+    }
+
+    public byte[] exportReportExcel(
+            LocalDate from,
+            LocalDate to,
+            UUID companyId,
+            UUID jobId,
+            String courseName,
+            boolean hrScoped,
+            boolean hrScopedMissingCompany,
+            UUID actorUserId) {
+        RecruitmentReportResponse report = getReport(
+                from, to, companyId, jobId, courseName, hrScoped, hrScopedMissingCompany, actorUserId);
 
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             CellStyle headerStyle = workbook.createCellStyle();
@@ -404,6 +441,77 @@ public class RecruitmentReportService {
         } catch (IOException ex) {
             throw new IllegalStateException("Không thể tạo file Excel báo cáo tuyển dụng", ex);
         }
+    }
+
+    private ReportDbRows fetchReportDbRows(
+            LocalDateTime fromTs,
+            LocalDateTime toTs,
+            UUID companyId,
+            UUID jobId) {
+        // Truy vấn applications (tính theo recruitments.created_at) - dựng JPQL động để tránh lỗi bind NULL UUID trên PostgreSQL
+        StringBuilder appJpql = new StringBuilder("""
+                SELECT r.job_id, r.company_id, r.user_id, r.created_at
+                FROM Recruitment r
+                WHERE r.created_at >= :fromTs
+                  AND r.created_at <= :toTs
+                """);
+        if (companyId != null) {
+            appJpql.append(" AND r.company_id = :companyId");
+        }
+        if (jobId != null) {
+            appJpql.append(" AND r.job_id = :jobId");
+        }
+        TypedQuery<Object[]> appQuery = entityManager.createQuery(appJpql.toString(), Object[].class)
+                .setParameter("fromTs", fromTs)
+                .setParameter("toTs", toTs);
+        if (companyId != null) {
+            appQuery.setParameter("companyId", companyId);
+        }
+        if (jobId != null) {
+            appQuery.setParameter("jobId", jobId);
+        }
+        List<Object[]> applicationRows = appQuery.getResultList();
+
+        // Truy vấn chuyển trạng thái INTERVIEW / OFFER / HIRED (tính theo recruitment_status_history.created_at)
+        StringBuilder histJpql = new StringBuilder("""
+                SELECT h.recruitment_id, h.to_status, h.created_at, r.job_id, r.company_id, r.user_id
+                FROM RecruitmentStatusHistory h
+                JOIN Recruitment r ON r.id = h.recruitment_id
+                WHERE h.to_status IN :statuses
+                  AND h.created_at >= :fromTs
+                  AND h.created_at <= :toTs
+                """);
+        if (companyId != null) {
+            histJpql.append(" AND r.company_id = :companyId");
+        }
+        if (jobId != null) {
+            histJpql.append(" AND r.job_id = :jobId");
+        }
+        TypedQuery<Object[]> histQuery = entityManager.createQuery(histJpql.toString(), Object[].class)
+                .setParameter("statuses", FUNNEL_HISTORY_STATUSES)
+                .setParameter("fromTs", fromTs)
+                .setParameter("toTs", toTs);
+        if (companyId != null) {
+            histQuery.setParameter("companyId", companyId);
+        }
+        if (jobId != null) {
+            histQuery.setParameter("jobId", jobId);
+        }
+        List<Object[]> historyRows = histQuery.getResultList();
+        return new ReportDbRows(applicationRows, historyRows);
+    }
+
+    private <T> T runInReadOnlyTx(Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        template.setReadOnly(true);
+        return template.execute(status -> action.get());
+    }
+
+    private record ReportDbRows(List<Object[]> applicationRows, List<Object[]> historyRows) {
     }
 
     private static void writeOverviewSheet(Sheet sheet, CellStyle headerStyle, RecruitmentReportResponse report) {

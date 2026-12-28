@@ -15,6 +15,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,11 +23,16 @@ import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 
 public interface RecruitmentRepository
         extends JpaRepository<Recruitment, UUID>, JpaSpecificationExecutor<Recruitment> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Recruitment r where r.id = :id")
+    Optional<Recruitment> findByIdForUpdate(@Param("id") UUID id);
     @Query("select r from Recruitment r where r.user_id = :userId order by r.created_at desc")
     List<Recruitment> findForUser(@Param("userId") UUID userId);
 

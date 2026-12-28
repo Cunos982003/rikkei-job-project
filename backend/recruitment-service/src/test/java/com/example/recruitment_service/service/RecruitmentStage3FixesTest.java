@@ -165,6 +165,7 @@ class RecruitmentStage3FixesTest {
         rec.setStatus(RecruitmentStatus.INTERVIEW);
 
         when(recruitmentRepo.findById(recId)).thenReturn(Optional.of(rec));
+        when(recruitmentRepo.findByIdForUpdate(recId)).thenReturn(Optional.of(rec));
         when(recruitmentRepo.save(any(Recruitment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(jobClient.getJob(jobId, hrId.toString(), "HR"))
                 .thenReturn(new JobServiceClient.JobDetails("APPROVED", Instant.now().plusSeconds(3600), companyId, List.of()));

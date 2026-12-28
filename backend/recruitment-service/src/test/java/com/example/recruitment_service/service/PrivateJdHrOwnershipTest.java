@@ -10,6 +10,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -23,7 +27,12 @@ import org.springframework.http.HttpStatus;
 
 import com.example.recruitment_service.dto.TransitionRequest;
 import com.example.recruitment_service.entity.InternshipPlacement;
+import com.example.recruitment_service.entity.InterviewRound;
+import com.example.recruitment_service.entity.InterviewSchedule;
+import com.example.recruitment_service.entity.InterviewSlot;
 import com.example.recruitment_service.entity.Recruitment;
+import com.example.recruitment_service.enums.InterviewScheduleStatus;
+import com.example.recruitment_service.enums.InterviewSlotStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
@@ -31,9 +40,12 @@ import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient.JobDetails;
 import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.integration.RikkeiMeetClient;
 import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.InternshipPlacementRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
+import com.example.recruitment_service.repository.InterviewScheduleRepository;
+import com.example.recruitment_service.repository.InterviewSlotRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.UserPrincipal;
@@ -166,5 +178,74 @@ class PrivateJdHrOwnershipTest {
         assertTrue(placementService.getCompanyInterns(COMPANY_ID, HR_OTHER_ID).isEmpty());
         assertThrows(ApiException.class,
                 () -> placementService.getCompanyInternDetail(COMPANY_ID, HR_OTHER_ID, CANDIDATE_ID));
+    }
+
+    @Test
+    void interviewScheduleService_blocksSiblingHrFromRoomAccessAndCompleteOnPrivateJob() {
+        InterviewScheduleRepository scheduleRepository = mock(InterviewScheduleRepository.class);
+        InterviewSlotRepository slotRepository = mock(InterviewSlotRepository.class);
+        Instant now = Instant.parse("2026-12-28T03:00:00Z");
+
+        InterviewScheduleService scheduleService = new InterviewScheduleService(
+                roundRepository,
+                slotRepository,
+                scheduleRepository,
+                jobServiceClient,
+                mock(RikkeiMeetClient.class),
+                mock(ApplicationEventPublisher.class),
+                Clock.fixed(now, ZoneOffset.UTC));
+
+        Recruitment rec = new Recruitment();
+        rec.setId(RECRUITMENT_ID);
+        rec.setJob_id(PRIVATE_JOB_ID);
+        rec.setCompany_id(COMPANY_ID);
+        rec.setUser_id(CANDIDATE_ID);
+        rec.setCandidate_email("intern@rikkei.test");
+        rec.setStatus(RecruitmentStatus.INTERVIEW);
+
+        InterviewRound round = new InterviewRound();
+        round.setId(UUID.randomUUID());
+        round.setRecruitment(rec);
+        round.setRoundNo(1);
+        round.setName("Technical Interview");
+        round.setInterviewerEmail("hr1@rikkei.test");
+
+        InterviewSlot slot = new InterviewSlot();
+        slot.setId(UUID.randomUUID());
+        slot.setRound(round);
+        slot.setStartAt(now.plus(2, ChronoUnit.HOURS));
+        slot.setEndAt(now.plus(3, ChronoUnit.HOURS));
+        slot.setStatus(InterviewSlotStatus.PICKED);
+
+        UUID scheduleId = UUID.randomUUID();
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(scheduleId);
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setMeetUrl("/interviews/room/" + scheduleId);
+
+        JobDetails privateJobDetails = new JobDetails(
+                "APPROVED", null, COMPANY_ID, List.of(), "Rikkeisoft", "Private IOC", "INTERNSHIP", "PRIVATE", HR_OWNER_ID);
+
+        when(scheduleRepository.findWithDetailsById(scheduleId)).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jobServiceClient.getJobInternal(PRIVATE_JOB_ID)).thenReturn(privateJobDetails);
+
+        UserPrincipal ownerHr = new UserPrincipal(HR_OWNER_ID, "HR", COMPANY_ID, "hr1@rikkei.test");
+        UserPrincipal otherHr = new UserPrincipal(HR_OTHER_ID, "HR", COMPANY_ID, "hr2@rikkei.test");
+
+        ApiException roomEx = assertThrows(ApiException.class,
+                () -> scheduleService.getRoomAccess(scheduleId, otherHr));
+        assertEquals(HttpStatus.FORBIDDEN, roomEx.getStatus());
+        assertEquals(JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE, roomEx.getMessage());
+
+        ApiException completeEx = assertThrows(ApiException.class,
+                () -> scheduleService.completeInterview(scheduleId, otherHr));
+        assertEquals(HttpStatus.FORBIDDEN, completeEx.getStatus());
+        assertEquals(JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE, completeEx.getMessage());
+
+        assertEquals("HOST", scheduleService.getRoomAccess(scheduleId, ownerHr).roleInRoom());
+        assertEquals(InterviewScheduleStatus.DONE, scheduleService.completeInterview(scheduleId, ownerHr).status());
     }
 }

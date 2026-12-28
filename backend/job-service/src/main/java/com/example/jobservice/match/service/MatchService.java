@@ -6,6 +6,7 @@ import com.example.jobservice.common.exception.ResourceNotFoundException;
 import com.example.jobservice.company.domain.Company;
 import com.example.jobservice.company.domain.CompanyRepository;
 import com.example.jobservice.company.domain.CompanyStatus;
+import com.example.jobservice.job.JobOwnershipGuard;
 import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobEnrolledCandidate;
 import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
@@ -69,7 +70,13 @@ public class MatchService {
     private final ObjectMapper objectMapper;
     private JobEnrolledCandidateRepository enrolledCandidateRepository;
     private CompanyRepository companyRepository;
+    private JobOwnershipGuard jobOwnershipGuard;
     private int maxRecomputePerRequest = DEFAULT_MAX_RECOMPUTE_PER_REQUEST;
+
+    @Autowired(required = false)
+    public void setJobOwnershipGuard(JobOwnershipGuard jobOwnershipGuard) {
+        this.jobOwnershipGuard = jobOwnershipGuard;
+    }
 
     @Autowired(required = false)
     public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
@@ -126,6 +133,7 @@ public class MatchService {
             if (principal == null || principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
             }
+            verifyHrCanManagePrivateJob(job, principal);
         } else if ("STAFF".equalsIgnoreCase(role)
                 || "ADMIN".equalsIgnoreCase(role)
                 || "INTERNAL_SERVICE".equalsIgnoreCase(role)) {
@@ -251,6 +259,7 @@ public class MatchService {
             if (principal == null || principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
             }
+            verifyHrCanManagePrivateJob(job, principal);
         } else if (!"STAFF".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
             throw new ForbiddenException("Chỉ Nhà tuyển dụng hoặc Cán bộ mới có quyền tìm kiếm ứng viên theo JD");
         }
@@ -472,6 +481,22 @@ public class MatchService {
             ));
         }
         return cardResponses;
+    }
+
+    private void verifyHrCanManagePrivateJob(Job job, UserPrincipal principal) {
+        if (job == null || principal == null || principal.getId() == null) {
+            return;
+        }
+        if (jobOwnershipGuard != null) {
+            jobOwnershipGuard.verifyHrCanManageJob(job, principal);
+            return;
+        }
+        if (job.getVisibility() == JobVisibility.PRIVATE) {
+            UUID ownerHrId = JobOwnershipGuard.resolveOwnerHrId(job);
+            if (ownerHrId != null && !ownerHrId.equals(principal.getId())) {
+                throw new ForbiddenException(JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+            }
+        }
     }
 
     private boolean isCompanyLocked(UUID companyId) {

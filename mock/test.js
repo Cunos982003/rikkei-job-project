@@ -187,7 +187,8 @@ async function runTests() {
   // TEST 17: Tạo vé SSO từ Cổng LMS trả về ticket và redirectUrl
   const res17 = await simulateRequest({
     method: 'POST',
-    url: '/lms/sso/tickets'
+    url: '/lms/sso/tickets',
+    headers: { 'x-service-key': TEST_SERVICE_KEY }
   }, { lmsUserId: 'std-002' });
   assert(res17.statusCode === 200 && res17.body.ticket.includes('STD-002') && res17.body.redirectUrl.includes('5173/login?ticket='),
     '17. Endpoint POST /lms/sso/tickets cấp vé SSO hợp lệ kèm URL chuyển tiếp tự động');
@@ -204,7 +205,8 @@ async function runTests() {
   // TEST 19: Cấp vé SSO động cho sinh viên mới std-004 và xác thực qua /lms/sso/verify
   const res19Ticket = await simulateRequest({
     method: 'POST',
-    url: '/lms/sso/tickets'
+    url: '/lms/sso/tickets',
+    headers: { 'x-service-key': TEST_SERVICE_KEY }
   }, { lmsUserId: 'std-004' });
   const res19Verify = await simulateRequest({
     method: 'POST',
@@ -217,7 +219,8 @@ async function runTests() {
   // TEST 20: Đăng nhập SSO qua /api/v1/auth/sso cho sinh viên std-020 (Hà Thị Trang)
   const res20Ticket = await simulateRequest({
     method: 'POST',
-    url: '/lms/sso/tickets'
+    url: '/lms/sso/tickets',
+    headers: { 'x-service-key': TEST_SERVICE_KEY }
   }, { lmsUserId: 'std-020' });
   const res20Login = await simulateRequest({
     method: 'POST',
@@ -518,7 +521,8 @@ async function runTests() {
   // 43. [MOCK-02] SSO ticket là một lần dùng (single-use) và từ chối ticket giả mạo bằng 401
   const res43Issue = await simulateRequest({
     method: 'POST',
-    url: '/lms/sso/tickets'
+    url: '/lms/sso/tickets',
+    headers: { 'x-service-key': TEST_SERVICE_KEY }
   }, { lmsUserId: 'std-003' });
   const res43First = await simulateRequest({
     method: 'POST',
@@ -683,6 +687,17 @@ async function runTests() {
     Array.isArray(res48Diff.body?.data),
     '48. [P2 Sync] Mock assessment-service hỗ trợ /badges, /competency và /me/skill-comparison',
     `badges=${res48Badges.statusCode}, comp=${res48Comp.statusCode}, diff=${res48Diff.statusCode}`
+  );
+
+  // 49. POST /lms/sso/tickets từ chối request thiếu X-Service-Key khi MOCK_ALLOW_PUBLIC_SSO_TICKET không bật
+  const res49Unauth = await simulateRequest({
+    method: 'POST',
+    url: '/lms/sso/tickets'
+  }, { lmsUserId: 'std-002' });
+  assert(
+    res49Unauth.statusCode === 401,
+    '49. Endpoint POST /lms/sso/tickets không có X-Service-Key trả về HTTP 401',
+    `status=${res49Unauth.statusCode}`
   );
 
   console.log('\n====================================================');
