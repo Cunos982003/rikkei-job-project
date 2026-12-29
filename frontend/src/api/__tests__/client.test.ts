@@ -3,6 +3,7 @@ import {
   axiosInstance,
   buildDevIdentityHeaders,
   clearAuthSession,
+  fetchWithAuthRetry,
   getAccessToken,
   getCurrentUserId,
   getCurrentUserRole,
@@ -135,5 +136,37 @@ describe("api/client", () => {
 
     vi.stubEnv("DEV", false);
     expect(buildDevIdentityHeaders()).toEqual({});
+  });
+
+  it("blocks SVG/HTML data URLs, dangerous schemes, and protocol-relative asset URLs", () => {
+    expect(resolveAssetUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBe("");
+    expect(resolveAssetUrl("data:text/html,<script>alert(1)</script>")).toBe("");
+    expect(resolveAssetUrl("javascript:alert(1)")).toBe("");
+    expect(resolveAssetUrl("vbscript:msgbox(1)")).toBe("");
+    expect(resolveAssetUrl("//evil.example.com/avatar.png")).toBe("");
+    expect(resolveAssetUrl("https://evil.example.com/\nfoo.png")).toBe("");
+    expect(resolveAssetUrl("data:image/webp;base64,UklGRh4=")).toBe("data:image/webp;base64,UklGRh4=");
+  });
+
+  it("includes credentials and retries once with refreshed token on 401 in fetchWithAuthRetry", async () => {
+    setAccessToken("expired-token");
+    registerTokenRefreshHandler(async () => "fresh-token");
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await fetchWithAuthRetry("/api/v1/career-chat/stream", { method: "POST" });
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstInit = fetchMock.mock.calls[0]?.[1];
+    const secondInit = fetchMock.mock.calls[1]?.[1];
+    expect(firstInit?.credentials).toBe("include");
+    expect(new Headers(firstInit?.headers).get("Authorization")).toBe("Bearer expired-token");
+    expect(new Headers(secondInit?.headers).get("Authorization")).toBe("Bearer fresh-token");
+    vi.unstubAllGlobals();
   });
 });

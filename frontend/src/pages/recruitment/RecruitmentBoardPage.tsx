@@ -38,6 +38,7 @@ import type { JobSummaryItem } from "../../api/endpoints/jobCandidates.api";
 import type { SlotDraft, ResponseDeadlineMode } from "../../features/hr-interviews/interviewCalendarUtils";
 import { BOARD_COLUMNS, BOARD_COLUMN_LABELS } from "../../api/endpoints/board.api";
 import { localizeErrorMessage } from "../../utils/viErrorMessages";
+import { escapeCsvCell } from "../../utils/jobSafety";
 import { toast } from "sonner";
 
 function toLocalDateTimeInput(date: Date): string {
@@ -710,7 +711,7 @@ export const RecruitmentBoardPage: React.FC = () => {
     const csvContent =
       "\uFEFF" +
       rows
-        .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+        .map((r) => r.map((v) => escapeCsvCell(v)).join(","))
         .join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);

@@ -73,3 +73,13 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
 - **Tuyệt đối không commit** `.env`, `.env.prod`, khóa API hay mật khẩu vào Git.
 - Toàn bộ biến bắt buộc ở production (`POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`, `LMS_SERVICE_KEY`, `TURN_PASSWORD`...) được khai báo cú pháp fail-fast `${VAR:?Set VAR in .env.prod}` trong [docker-compose.prod.yml](../../docker-compose.prod.yml).
 - Production tắt Swagger/OpenAPI công khai (`SPRINGDOC_API_DOCS_ENABLED=false`, `SPRINGDOC_SWAGGER_UI_ENABLED=false`) và đặt `management.endpoint.health.show-details=never`.
+
+---
+
+## 6. Bảo mật Phía Client (Frontend SPA)
+
+- **Chống XSS qua URL & `data:` URI**: Mọi URL bên ngoài (`toSafeExternalUrl`), đường dẫn chứng chỉ/tệp (`toSafeFileOrExternalUrl`), liên kết phòng phỏng vấn (`resolveMeetRoomHref`) và media URL (`resolveAssetUrl`) đều lọc bỏ scheme nguy hiểm (`javascript:`, `vbscript:`, `data:text/html`, `data:image/svg+xml`), ký tự điều khiển và protocol-relative (`//`). Mọi liên kết mở tab mới đều gắn `rel="noopener noreferrer"`.
+- **Bảo vệ Token trên URL**: Các trang công khai nhận `?token=` qua query string (`ResetPasswordPage`, `InterviewConfirmationPage`) lưu token vào React state rồi xóa ngay `?token=` khỏi `window.history` bằng `stripSensitiveQueryParam` để tránh rò rỉ qua `Referer` hoặc lịch sử trình duyệt.
+- **Chống CSV Formula Injection**: Toàn bộ thao tác xuất CSV (`RecruitmentBoardPage`, `StaffContactAccessLogsPage`) chuẩn hóa qua `escapeCsvCell` (thêm tiền tố `'` với ô bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` và escape dấu `"` theo RFC 4180).
+- **Đồng bộ phiên & Refresh Token trên raw `fetch`**: Stream SSE AI chat (`careerChat.api.ts`) và tải video ghi hình (`interviews.api.ts`) đi qua `fetchWithAuthRetry` (đính kèm `credentials: "include"` và tự refresh token 1 lần khi gặp `401`).
+- **Khóa UI chỉ đọc cho JD `CLOSED` / `EXPIRED`**: Các màn hình chỉnh sửa JD, chi tiết ứng viên, phòng phỏng vấn Rikkei Meet, bảng Kanban và kênh trao đổi đề xuất đồng bộ khóa thao tác thay đổi khi tin tuyển dụng ở trạng thái `CLOSED` hoặc `EXPIRED` (bổ trợ cho ràng buộc ở Backend).

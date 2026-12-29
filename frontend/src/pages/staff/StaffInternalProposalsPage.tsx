@@ -645,10 +645,18 @@ export function StaffInternalProposalsPage() {
               currentRole={chatRole}
               currentUserId={currentUser?.id}
               title="Trao đổi Staff ↔ HR & Mentor"
-              canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
+              canSend={
+                selectedProposal.status !== "REJECTED" &&
+                selectedProposal.status !== "CANCELLED" &&
+                selectedProposal.createdJobStatus !== "CLOSED"
+              }
               isSending={replyMutation.isPending}
               isLiveSyncing={isLiveChatFetching}
-              placeholder="Nhắn tin trao đổi với HR về đề xuất JD Nội bộ này..."
+              placeholder={
+                selectedProposal.createdJobStatus === "CLOSED"
+                  ? "JD nội bộ đã đóng — cuộc trao đổi ở chế độ chỉ đọc."
+                  : "Nhắn tin trao đổi với HR về đề xuất JD Nội bộ này..."
+              }
               onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
             />
 

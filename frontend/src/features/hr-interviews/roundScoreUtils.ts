@@ -9,6 +9,7 @@ export interface RoundScoreMeta {
   remainingEdits: number;
   isLocked: boolean;
   leftInterviewStage: boolean;
+  jobClosed: boolean;
 }
 
 export function getRoundScoreMeta(input: {
@@ -18,6 +19,7 @@ export function getRoundScoreMeta(input: {
   maxScoreEdits?: number | null;
   scoreLocked?: boolean | null;
   recruitmentStatus?: RecruitmentStatus | string | null;
+  jobStatus?: string | null;
 }): RoundScoreMeta {
   const isScored =
     (input.result !== undefined && input.result !== null && input.result !== "PENDING") ||
@@ -27,8 +29,9 @@ export function getRoundScoreMeta(input: {
   const leftInterviewStage = Boolean(
     input.recruitmentStatus && input.recruitmentStatus !== "INTERVIEW"
   );
+  const jobClosed = input.jobStatus === "CLOSED" || input.jobStatus === "EXPIRED";
   const isLocked = Boolean(
-    isScored && (input.scoreLocked || editCount >= maxEdits || leftInterviewStage)
+    jobClosed || (isScored && (input.scoreLocked || editCount >= maxEdits || leftInterviewStage))
   );
   return {
     isScored,
@@ -37,10 +40,16 @@ export function getRoundScoreMeta(input: {
     remainingEdits: Math.max(0, maxEdits - editCount),
     isLocked,
     leftInterviewStage,
+    jobClosed,
   };
 }
 
-export function formatScoreLockLabel(meta: Pick<RoundScoreMeta, "editCount" | "maxEdits" | "leftInterviewStage">): string {
+export function formatScoreLockLabel(
+  meta: Pick<RoundScoreMeta, "editCount" | "maxEdits" | "leftInterviewStage" | "jobClosed">
+): string {
+  if (meta.jobClosed) {
+    return "Tin tuyển dụng đã đóng";
+  }
   if (meta.editCount >= meta.maxEdits) {
     return `Đã khóa sửa điểm (${meta.editCount}/${meta.maxEdits})`;
   }

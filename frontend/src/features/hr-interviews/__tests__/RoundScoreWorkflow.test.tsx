@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InterviewDetailModal } from "../InterviewDetailModal";
 import { RoundEvaluationModal } from "../RoundEvaluationModal";
+import { formatScoreLockLabel, getRoundScoreMeta } from "../roundScoreUtils";
 import { recruitmentApi } from "@/api/endpoints/recruitment.api";
 import type { CompanyInterviewItem } from "@/api/endpoints/interviews.api";
 
@@ -199,5 +200,30 @@ describe("Interview round Chấm điểm / Sửa điểm workflow", () => {
         editReason: "Bổ sung điểm phản biện hệ thống",
       })
     );
+  });
+
+  it("locks round evaluation immediately when parent job is CLOSED or EXPIRED", () => {
+    const closedMeta = getRoundScoreMeta({
+      result: "PENDING",
+      score: null,
+      scoreEditCount: 0,
+      maxScoreEdits: 2,
+      recruitmentStatus: "INTERVIEW",
+      jobStatus: "CLOSED",
+    });
+    expect(closedMeta.jobClosed).toBe(true);
+    expect(closedMeta.isLocked).toBe(true);
+    expect(formatScoreLockLabel(closedMeta)).toBe("Tin tuyển dụng đã đóng");
+
+    const expiredMeta = getRoundScoreMeta({
+      result: "PASS",
+      score: 85,
+      scoreEditCount: 0,
+      maxScoreEdits: 2,
+      recruitmentStatus: "INTERVIEW",
+      jobStatus: "EXPIRED",
+    });
+    expect(expiredMeta.jobClosed).toBe(true);
+    expect(expiredMeta.isLocked).toBe(true);
   });
 });

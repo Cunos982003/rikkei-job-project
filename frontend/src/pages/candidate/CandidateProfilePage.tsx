@@ -43,6 +43,7 @@ import {
 import { evidenceApi, type EvidenceReportItem } from "../../api/endpoints/evidence.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { resolveAssetUrl } from "../../api/client";
+import { toSafeExternalUrl, toSafeFileOrExternalUrl } from "../../utils/jobSafety";
 import {
   profileApi,
   type CandidateProfile,
@@ -1301,9 +1302,13 @@ export function CandidateProfilePage() {
                             <FileText className="h-3.5 w-3.5" />
                             Ngày cấp: {formatDate(cert.issuedAt)}
                           </span>
-                                  {cert.fileUrl && (
+                                  {(() => {
+                                    const safeCertUrl = toSafeFileOrExternalUrl(cert.fileUrl);
+                                    if (!safeCertUrl) return null;
+                                    const href = safeCertUrl.startsWith("/") ? resolveAssetUrl(safeCertUrl) : safeCertUrl;
+                                    return (
                                       <a
-                                          href={cert.fileUrl}
+                                          href={href}
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           className="flex items-center gap-1 text-primary hover:underline"
@@ -1311,7 +1316,8 @@ export function CandidateProfilePage() {
                                         <Paperclip className="h-3.5 w-3.5" />
                                         Tệp đính kèm
                                       </a>
-                                  )}
+                                    );
+                                  })()}
                                 </div>
                               </div>
                               <div className="flex items-center gap-2">
@@ -1784,9 +1790,12 @@ export function CandidateProfilePage() {
                                       {project.endDate ? ` - ${formatDate(project.endDate)}` : " - Hiện tại"}
                                     </span>
                                 )}
-                                {project.repoUrl && (
+                                {(() => {
+                                  const safeRepoUrl = toSafeExternalUrl(project.repoUrl);
+                                  if (!safeRepoUrl) return null;
+                                  return (
                                     <a
-                                        href={project.repoUrl}
+                                        href={safeRepoUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex items-center gap-1 text-primary hover:underline hover:text-primary/80 transition-colors"
@@ -1795,10 +1804,14 @@ export function CandidateProfilePage() {
                                       <Link2 className="h-3.5 w-3.5" />
                                       Repo
                                     </a>
-                                )}
-                                {project.demoUrl && (
+                                  );
+                                })()}
+                                {(() => {
+                                  const safeDemoUrl = toSafeExternalUrl(project.demoUrl);
+                                  if (!safeDemoUrl) return null;
+                                  return (
                                     <a
-                                        href={project.demoUrl}
+                                        href={safeDemoUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex items-center gap-1 text-primary hover:underline hover:text-primary/80 transition-colors"
@@ -1807,7 +1820,8 @@ export function CandidateProfilePage() {
                                       <ExternalLink className="h-3.5 w-3.5" />
                                       Demo
                                     </a>
-                                )}
+                                  );
+                                })()}
                               </div>
 
                               {/* Media Gallery */}
