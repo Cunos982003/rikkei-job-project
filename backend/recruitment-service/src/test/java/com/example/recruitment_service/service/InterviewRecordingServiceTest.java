@@ -298,26 +298,34 @@ class InterviewRecordingServiceTest {
 
         Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
         Files.createDirectories(tmpDir);
-        Files.writeString(tmpDir.resolve("segment-00000.webm"), "SEG0", StandardCharsets.UTF_8);
+        Files.write(tmpDir.resolve("segment-00000.webm"), webmPayload("SEG0"));
 
         CountDownLatch autoFinalizeInSave = new CountDownLatch(1);
         CountDownLatch allowAutoFinalizeFinish = new CountDownLatch(1);
+        CountDownLatch uploadReadStaleSnapshot = new CountDownLatch(1);
 
-        when(scheduleRepository.findStaleRecordingSchedules(any())).thenReturn(List.of(dbSchedule));
-        when(scheduleRepository.findWithDetailsById(scheduleId)).thenReturn(Optional.of(staleReadSnapshot));
-        when(scheduleRepository.findById(scheduleId)).thenReturn(Optional.of(dbSchedule));
-        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+        // Dùng stubOnly() để tránh Mockito ghi invocation đồng thời từ 3 luồng gây lỗi/treo trên CI
+        InterviewScheduleRepository raceRepo = mock(
+                InterviewScheduleRepository.class,
+                org.mockito.Mockito.withSettings().stubOnly());
+        when(raceRepo.findStaleRecordingSchedules(any())).thenReturn(List.of(dbSchedule));
+        when(raceRepo.findWithDetailsById(scheduleId)).thenAnswer(inv -> {
+            uploadReadStaleSnapshot.countDown();
+            return Optional.of(staleReadSnapshot);
+        });
+        when(raceRepo.findById(scheduleId)).thenReturn(Optional.of(dbSchedule));
+        when(raceRepo.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
             InterviewSchedule saved = inv.getArgument(0);
             if (saved.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
                 autoFinalizeInSave.countDown();
-                allowAutoFinalizeFinish.await(5, TimeUnit.SECONDS);
+                allowAutoFinalizeFinish.await(15, TimeUnit.SECONDS);
             }
             return saved;
         });
 
         CountDownLatch mergeFinish = new CountDownLatch(1);
         InterviewRecordingService raceService = new InterviewRecordingService(
-                scheduleRepository,
+                raceRepo,
                 null,
                 null,
                 tempDir.toString(),
@@ -326,7 +334,7 @@ class InterviewRecordingServiceTest {
             @Override
             protected void runFfmpegMerge(Path dir, List<Path> segments, Path outputMp4) throws IOException {
                 try {
-                    mergeFinish.await(5, TimeUnit.SECONDS);
+                    mergeFinish.await(15, TimeUnit.SECONDS);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 }
@@ -337,7 +345,7 @@ class InterviewRecordingServiceTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<?> autoFuture = pool.submit(raceService::autoFinalizeAbandonedRecordings);
-            assertThat(autoFinalizeInSave.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(autoFinalizeInSave.await(15, TimeUnit.SECONDS)).isTrue();
 
             MockMultipartFile seg1 = new MockMultipartFile("file", "s1.webm", "video/webm", "SEG1".getBytes());
             Future<Throwable> uploadFuture = pool.submit(() -> {
@@ -349,12 +357,13 @@ class InterviewRecordingServiceTest {
                 }
             });
 
-            // Give uploadSegment a moment to hit the schedule lock while autoFinalize is mid-save
-            Thread.sleep(150);
+            // Đợi uploadSegment đọc snapshot stale (RECORDING) rồi tiến tới lock trong lúc autoFinalize đang save PROCESSING
+            assertThat(uploadReadStaleSnapshot.await(15, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(50);
             allowAutoFinalizeFinish.countDown();
-            autoFuture.get(5, TimeUnit.SECONDS);
+            autoFuture.get(15, TimeUnit.SECONDS);
 
-            Throwable uploadErr = uploadFuture.get(5, TimeUnit.SECONDS);
+            Throwable uploadErr = uploadFuture.get(15, TimeUnit.SECONDS);
             assertThat(uploadErr)
                     .isInstanceOf(ApiException.class)
                     .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));

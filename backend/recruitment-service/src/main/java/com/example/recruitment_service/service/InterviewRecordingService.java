@@ -462,7 +462,7 @@ public class InterviewRecordingService {
     }
 
     private static final class LockEntry {
-        private final ReentrantLock lock = new ReentrantLock();
+        private final ReentrantLock lock = new ReentrantLock(true);
         private final AtomicInteger refs = new AtomicInteger(0);
     }
 
