@@ -315,6 +315,15 @@ export function CandidateJobDetailPage() {
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 Đã nộp đơn ứng tuyển
               </div>
+            ) : job.status === "CLOSED" || job.status === "EXPIRED" ? (
+              <Button
+                variant="outline"
+                size="md"
+                disabled
+                className="flex-1 md:w-48 justify-center font-bold text-sm"
+              >
+                {job.status === "CLOSED" ? "Tin tuyển dụng đã đóng" : "Tin đã hết hạn nộp"}
+              </Button>
             ) : (
               <Button
                 variant="primary"

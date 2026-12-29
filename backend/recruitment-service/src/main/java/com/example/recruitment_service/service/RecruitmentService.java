@@ -313,7 +313,10 @@ public class RecruitmentService {
         List<Recruitment> recruitments = status == null
                 ? recruitmentRepository.findForUser(candidate.id())
                 : recruitmentRepository.findForUserAndStatus(candidate.id(), status);
-        return recruitments.stream().map(RecruitmentSummary::from).toList();
+        Map<UUID, String> statusesByJob = fetchJobStatusesMap(recruitments.stream().map(Recruitment::getJob_id).toList());
+        return recruitments.stream()
+                .map(r -> RecruitmentSummary.from(r, statusesByJob.get(r.getJob_id())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -323,7 +326,10 @@ public class RecruitmentService {
         Recruitment recruitment = getOwnedRecruitment(recruitmentId, candidate.id());
         List<RecruitmentHistoryItem> history = historyRepository.findHistory(recruitmentId)
                 .stream().map(RecruitmentHistoryItem::from).toList();
-        return new RecruitmentDetails(RecruitmentSummary.from(recruitment), history);
+        Map<UUID, String> statusesByJob = fetchJobStatusesMap(List.of(recruitment.getJob_id()));
+        return new RecruitmentDetails(
+                RecruitmentSummary.from(recruitment, statusesByJob.get(recruitment.getJob_id())),
+                history);
     }
 
     @Transactional(readOnly = true)
@@ -335,13 +341,16 @@ public class RecruitmentService {
             String userRole) {
         Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+        JobServiceClient.JobDetails resolvedJob = null;
         if ("HR".equals(actor.role())) {
             if (actor.companyId() == null) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can view this recruitment");
             }
-            verifyHrOwnsRecruitment(recruitment, actor);
+            resolvedJob = verifyHrOwnsRecruitment(recruitment, actor);
         } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
+        } else {
+            resolvedJob = fetchJobSafely(recruitment.getJob_id());
         }
 
         Double matchScoreValue = null;
@@ -371,8 +380,9 @@ public class RecruitmentService {
                         .map(o -> OfferResponse.from(o,
                                 employmentRecord != null ? employmentRecord.confirmedAt() : null))
                         .orElse(null);
+        String jobStatus = resolvedJob != null ? resolvedJob.status() : null;
         return new RecruitmentReviewDetails(
-                RecruitmentSummary.from(recruitment),
+                RecruitmentSummary.from(recruitment, jobStatus),
                 recruitment.getUser_id(),
                 recruitment.getCandidate_email(),
                 recruitment.getCover_letter(),
@@ -381,7 +391,8 @@ public class RecruitmentService {
                 rounds,
                 history,
                 offer,
-                employmentRecord);
+                employmentRecord,
+                jobStatus);
     }
 
     public Page<RecruitmentStaffSummary> listForHr(
@@ -467,6 +478,7 @@ public class RecruitmentService {
         if (!StringUtils.hasText(recruitment.getCandidate_email())) {
             throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before withdrawing");
         }
+        JobServiceClient.ensureJobNotClosed(fetchJobSafely(recruitment.getJob_id()));
 
         Recruitment saved = transitionStatus(
                 recruitment, candidate.id(), RecruitmentStatus.WITHDRAWN, reason.trim());
@@ -988,11 +1000,12 @@ public class RecruitmentService {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
-        verifyHrOwnsRecruitment(recruitment, actor);
+        JobServiceClient.JobDetails job = verifyHrOwnsRecruitment(recruitment, actor);
+        JobServiceClient.ensureJobNotClosed(job);
         return recruitment;
     }
 
-    private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor) {
+    private JobServiceClient.JobDetails verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor) {
         JobServiceClient.JobDetails job = null;
         try {
             job = jobServiceClient.getJobInternal(recruitment.getJob_id());
@@ -1001,7 +1014,7 @@ public class RecruitmentService {
                 if (!actor.companyId().equals(recruitment.getCompany_id())) {
                     throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
                 }
-                return;
+                return null;
             }
             throw ex;
         }
@@ -1010,6 +1023,76 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
         }
         JobServiceClient.verifyHrCanAccessJob(job, actor);
+        return job;
+    }
+
+    private JobServiceClient.JobDetails fetchJobSafely(UUID jobId) {
+        if (jobId == null || jobServiceClient == null) {
+            return null;
+        }
+        try {
+            return jobServiceClient.getJobInternal(jobId);
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.NOT_FOUND || ex.getStatus() == HttpStatus.SERVICE_UNAVAILABLE) {
+                return null;
+            }
+            throw ex;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private Map<UUID, String> fetchJobStatusesMap(List<UUID> jobIds) {
+        if (jobIds == null || jobIds.isEmpty() || jobServiceClient == null) {
+            return Map.of();
+        }
+        return jobServiceClient.getJobStatusesBatch(jobIds);
+    }
+
+    public int notifyCandidatesJobClosed(UUID jobId, String jobTitle, String reason) {
+        if (jobId == null || notificationClient == null) {
+            return 0;
+        }
+        List<Recruitment> recruitments = runInTx(() -> recruitmentRepository.findByJobIdOrderByCreatedAtDesc(jobId));
+        if (recruitments == null || recruitments.isEmpty()) {
+            return 0;
+        }
+        String safeTitle = StringUtils.hasText(jobTitle) ? jobTitle.trim() : "Tin tuyển dụng";
+        String safeReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        String body = safeReason != null
+                ? "Tin tuyển dụng \"" + safeTitle + "\" đã đóng (" + safeReason + "). Hồ sơ ứng tuyển của bạn hiện ở chế độ chỉ xem."
+                : "Tin tuyển dụng \"" + safeTitle + "\" đã đóng. Hồ sơ ứng tuyển của bạn hiện ở chế độ chỉ xem.";
+
+        java.util.Set<UUID> notifiedUsers = new java.util.HashSet<>();
+        int count = 0;
+        for (Recruitment rec : recruitments) {
+            if (rec == null || rec.getUser_id() == null || rec.getStatus() == null) {
+                continue;
+            }
+            if (rec.getStatus() == RecruitmentStatus.WITHDRAWN
+                    || rec.getStatus() == RecruitmentStatus.REJECTED
+                    || rec.getStatus() == RecruitmentStatus.HIRED) {
+                continue;
+            }
+            if (!notifiedUsers.add(rec.getUser_id())) {
+                continue;
+            }
+            try {
+                notificationClient.sendNotification(
+                        rec.getUser_id(),
+                        "CANDIDATE",
+                        "APPLICATION_STATUS_CHANGED",
+                        "Tin tuyển dụng đã đóng",
+                        body,
+                        "/candidate/recruitments",
+                        Map.of("kind", "JOB_CLOSED", "jobId", jobId.toString(), "recruitmentId", rec.getId().toString()),
+                        "job-closed-app:" + jobId + ":" + rec.getId());
+                count++;
+            } catch (Exception ex) {
+                log.warn("Không gửi được thông báo đóng JD {} tới ứng viên {}: {}", jobId, rec.getUser_id(), ex.getMessage());
+            }
+        }
+        return count;
     }
 
     private void requireInterviewStatus(Recruitment recruitment) {

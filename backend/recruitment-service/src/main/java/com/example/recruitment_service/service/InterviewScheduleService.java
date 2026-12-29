@@ -459,6 +459,12 @@ public class InterviewScheduleService {
             return List.of();
         }
         List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
+        Map<UUID, String> jobStatuses = jobServiceClient != null
+                ? jobServiceClient.getJobStatusesBatch(rounds.stream()
+                        .map(r -> r.getRecruitment() != null ? r.getRecruitment().getJob_id() : null)
+                        .filter(java.util.Objects::nonNull)
+                        .toList())
+                : Map.of();
 
         Map<UUID, List<InterviewSlotResponse>> slotsByRound = new LinkedHashMap<>();
         for (InterviewSlot slot : slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
@@ -499,7 +505,8 @@ public class InterviewScheduleService {
                     round.getSlotsResponseDeadline(),
                     recruitment.getInterviewExpiredCount(),
                     roundSlots,
-                    schedule));
+                    schedule,
+                    jobStatuses.get(recruitment.getJob_id())));
         }
         return results;
     }
@@ -529,6 +536,7 @@ public class InterviewScheduleService {
                         "Chỉ có thể chọn khung giờ khi đơn ứng tuyển đang ở trạng thái INTERVIEW",
                         "RECRUITMENT_NOT_IN_INTERVIEW");
             }
+            ensureJobNotClosed(recruitment);
 
             InterviewSlot chosenSlot = slotRepository.findByIdAndRound_Id(slotId, roundId)
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview slot not found"));
@@ -781,6 +789,12 @@ public class InterviewScheduleService {
             }
 
             List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
+        Map<UUID, String> jobStatuses = jobServiceClient != null
+                ? jobServiceClient.getJobStatusesBatch(rounds.stream()
+                        .map(r -> r.getRecruitment() != null ? r.getRecruitment().getJob_id() : null)
+                        .filter(java.util.Objects::nonNull)
+                        .toList())
+                : Map.of();
             Map<UUID, List<InterviewSlot>> slotsByRound = new LinkedHashMap<>();
             for (InterviewSlot slot : slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
                 slotsByRound.computeIfAbsent(slot.getRound().getId(), k -> new ArrayList<>()).add(slot);
@@ -1026,7 +1040,8 @@ public class InterviewScheduleService {
         }
         InterviewRound round = roundRepository.findById(roundId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
-        verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
+        JobServiceClient.JobDetails job = verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
+        JobServiceClient.ensureJobNotClosed(job);
         return round;
     }
 
@@ -1038,7 +1053,7 @@ public class InterviewScheduleService {
         return job != null ? job.companyId() : null;
     }
 
-    private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization, String userId, String userRole) {
+    private JobServiceClient.JobDetails verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization, String userId, String userRole) {
         if (actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
@@ -1052,12 +1067,31 @@ public class InterviewScheduleService {
             if (job != null) {
                 JobServiceClient.verifyHrCanAccessJob(job, actor);
             }
-            return;
+            return job;
         }
         if (job == null || !actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
         }
         JobServiceClient.verifyHrCanAccessJob(job, actor);
+        return job;
+    }
+
+    private void ensureJobNotClosed(Recruitment recruitment) {
+        if (recruitment == null || recruitment.getJob_id() == null || jobServiceClient == null) {
+            return;
+        }
+        JobServiceClient.JobDetails job;
+        try {
+            job = jobServiceClient.getJobInternal(recruitment.getJob_id());
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.NOT_FOUND || ex.getStatus() == HttpStatus.SERVICE_UNAVAILABLE) {
+                return;
+            }
+            throw ex;
+        } catch (Exception ex) {
+            return;
+        }
+        JobServiceClient.ensureJobNotClosed(job);
     }
 
     private void ensureRecruitmentInInterview(Recruitment recruitment) {
@@ -1928,6 +1962,7 @@ public class InterviewScheduleService {
         if (!actor.companyId().equals(ownerCompanyId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền thao tác trên phòng phỏng vấn này");
         }
+        ensureJobNotClosed(recruitment);
         if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {
             throw new ApiException(
                     HttpStatus.CONFLICT,

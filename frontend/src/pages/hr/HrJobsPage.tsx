@@ -397,7 +397,7 @@ export function HrJobsPage() {
                   const isPrivate = job.visibility === "PRIVATE";
                   const showResync = isPrivate && job.iocSyncStatus === "PARTIAL_FAILED";
                   const showEdit = !(isPrivate && job.status === "APPROVED") && !showResync;
-                  const showClose = job.status !== "CLOSED" && job.status !== "EXPIRED";
+                  const showClose = job.status !== "CLOSED";
                   const secondarySummary = isPrivate
                     ? [
                         job.assignedMentorName ? `Mentor: ${job.assignedMentorName}` : "Chưa gán Mentor",
@@ -597,7 +597,7 @@ export function HrJobsPage() {
           Tin tuyển dụng: <strong>{closingJob?.title}</strong>
         </p>
         <p className="mt-2 text-xs text-muted">
-          Sau khi đóng, tin sẽ không còn hiển thị cho ứng viên ứng tuyển và không thể chỉnh sửa lại.
+          Sau khi đóng, tin sẽ chuyển sang chế độ chỉ xem ở cả phía doanh nghiệp và ứng viên, không thể chỉnh sửa hoặc xử lý thêm đơn ứng tuyển/phỏng vấn/Offer thuộc tin này.
         </p>
       </Modal>
     </div>

@@ -17,7 +17,7 @@ export interface JobPostingItem {
   jobType: "FULL_TIME" | "PART_TIME" | "INTERNSHIP" | "CONTRACT";
   requiredSkills: string[];
   description: string;
-  status: "DRAFT" | "PENDING" | "PUBLISHED" | "CLOSED";
+  status: "DRAFT" | "PENDING" | "APPROVED" | "PUBLISHED" | "REJECTED" | "CLOSED" | "EXPIRED";
   createdAt: string;
   requirements?: string;
   benefits?: string;

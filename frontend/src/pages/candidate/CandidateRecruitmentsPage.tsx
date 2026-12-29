@@ -15,6 +15,7 @@ import {
   History,
   Search,
   ArrowRight,
+  Lock,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -225,9 +226,11 @@ function DetailModal({
       }
     : rawData;
 
+  const isJobClosed = detail?.jobStatus === "CLOSED";
   const canWithdraw =
     detail &&
     detail.status &&
+    !isJobClosed &&
     !["OFFER", "HIRED", "REJECTED", "WITHDRAWN"].includes(detail.status);
 
   return (
@@ -266,6 +269,12 @@ function DetailModal({
         </div>
       ) : detail && detail.id ? (
         <div className="space-y-5">
+          {isJobClosed && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>Tin tuyển dụng đã đóng — hồ sơ đang ở chế độ chỉ xem, không thể rút đơn hoặc thay đổi dữ liệu.</span>
+            </div>
+          )}
           {/* Progress */}
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
@@ -424,7 +433,8 @@ function ApplicationCard({
 }) {
   const meta = STATUS_META[app.status];
   const Icon = meta.icon;
-  const canWithdraw = !["OFFER", "HIRED", "REJECTED", "WITHDRAWN"].includes(app.status);
+  const isJobClosed = app.jobStatus === "CLOSED";
+  const canWithdraw = !isJobClosed && !["OFFER", "HIRED", "REJECTED", "WITHDRAWN"].includes(app.status);
 
   return (
     <Card hoverable className="border-border">
@@ -437,6 +447,12 @@ function ApplicationCard({
                 <Icon className="h-3 w-3 mr-1" />
                 {meta.label}
               </Badge>
+              {isJobClosed && (
+                <Badge variant="outline" size="sm" className="bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300">
+                  <Lock className="h-3 w-3 mr-1" />
+                  Tin đã đóng • Chỉ xem
+                </Badge>
+              )}
               <span className="text-[10px] text-muted font-mono">
                 #{app.id ? app.id.slice(0, 8) : "—"}
               </span>
@@ -538,6 +554,12 @@ export function CandidateRecruitmentsPage() {
       setDetailId(null);
       queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
       queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.all() });
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        "Không thể rút đơn ứng tuyển lúc này.";
+      toast.error(msg);
     },
   });
 

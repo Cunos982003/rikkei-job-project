@@ -137,7 +137,8 @@ export function SentInvitationCard({
   const displayCompany = companyName?.trim() || "DOANH NGHIỆP";
   const jobTitle =
     job?.title || `Đơn ứng tuyển #${item.recruitmentId.substring(0, 8)}`;
-  const canModifyRound = item.applicationStatus === "INTERVIEW";
+  const isJobClosed = job?.status === "CLOSED";
+  const canModifyRound = item.applicationStatus === "INTERVIEW" && !isJobClosed;
   const canAddSlots =
     canModifyRound && item.invitationStatus === "PENDING_CANDIDATE";
   const canReschedule =
@@ -190,6 +191,12 @@ export function SentInvitationCard({
           {item.applicationStatus !== "INTERVIEW" && (
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface border border-border text-[10px] font-medium text-muted">
               Đơn: {APP_STATUS_LABEL[item.applicationStatus] ?? item.applicationStatus}
+            </span>
+          )}
+
+          {isJobClosed && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+              Tin đã đóng • Chỉ xem
             </span>
           )}
         </div>
@@ -316,7 +323,7 @@ export function SentInvitationCard({
             >
               Copy link
             </Button>
-            {item.schedule.status === "SCHEDULED" && (
+            {item.schedule.status === "SCHEDULED" && !isJobClosed && (
               <MeetRoomLink
                 meetUrl={item.schedule.meetUrl}
                 scheduleId={item.schedule.id}

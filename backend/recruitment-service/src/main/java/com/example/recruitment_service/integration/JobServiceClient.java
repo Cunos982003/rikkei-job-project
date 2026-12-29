@@ -214,6 +214,48 @@ public class JobServiceClient {
         }
     }
 
+    public static void ensureJobNotClosed(JobDetails job) {
+        if (job != null && "CLOSED".equalsIgnoreCase(job.status())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Tin tuyển dụng đã đóng, chỉ được phép xem thông tin và tải tệp",
+                    "JOB_CLOSED");
+        }
+    }
+
+    public java.util.Map<UUID, String> getJobStatusesBatch(java.util.Collection<UUID> jobIds) {
+        if (jobIds == null || jobIds.isEmpty() || !StringUtils.hasText(internalServiceToken)) {
+            return java.util.Collections.emptyMap();
+        }
+        List<UUID> distinctIds = jobIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        try {
+            JobStatusesResponse response = restClient.post()
+                    .uri("/api/v1/jobs/internal/statuses")
+                    .header("X-Internal-Service-Token", internalServiceToken)
+                    .body(distinctIds)
+                    .retrieve()
+                    .body(JobStatusesResponse.class);
+            return response != null && response.data() != null
+                    ? response.data()
+                    : java.util.Collections.emptyMap();
+        } catch (Exception ignored) {
+            return java.util.Collections.emptyMap();
+        }
+    }
+
+    private record JobStatusesResponse(
+            boolean success,
+            int statusCode,
+            String message,
+            java.util.Map<UUID, String> data,
+            String timestamp) {}
+
     public Set<UUID> findRestrictedPrivateJobIdsForHr(UUID companyId, UUID hrUserId) {
         if (companyId == null || hrUserId == null || !StringUtils.hasText(internalServiceToken)) {
             return Set.of();

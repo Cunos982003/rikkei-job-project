@@ -53,6 +53,7 @@ export interface CandidateInterviewItem {
   interviewExpiredCount: number;
   slots: InterviewSlotItem[];
   schedule: InterviewScheduleItem | null;
+  jobStatus?: string | null;
 }
 
 export interface CompanyInterviewItem {
@@ -120,6 +121,7 @@ export interface CompanyInterviewInvitationItem {
   openSlotsCount: number;
   slots: InterviewSlotItem[];
   schedule: InterviewScheduleItem | null;
+  jobStatus?: string | null;
 }
 
 export interface RescheduleResponse {

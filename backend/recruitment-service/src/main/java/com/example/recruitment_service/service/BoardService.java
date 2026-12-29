@@ -101,18 +101,20 @@ public class BoardService {
 
         // Reuse job metadata if already fetched, otherwise load once
         String jobTitle = "";
+        String jobStatus = null;
         try {
             JobServiceClient.JobDetails job = cachedJob != null
                     ? cachedJob
                     : jobServiceClient.getJob(jobId, userId, userRole, authorization);
             if (job != null) {
                 jobTitle = job.title() != null ? job.title() : (job.companyName() != null ? job.companyName() : "Unknown");
+                jobStatus = job.status();
             }
         } catch (Exception e) {
             // Job service might be unavailable, continue with empty title
         }
 
-        return new BoardResponseDto(columns, jobId, jobTitle);
+        return new BoardResponseDto(columns, jobId, jobTitle, jobStatus);
     }
 
     private BoardCardDto toCardDto(ApplicationBoardProjection p, Map<UUID, String> userNames) {

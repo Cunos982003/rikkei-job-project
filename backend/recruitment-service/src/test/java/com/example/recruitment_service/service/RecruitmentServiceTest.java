@@ -42,6 +42,7 @@ import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.InterviewRoundScoreEditRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
@@ -660,6 +661,92 @@ class RecruitmentServiceTest {
                         "HR"));
         assertEquals(HttpStatus.CONFLICT, lockedEx.getStatus());
         assertEquals("ROUND_SCORE_EDIT_LOCKED", lockedEx.getCode());
+    }
+
+    @Test
+    void closedJobBlocksMutationsAndWithdrawWhileAllowingReviewDetailsAndExpired() {
+        Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
+        recruitment.setCandidate_email(CANDIDATE_EMAIL);
+        JobServiceClient.JobDetails closedJob =
+                new JobServiceClient.JobDetails("CLOSED", Instant.now().plusSeconds(3600), COMPANY_ID, List.of());
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(recruitmentRepository.findForUserById(RECRUITMENT_ID, USER_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(closedJob);
+        when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(RECRUITMENT_ID)).thenReturn(List.of());
+        when(historyRepository.findHistory(RECRUITMENT_ID)).thenReturn(List.of());
+
+        // Read-only review details vẫn xem được bình thường và có jobStatus = CLOSED
+        var reviewDetails = recruitmentService.getReviewDetails(
+                RECRUITMENT_ID, hr, "Bearer token", HR_ID.toString(), "HR");
+        assertEquals("CLOSED", reviewDetails.jobStatus());
+
+        // Mọi mutation đều bị chặn 409 JOB_CLOSED
+        ApiException transitionEx = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.transition(
+                        RECRUITMENT_ID,
+                        new TransitionRequest(RecruitmentStatus.REJECTED, "Đóng"),
+                        hr,
+                        "Bearer token",
+                        HR_ID.toString(),
+                        "HR"));
+        assertEquals(HttpStatus.CONFLICT, transitionEx.getStatus());
+        assertEquals("JOB_CLOSED", transitionEx.getCode());
+
+        ApiException roundEx = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.createRound(
+                        RECRUITMENT_ID,
+                        new CreateInterviewRoundRequest("Vòng 1", "hr@example.test", null),
+                        hr,
+                        "Bearer token",
+                        HR_ID.toString(),
+                        "HR"));
+        assertEquals(HttpStatus.CONFLICT, roundEx.getStatus());
+        assertEquals("JOB_CLOSED", roundEx.getCode());
+
+        ApiException withdrawEx = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.withdraw(RECRUITMENT_ID, "Không tham gia nữa", candidate));
+        assertEquals(HttpStatus.CONFLICT, withdrawEx.getStatus());
+        assertEquals("JOB_CLOSED", withdrawEx.getCode());
+
+        // Khi JD ở trạng thái EXPIRED (hết hạn nhận hồ sơ), ứng viên đã nộp vẫn rút đơn được bình thường
+        JobServiceClient.JobDetails expiredJob =
+                new JobServiceClient.JobDetails("EXPIRED", Instant.now().minusSeconds(3600), COMPANY_ID, List.of());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(expiredJob);
+        when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(inv -> inv.getArgument(0));
+        var withdrawn = recruitmentService.withdraw(RECRUITMENT_ID, "Chuyển công việc khác", candidate);
+        assertEquals(RecruitmentStatus.WITHDRAWN, withdrawn.status());
+    }
+
+    @Test
+    void notifyCandidatesJobClosedSendsOncePerActiveApplicant() {
+        NotificationClient notificationClient = org.mockito.Mockito.mock(NotificationClient.class);
+        recruitmentService.setNotificationClient(notificationClient);
+
+        Recruitment activeApp = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
+        Recruitment dupActiveApp = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
+        dupActiveApp.setId(UUID.randomUUID());
+        Recruitment rejectedApp = recruitmentWithStatus(RecruitmentStatus.REJECTED);
+        rejectedApp.setId(UUID.randomUUID());
+        rejectedApp.setUser_id(UUID.randomUUID());
+
+        when(recruitmentRepository.findByJobIdOrderByCreatedAtDesc(JOB_ID))
+                .thenReturn(List.of(activeApp, dupActiveApp, rejectedApp));
+
+        int notified = recruitmentService.notifyCandidatesJobClosed(JOB_ID, "Java Backend", "Đã đủ chỉ tiêu");
+        assertEquals(1, notified);
+        verify(notificationClient, times(1)).sendNotification(
+                eq(USER_ID),
+                eq("CANDIDATE"),
+                eq("APPLICATION_STATUS_CHANGED"),
+                eq("Tin tuyển dụng đã đóng"),
+                org.mockito.ArgumentMatchers.contains("Java Backend"),
+                eq("/candidate/recruitments"),
+                any(),
+                eq("job-closed-app:" + JOB_ID + ":" + RECRUITMENT_ID));
     }
 
     private JobServiceClient.JobDetails jobDetails() {

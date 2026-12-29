@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Briefcase, Users, Download, X, Calendar, Clock, Info, Copy, Search, Gift, CheckCircle } from "lucide-react";
+import { Building2, Briefcase, Users, Download, Lock, X, Calendar, Clock, Info, Copy, Search, Gift, CheckCircle } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Card } from "../../components/ui/card";
 import { Button } from "../../components/common/Button";
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../componen
 import { createPortal } from "react-dom";
 import { KanbanBoard } from "../../components/recruitment/KanbanBoard";
 import { BoardSidebar } from "../../components/recruitment/BoardSidebar";
+import { SendOfferForm } from "../../components/recruitment/SendOfferForm";
 import { SlotDraftListEditor } from "../../features/hr-interviews/SlotDraftListEditor";
 import { ResponseDeadlineSelector } from "../../features/hr-interviews/ResponseDeadlineSelector";
 import {
@@ -29,7 +30,6 @@ import { interviewsApi, type InterviewSlotInput, type CompanyInterviewItem } fro
 import { InterviewDetailModal } from "../../features/hr-interviews/InterviewDetailModal";
 import { getRoundScoreMeta } from "../../features/hr-interviews/roundScoreUtils";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
-import { offersApi } from "../../api/endpoints/offers.api";
 import { api } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
 import type { BoardCard, BoardResponse, RecruitmentStatus } from "../../api/endpoints/board.api";
@@ -238,6 +238,20 @@ export const RecruitmentBoardPage: React.FC = () => {
     staleTime: 30000,
   });
 
+  // Get selected job for display
+  const selectedJob = jobs.find((j) => j.id === selectedJobId);
+  const selectedJobTitle =
+    selectedJob?.title ||
+    (selectedJobId && urlJobDetail?.id === selectedJobId ? urlJobDetail.title : undefined) ||
+    boardData?.data?.jobTitle ||
+    "Chọn tin tuyển dụng...";
+  const resolvedJobStatus =
+    selectedJob?.status ||
+    (selectedJobId && urlJobDetail?.id === selectedJobId ? urlJobDetail.status : undefined) ||
+    boardData?.data?.jobStatus;
+  const isJobClosed = resolvedJobStatus === "CLOSED";
+  const isBoardReadOnly = isStaff || isJobClosed;
+
   // Handle job selection
   const handleJobSelect = useCallback((jobId: string) => {
     setJobSelection({ urlId: jobId, jobId });
@@ -247,14 +261,6 @@ export const RecruitmentBoardPage: React.FC = () => {
       navigate(`/${isStaff ? "staff" : "hr"}/jobs/${jobId}/board`, { replace: true });
     }
   }, [navigate, isStaff]);
-
-  // Get selected job for display
-  const selectedJob = jobs.find((j) => j.id === selectedJobId);
-  const selectedJobTitle =
-    selectedJob?.title ||
-    (selectedJobId && urlJobDetail?.id === selectedJobId ? urlJobDetail.title : undefined) ||
-    boardData?.data?.jobTitle ||
-    "Chọn tin tuyển dụng...";
 
   // Handle card click
   const handleCardClick = useCallback((card: BoardCard) => {
@@ -267,7 +273,6 @@ export const RecruitmentBoardPage: React.FC = () => {
   const [scheduleMinDateTime, setScheduleMinDateTime] = useState(() => toLocalDateTimeInput(new Date()));
   const [recordResultDialogOpen, setRecordResultDialogOpen] = useState(false);
   const [sendOfferDialogOpen, setSendOfferDialogOpen] = useState(false);
-  const [offerMinDateTime, setOfferMinDateTime] = useState(() => toLocalDateTimeInput(new Date()));
 
   // Interview scheduling form state
   const [scheduleForm, setScheduleForm] = useState({
@@ -282,17 +287,6 @@ export const RecruitmentBoardPage: React.FC = () => {
     score: "",
     note: "",
     editReason: "",
-  });
-
-  // Send offer form state
-  const [sendOfferForm, setSendOfferForm] = useState({
-    position: "",
-    salary: "",
-    startDate: "",
-    workLocation: "",
-    responseDeadline: "",
-    note: "",
-    companyName: "",
   });
 
   // Handle open CV snapshot
@@ -311,12 +305,12 @@ export const RecruitmentBoardPage: React.FC = () => {
     setScheduleInterviewDialogOpen(true);
     setScheduleForm({
       roundName: "Vòng phỏng vấn 1",
-      interviewerEmail: "",
+      interviewerEmail: user?.email ?? "",
     });
     setScheduleSlotDrafts([createDefaultSlotDraft()]);
     setScheduleDeadlineMode("NONE");
     setScheduleCustomDeadline("");
-  }, [selectedCard]);
+  }, [selectedCard, user?.email]);
 
   // Transition status mutation
   const transitionMutation = useMutation({
@@ -395,7 +389,7 @@ export const RecruitmentBoardPage: React.FC = () => {
         setScheduleInterviewDialogOpen(true);
         setScheduleForm({
           roundName: "Vòng phỏng vấn 1",
-          interviewerEmail: "",
+          interviewerEmail: user?.email ?? "",
         });
         setScheduleSlotDrafts([createDefaultSlotDraft()]);
         setScheduleDeadlineMode("NONE");
@@ -428,7 +422,7 @@ export const RecruitmentBoardPage: React.FC = () => {
         });
         break;
     }
-  }, [getCardStatus, handleOpenCvSnapshot, transitionMutation]);
+  }, [getCardStatus, handleOpenCvSnapshot, transitionMutation, user?.email]);
 
   // Handle record result - open dialog
   const handleRecordResult = useCallback(() => {
@@ -446,19 +440,9 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // Handle send offer - open dialog for a specific card or currently selected card
   const openSendOfferForCard = useCallback((card: BoardCard) => {
-    setOfferMinDateTime(toLocalDateTimeInput(new Date()));
     setSelectedCard(card);
     setSendOfferDialogOpen(true);
-    setSendOfferForm({
-      position: selectedJob?.title || "",
-      salary: "",
-      startDate: "",
-      workLocation: "",
-      responseDeadline: "",
-      note: "",
-      companyName: "",
-    });
-  }, [selectedJob?.title]);
+  }, []);
 
   const handleSendOffer = useCallback(() => {
     if (!selectedCard) return;
@@ -591,23 +575,6 @@ export const RecruitmentBoardPage: React.FC = () => {
     onError: (error: unknown) => {
       const err = error as { response?: { data?: { message?: string } }; message?: string };
       toast.error(err.response?.data?.message || err.message || "Không thể lưu kết quả phỏng vấn");
-    },
-  });
-
-  // Send offer
-  const sendOfferMutation = useMutation({
-    mutationFn: (data: { position: string; salary: number; startDate: string; workLocation: string; responseDeadline: string; note?: string; companyName?: string }) =>
-      offersApi.sendOffer(selectedCard!.applicationId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
-      queryClient.invalidateQueries({ queryKey: ["recruitment", "rounds", selectedCard?.applicationId] });
-      toast.success("Đã gửi Offer cho ứng viên");
-      setSendOfferDialogOpen(false);
-    },
-    onError: (error: unknown) => {
-      const err = error as { response?: { data?: { message?: string } }; message?: string };
-      const rawMessage = err.response?.data?.message || err.message;
-      toast.error(rawMessage ? localizeErrorMessage(rawMessage) : "Không thể gửi Offer");
     },
   });
 
@@ -886,8 +853,14 @@ export const RecruitmentBoardPage: React.FC = () => {
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl font-bold text-foreground truncate">Bảng Kanban Tuyển Dụng</h1>
                 {isStaff && (
-                  <Badge variant="outline" size="sm" className="bg-blue-50 border-blue-200 text-blue-700 shrink-0">
+                  <Badge variant="outline" size="sm" className="bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 shrink-0">
                     Chế độ chỉ đọc (STAFF)
+                  </Badge>
+                )}
+                {isJobClosed && (
+                  <Badge variant="outline" size="sm" className="bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300 shrink-0">
+                    <Lock className="h-3 w-3 mr-1" />
+                    Tin đã đóng • Chỉ xem
                   </Badge>
                 )}
               </div>
@@ -930,6 +903,16 @@ export const RecruitmentBoardPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {/* Closed Job Read-Only Notice */}
+      {isJobClosed && (
+        <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <Lock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            Tin tuyển dụng đã đóng — bạn chỉ có thể xem thông tin, mở/tải CV, xem lại video phỏng vấn, lọc danh sách và xuất báo cáo CSV. Không thể thay đổi trạng thái, đặt lịch hoặc gửi Offer thêm.
+          </span>
+        </div>
+      )}
 
       {/* Pipeline Statistics Dashboard */}
       <PipelineStatsDashboard
@@ -1007,7 +990,7 @@ export const RecruitmentBoardPage: React.FC = () => {
           ) : filteredBoardData ? (
             <KanbanBoard
               boardData={filteredBoardData}
-              isReadOnly={isStaff}
+              isReadOnly={isBoardReadOnly}
               onCardClick={handleCardClick}
               onQuickViewCv={(_, applicationId) => {
                 void handleOpenCvSnapshot(applicationId);
@@ -1026,7 +1009,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             status={cardStatus!}
             isOpen={sidebarOpen}
             onClose={handleSidebarClose}
-            isReadOnly={isStaff}
+            isReadOnly={isBoardReadOnly}
             jobTitle={boardData?.data?.jobTitle || selectedJob?.title}
             availableTransitions={availableTransitions}
             onTransition={handleQuickTransition}
@@ -1063,6 +1046,7 @@ export const RecruitmentBoardPage: React.FC = () => {
         {detailInterviewItem && (
           <InterviewDetailModal
             item={detailInterviewItem}
+            isJobClosed={isJobClosed}
             onClose={() => setDetailInterviewItem(null)}
             onOpenApplication={(recId) => {
               setDetailInterviewItem(null);
@@ -1116,7 +1100,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                   <Button variant="outline" size="sm" onClick={() => setFallbackRoundDetail(null)}>
                     Đóng
                   </Button>
-                  {selectedCard && !isStaff && (
+                  {selectedCard && !isBoardReadOnly && (
                     <Button
                       variant="primary"
                       size="sm"
@@ -1378,104 +1362,22 @@ export const RecruitmentBoardPage: React.FC = () => {
 
     {/* Send Offer Dialog */}
     <Dialog open={sendOfferDialogOpen} onOpenChange={setSendOfferDialogOpen}>
-      <DialogWrapper className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogWrapper className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Gửi Offer</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            <Gift className="h-4 w-4 text-primary" />
+            Thư mời nhận việc (Offer) &amp; Xác nhận đi làm
+          </DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
-          <Input
-            label="Vị trí *"
-            id="position"
-            value={sendOfferForm.position}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, position: e.target.value })}
-            placeholder="Ví dụ: Senior Java Developer"
+        {selectedCard && (
+          <SendOfferForm
+            key={selectedCard.applicationId}
+            applicationId={selectedCard.applicationId}
+            jobId={selectedJobId}
+            onCancel={() => setSendOfferDialogOpen(false)}
+            onSuccess={() => setSendOfferDialogOpen(false)}
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Mức lương (VNĐ/tháng) *"
-              id="salary"
-              type="number"
-              min={0}
-              value={sendOfferForm.salary}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, salary: e.target.value })}
-              placeholder="Ví dụ: 30000000"
-            />
-            <Input
-              label="Địa điểm làm việc *"
-              id="workLocation"
-              value={sendOfferForm.workLocation}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, workLocation: e.target.value })}
-              placeholder="Hà Nội / Remote / TP.HCM"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Ngày bắt đầu làm *"
-              id="startDate"
-              type="date"
-              value={sendOfferForm.startDate}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, startDate: e.target.value })}
-            />
-            <Input
-              label="Hạn phản hồi *"
-              id="responseDeadline"
-              type="datetime-local"
-              min={offerMinDateTime}
-              value={sendOfferForm.responseDeadline}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, responseDeadline: e.target.value })}
-            />
-          </div>
-          <Input
-            label="Tên công ty (ghi đè nếu khác)"
-            id="companyName"
-            value={sendOfferForm.companyName}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSendOfferForm({ ...sendOfferForm, companyName: e.target.value })}
-            placeholder="Để trống nếu dùng tên công ty mặc định"
-          />
-          <Textarea
-            label="Ghi chú thêm"
-            id="offerNote"
-            value={sendOfferForm.note}
-            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setSendOfferForm({ ...sendOfferForm, note: e.target.value })}
-            placeholder="Thông tin bổ sung cho offer..."
-            rows={3}
-          />
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button variant="outline" onClick={() => setSendOfferDialogOpen(false)} className="bg-surface text-red-700 hover:bg-red-50 border-red-300">
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (!selectedCard) return;
-                const salaryNum = Number(sendOfferForm.salary);
-                const position = sendOfferForm.position.trim();
-                const workLocation = sendOfferForm.workLocation.trim();
-                if (!position || !workLocation || !sendOfferForm.startDate || !sendOfferForm.responseDeadline || Number.isNaN(salaryNum) || salaryNum <= 0) {
-                  toast.error("Vui lòng nhập đầy đủ vị trí, mức lương (> 0), ngày bắt đầu, địa điểm và hạn phản hồi.");
-                  return;
-                }
-                const deadlineDate = new Date(sendOfferForm.responseDeadline);
-                if (Number.isNaN(deadlineDate.getTime()) || deadlineDate.getTime() <= Date.now()) {
-                  toast.error("Hạn phản hồi offer phải hợp lệ và ở trong tương lai.");
-                  return;
-                }
-                sendOfferMutation.mutate({
-                  position,
-                  salary: salaryNum,
-                  startDate: sendOfferForm.startDate,
-                  workLocation,
-                  responseDeadline: deadlineDate.toISOString(),
-                  note: sendOfferForm.note.trim() || undefined,
-                  companyName: sendOfferForm.companyName.trim() || undefined,
-                });
-              }}
-              disabled={sendOfferMutation.isPending || !sendOfferForm.position.trim() || !sendOfferForm.salary || !sendOfferForm.startDate || !sendOfferForm.workLocation.trim() || !sendOfferForm.responseDeadline}
-              className="bg-red-700 text-white hover:bg-red-800 border-red-700"
-            >
-              {sendOfferMutation.isPending ? "Đang gửi..." : "Gửi Offer"}
-            </Button>
-          </div>
-        </div>
+        )}
       </DialogWrapper>
     </Dialog>
       </div>

@@ -1197,6 +1197,47 @@ class InterviewScheduleServiceTest {
         verify(eventPublisher).publishEvent(any(RecruitmentStatusChangedEvent.class));
     }
 
+    @Test
+    void closedJobBlocksProposeSlotsRescheduleAndPickSlot() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(jobServiceClient.getJobInternal(JOB_ID))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW.plus(48, ChronoUnit.HOURS), COMPANY_ID, List.of()));
+
+        ApiException proposeEx = assertThrows(
+                ApiException.class,
+                () -> service.proposeSlots(
+                        ROUND_ID,
+                        List.of(slotInput(24, 25)),
+                        FIXED_NOW.plus(12, ChronoUnit.HOURS),
+                        hrActor,
+                        "Bearer tok",
+                        HR_ID.toString(),
+                        "HR"));
+        assertEquals(HttpStatus.CONFLICT, proposeEx.getStatus());
+        assertEquals("JOB_CLOSED", proposeEx.getCode());
+
+        ApiException rescheduleEx = assertThrows(
+                ApiException.class,
+                () -> service.reschedule(
+                        ROUND_ID,
+                        List.of(slotInput(48, 49)),
+                        FIXED_NOW.plus(24, ChronoUnit.HOURS),
+                        hrActor,
+                        "Bearer tok",
+                        HR_ID.toString(),
+                        "HR"));
+        assertEquals(HttpStatus.CONFLICT, rescheduleEx.getStatus());
+        assertEquals("JOB_CLOSED", rescheduleEx.getCode());
+
+        ApiException pickEx = assertThrows(
+                ApiException.class,
+                () -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
+        assertEquals(HttpStatus.CONFLICT, pickEx.getStatus());
+        assertEquals("JOB_CLOSED", pickEx.getCode());
+    }
+
     private InterviewSlotInput slotInput(long plusStartHours, long plusEndHours) {
         return new InterviewSlotInput(
                 FIXED_NOW.plus(plusStartHours, ChronoUnit.HOURS),

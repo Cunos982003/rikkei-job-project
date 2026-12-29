@@ -511,7 +511,12 @@ export function HrInterviewHistoryPage() {
 
                   {/* Right Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {!scoreMeta.isScored ? (
+                    {jobsById.get(item.jobId)?.status === "CLOSED" ? (
+                      <Badge variant="outline" size="sm">
+                        <Lock className="h-3 w-3 mr-1" />
+                        Tin đã đóng
+                      </Badge>
+                    ) : !scoreMeta.isScored ? (
                       <Button
                         size="sm"
                         variant={recStatus === "READY" ? "secondary" : "primary"}
@@ -545,7 +550,7 @@ export function HrInterviewHistoryPage() {
                       </Button>
                     )}
 
-                    {recStatus === "FAILED" && (
+                    {recStatus === "FAILED" && jobsById.get(item.jobId)?.status !== "CLOSED" && (
                       <Button
                         size="sm"
                         variant="outline"

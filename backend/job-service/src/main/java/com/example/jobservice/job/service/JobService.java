@@ -19,6 +19,10 @@ import com.example.jobservice.internalproposal.dto.InternalProposalDtos.IocBatch
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.ProposalJdDraftDto;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.invitation.client.NotificationClient;
+import com.example.jobservice.invitation.client.RecruitmentSyncClient;
+import com.example.jobservice.invitation.domain.InvitationStatus;
+import com.example.jobservice.invitation.domain.JobInvitation;
+import com.example.jobservice.invitation.domain.JobInvitationRepository;
 import com.example.jobservice.job.JobOwnershipGuard;
 import com.example.jobservice.job.catalog.CatalogSkill;
 import com.example.jobservice.job.catalog.SkillCatalogClient;
@@ -74,6 +78,8 @@ public class JobService {
     private InternalIocSyncClient internalIocSyncClient;
     private ComplaintExecutionService complaintExecutionService;
     private NotificationClient notificationClient;
+    private RecruitmentSyncClient recruitmentSyncClient;
+    private JobInvitationRepository jobInvitationRepository;
     private JobAuditClient jobAuditClient;
     private PlatformTransactionManager transactionManager;
     private boolean privateRequireStaffApproval = true;
@@ -162,6 +168,16 @@ public class JobService {
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
         this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setRecruitmentSyncClient(RecruitmentSyncClient recruitmentSyncClient) {
+        this.recruitmentSyncClient = recruitmentSyncClient;
+    }
+
+    @Autowired(required = false)
+    public void setJobInvitationRepository(JobInvitationRepository jobInvitationRepository) {
+        this.jobInvitationRepository = jobInvitationRepository;
     }
 
     @Value("${app.jobs.private-require-staff-approval:true}")
@@ -406,6 +422,9 @@ public class JobService {
             if (job.getStatus() == JobStatus.CLOSED) {
                 throw new ConflictException("Tin đã đóng, không thể chỉnh sửa");
             }
+            if (job.getStatus() == JobStatus.EXPIRED) {
+                throw new ConflictException("Tin đã hết hạn, không thể chỉnh sửa");
+            }
             if (job.getVisibility() == JobVisibility.PRIVATE && job.getStatus() == JobStatus.APPROVED) {
                 throw new ConflictException(
                         "JD nội bộ đã được phê duyệt nên không thể chỉnh sửa trực tiếp. Để xử lý thực tập sinh vi phạm, vui lòng gửi đơn khiếu nại tới Cán bộ vận hành.");
@@ -445,6 +464,9 @@ public class JobService {
 
             if (job.getStatus() == JobStatus.CLOSED) {
                 throw new ConflictException("Tin đã đóng, không thể chỉnh sửa");
+            }
+            if (job.getStatus() == JobStatus.EXPIRED) {
+                throw new ConflictException("Tin đã hết hạn, không thể chỉnh sửa");
             }
 
             if (job.getVisibility() == JobVisibility.PRIVATE && job.getStatus() == JobStatus.APPROVED) {
@@ -680,6 +702,9 @@ public class JobService {
 
         if (job.getStatus() == JobStatus.CLOSED) {
             throw new ConflictException("Tin đã đóng, không thể chỉnh sửa");
+        }
+        if (job.getStatus() == JobStatus.EXPIRED) {
+            throw new ConflictException("Tin đã hết hạn, không thể chỉnh sửa");
         }
 
         if (job.getVisibility() == JobVisibility.PRIVATE && job.getStatus() == JobStatus.APPROVED) {
@@ -978,6 +1003,7 @@ public class JobService {
             recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
 
             String safeReason = StringUtils.hasText(reason) ? reason.trim() : "Vi phạm quy định nền tảng";
+            notifyCandidatesJobClosed(job, safeReason);
             notifyCompanyHrsJobEvent(
                     job,
                     "JOB_REVIEWED",
@@ -1044,6 +1070,7 @@ public class JobService {
         Job saved = jobRepository.save(job);
         recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
         releaseEnrolledInternsForClosedPrivateJob(saved, principal != null ? principal.getId() : null, "HR đóng JD thực tập nội bộ");
+        notifyCandidatesJobClosed(saved, null);
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -1902,20 +1929,20 @@ public class JobService {
         }
         List<Job> expiredJobs = jobRepository.findByIdIn(expiredIds);
         int count = jobRepository.closeExpiredJobs(today);
-        recordStatusTransition(JobStatus.APPROVED, JobStatus.CLOSED, count);
-        log.info("Đã tự động đóng {} tin tuyển dụng quá hạn", count);
+        recordStatusTransition(JobStatus.APPROVED, JobStatus.EXPIRED, count);
+        log.info("Đã tự động chuyển {} tin tuyển dụng quá hạn sang trạng thái EXPIRED", count);
 
         if (expiredJobs != null) {
             for (Job expiredJob : expiredJobs) {
                 if (expiredJob == null) continue;
-                releaseEnrolledInternsForClosedPrivateJob(expiredJob, null, "JD thực tập nội bộ tự động đóng do hết hạn");
+                releaseEnrolledInternsForClosedPrivateJob(expiredJob, null, "JD thực tập nội bộ tự động hết hạn");
                 notifyCompanyHrsJobEvent(
                         expiredJob,
                         "JOB_REVIEWED",
-                        "Tin tuyển dụng đã tự động đóng do hết hạn",
+                        "Tin tuyển dụng đã hết hạn nhận hồ sơ",
                         "Tin tuyển dụng \"" + expiredJob.getTitle() + "\" đã quá hạn nộp hồ sơ ("
-                                + expiredJob.getDeadline() + ") và được hệ thống tự động đóng.",
-                        "JOB_EXPIRED_CLOSED",
+                                + expiredJob.getDeadline() + ") và chuyển sang trạng thái Hết hạn. Bạn vẫn có thể tiếp tục xử lý các đơn đã nộp trước hạn hoặc bấm Đóng tin khi hoàn tất.",
+                        "JOB_EXPIRED",
                         "job-expired:" + expiredJob.getId() + ":" + today
                 );
             }
@@ -2103,6 +2130,71 @@ public class JobService {
         return names;
     }
 
+    @Transactional(readOnly = true)
+    public Map<UUID, String> getJobStatusesBatch(List<UUID> jobIds) {
+        if (jobIds == null || jobIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<UUID> distinctIds = jobIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, String> statuses = new LinkedHashMap<>();
+        for (Job j : jobRepository.findByIdIn(distinctIds)) {
+            if (j != null && j.getId() != null && j.getStatus() != null) {
+                statuses.put(j.getId(), j.getStatus().name());
+            }
+        }
+        return statuses;
+    }
+
+    private void notifyCandidatesJobClosed(Job job, String reason) {
+        if (job == null || job.getId() == null) {
+            return;
+        }
+        UUID jobId = job.getId();
+        String jobTitle = StringUtils.hasText(job.getTitle()) ? job.getTitle().trim() : "Tin tuyển dụng";
+        String safeReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        List<UUID> pendingInvitedUserIds = jobInvitationRepository != null
+                ? jobInvitationRepository.findByJobId(jobId).stream()
+                        .filter(inv -> inv != null && inv.getStatus() == InvitationStatus.PENDING)
+                        .map(JobInvitation::getCandidateUserId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList()
+                : List.of();
+        runAfterCommitAsync(() -> {
+            if (recruitmentSyncClient != null) {
+                try {
+                    recruitmentSyncClient.notifyJobClosed(jobId, jobTitle, safeReason);
+                } catch (Exception ex) {
+                    log.warn("Không gửi được thông báo đóng JD {} sang recruitment-service: {}", jobId, ex.getMessage());
+                }
+            }
+            if (notificationClient != null && !pendingInvitedUserIds.isEmpty()) {
+                String body = safeReason != null
+                        ? "Tin tuyển dụng \"" + jobTitle + "\" bạn được mời ứng tuyển đã đóng (" + safeReason + ")."
+                        : "Tin tuyển dụng \"" + jobTitle + "\" bạn được mời ứng tuyển đã được doanh nghiệp đóng.";
+                for (UUID candidateUserId : pendingInvitedUserIds) {
+                    try {
+                        notificationClient.sendNotification(
+                                candidateUserId,
+                                "CANDIDATE",
+                                "JOB_INVITATION",
+                                "Tin tuyển dụng được mời đã đóng",
+                                body,
+                                "/candidate/invitations",
+                                Map.of("kind", "JOB_CLOSED_INVITATION", "jobId", jobId.toString()),
+                                "job-closed-invite:" + jobId + ":" + candidateUserId
+                        );
+                    } catch (Exception ex) {
+                        log.warn("Không gửi được thông báo đóng JD {} tới ứng viên được mời {}: {}", jobId, candidateUserId, ex.getMessage());
+                    }
+                }
+            }
+        });
+    }
+
     private JobResponse mapToJobResponse(
             Job job,
             String companyName,
@@ -2235,8 +2327,8 @@ public class JobService {
                 throw new BadRequestException("Chỉ JD nội bộ (Private) mới hỗ trợ ghi danh danh sách ứng viên trực tiếp");
             }
             verifyHrCanManagePrivateJob(job, principal);
-            if (job.getStatus() == JobStatus.CLOSED || job.getStatus() == JobStatus.PENDING) {
-                throw new ConflictException("Tin đang chờ duyệt hoặc đã đóng, không thể cập nhật danh sách ứng viên");
+            if (job.getStatus() == JobStatus.CLOSED || job.getStatus() == JobStatus.EXPIRED || job.getStatus() == JobStatus.PENDING) {
+                throw new ConflictException("Tin đang chờ duyệt, đã đóng hoặc hết hạn, không thể cập nhật danh sách ứng viên");
             }
             if (job.getStatus() == JobStatus.APPROVED) {
                 throw new ConflictException(
@@ -2255,8 +2347,8 @@ public class JobService {
                 throw new BadRequestException("Chỉ JD nội bộ (Private) mới hỗ trợ ghi danh danh sách ứng viên trực tiếp");
             }
             verifyHrCanManagePrivateJob(job, principal);
-            if (job.getStatus() == JobStatus.CLOSED || job.getStatus() == JobStatus.PENDING) {
-                throw new ConflictException("Tin đang chờ duyệt hoặc đã đóng, không thể cập nhật danh sách ứng viên");
+            if (job.getStatus() == JobStatus.CLOSED || job.getStatus() == JobStatus.EXPIRED || job.getStatus() == JobStatus.PENDING) {
+                throw new ConflictException("Tin đang chờ duyệt, đã đóng hoặc hết hạn, không thể cập nhật danh sách ứng viên");
             }
             if (job.getStatus() == JobStatus.APPROVED) {
                 throw new ConflictException(

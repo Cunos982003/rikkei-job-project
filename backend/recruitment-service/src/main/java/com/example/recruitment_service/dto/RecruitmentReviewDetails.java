@@ -13,7 +13,22 @@ public record RecruitmentReviewDetails(
         List<InterviewRoundSummary> rounds,
         List<RecruitmentHistoryItem> history,
         OfferResponse offer,
-        EmploymentRecordResponse employmentRecord) {
+        EmploymentRecordResponse employmentRecord,
+        String jobStatus) {
+    public RecruitmentReviewDetails(
+            RecruitmentSummary recruitment,
+            UUID candidateId,
+            String candidateEmail,
+            String coverLetter,
+            String cvSnapshotUrl,
+            Double score,
+            List<InterviewRoundSummary> rounds,
+            List<RecruitmentHistoryItem> history,
+            OfferResponse offer,
+            EmploymentRecordResponse employmentRecord) {
+        this(recruitment, candidateId, candidateEmail, coverLetter, cvSnapshotUrl, score, rounds, history, offer, employmentRecord, null);
+    }
+
     public RecruitmentReviewDetails(
             RecruitmentSummary recruitment,
             UUID candidateId,
@@ -23,6 +38,6 @@ public record RecruitmentReviewDetails(
             Double score,
             List<InterviewRoundSummary> rounds,
             List<RecruitmentHistoryItem> history) {
-        this(recruitment, candidateId, candidateEmail, coverLetter, cvSnapshotUrl, score, rounds, history, null, null);
+        this(recruitment, candidateId, candidateEmail, coverLetter, cvSnapshotUrl, score, rounds, history, null, null, null);
     }
 }

@@ -264,6 +264,35 @@ class OfferServiceTest {
     }
 
     @Test
+    void closedJobBlocksSendOfferAndCandidateResponses() {
+        Recruitment rec = recruitment(RecruitmentStatus.INTERVIEW);
+        when(recruitmentRepository.findById(rec.getId())).thenReturn(Optional.of(rec));
+        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR", AUTH))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW.plus(1, ChronoUnit.DAYS), COMPANY_ID, List.of(), "RikkeiSoft"));
+
+        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH, HR_ID.toString(), "HR"))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        Recruitment offerRec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(offerRec, FIXED_NOW.plus(2, ChronoUnit.DAYS));
+        when(offerRepository.findByIdAndCandidateId(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(jobServiceClient.getJobInternal(JOB_ID))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW.plus(1, ChronoUnit.DAYS), COMPANY_ID, List.of(), "RikkeiSoft"));
+
+        assertThatThrownBy(() -> offerService.acceptOffer(offer.getId(), candidatePrincipal))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        assertThatThrownBy(() -> offerService.declineOffer(offer.getId(), new DeclineOfferRequest("Đã nhận nơi khác"), candidatePrincipal))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+    }
+
+    @Test
     void expireOverdueOffersMarksOffersExpiredAndApplicationsRejected() {
         Recruitment rec = recruitment(RecruitmentStatus.OFFER);
         Offer offer = sentOffer(rec, FIXED_NOW.minus(1, ChronoUnit.HOURS));

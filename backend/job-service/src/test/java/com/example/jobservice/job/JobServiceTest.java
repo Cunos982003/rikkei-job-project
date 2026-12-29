@@ -361,4 +361,44 @@ class JobServiceTest {
                                 .isInstanceOf(BadRequestException.class)
                                 .hasMessageContaining("Lương tối thiểu không được lớn hơn lương tối đa");
         }
+
+        @Test
+        @DisplayName("closeJob kích hoạt thông báo đóng JD sang recruitment-service và tới ứng viên đang được mời")
+        void closeJob_notifiesApplicantsAndPendingInvitations() {
+                Job job = createMockJob(JobStatus.APPROVED);
+                Company company = new Company();
+                company.setId(companyId);
+                company.setName("RikkeiSoft");
+
+                var syncClient = mock(com.example.jobservice.invitation.client.RecruitmentSyncClient.class);
+                var invRepo = mock(com.example.jobservice.invitation.domain.JobInvitationRepository.class);
+                var notifClient = mock(com.example.jobservice.invitation.client.NotificationClient.class);
+                jobService.setRecruitmentSyncClient(syncClient);
+                jobService.setJobInvitationRepository(invRepo);
+                jobService.setNotificationClient(notifClient);
+
+                UUID invitedCandidateId = UUID.randomUUID();
+                var pendingInv = new com.example.jobservice.invitation.domain.JobInvitation(
+                                job.getId(), companyId, invitedCandidateId, "Mời bạn ứng tuyển");
+
+                when(jobRepository.findByIdAndCompanyId(job.getId(), companyId)).thenReturn(Optional.of(job));
+                when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+                when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+                when(invRepo.findByJobId(job.getId())).thenReturn(List.of(pendingInv));
+                when(jobSkillRepository.findByJobId(job.getId())).thenReturn(List.of());
+
+                JobResponse res = jobService.closeJob(job.getId(), hrPrincipal);
+
+                assertThat(res.status()).isEqualTo(JobStatus.CLOSED);
+                verify(syncClient, timeout(2000)).notifyJobClosed(job.getId(), job.getTitle(), null);
+                verify(notifClient, timeout(2000)).sendNotification(
+                                eq(invitedCandidateId),
+                                eq("CANDIDATE"),
+                                eq("JOB_INVITATION"),
+                                eq("Tin tuyển dụng được mời đã đóng"),
+                                contains(job.getTitle()),
+                                eq("/candidate/invitations"),
+                                anyMap(),
+                                eq("job-closed-invite:" + job.getId() + ":" + invitedCandidateId));
+        }
 }

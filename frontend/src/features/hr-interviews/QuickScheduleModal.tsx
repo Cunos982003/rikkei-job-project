@@ -89,7 +89,11 @@ function QuickScheduleModalBody({
         allRes.data?.content ?? [],
       ]) {
         for (const item of list) {
-          if (SCHEDULABLE_STATUSES.has(item.status) && !combined.has(item.id)) {
+          if (
+            SCHEDULABLE_STATUSES.has(item.status) &&
+            jobsById.get(item.jobId)?.status !== "CLOSED" &&
+            !combined.has(item.id)
+          ) {
             combined.set(item.id, item);
           }
         }

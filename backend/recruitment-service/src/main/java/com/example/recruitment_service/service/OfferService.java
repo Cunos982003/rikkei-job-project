@@ -269,11 +269,18 @@ public class OfferService {
                 }
             }
         }
+        Map<UUID, String> jobStatuses = jobServiceClient != null
+                ? jobServiceClient.getJobStatusesBatch(offers.stream()
+                        .map(o -> o.getRecruitment() != null ? o.getRecruitment().getJob_id() : null)
+                        .filter(java.util.Objects::nonNull)
+                        .toList())
+                : Map.of();
         return offers.stream()
                 .map(offer -> {
                     UUID appId = offer.getRecruitment() != null ? offer.getRecruitment().getId() : null;
+                    UUID jobId = offer.getRecruitment() != null ? offer.getRecruitment().getJob_id() : null;
                     Instant confirmedAt = appId != null ? confirmedAtByAppId.get(appId) : null;
-                    return OfferResponse.from(offer, confirmedAt);
+                    return OfferResponse.from(offer, confirmedAt, jobId != null ? jobStatuses.get(jobId) : null);
                 })
                 .toList();
     }
@@ -286,7 +293,11 @@ public class OfferService {
                 .findByApplicationId(offer.getRecruitment().getId())
                 .map(EmploymentRecord::getConfirmedAt)
                 .orElse(null);
-        return OfferResponse.from(offer, confirmedAt);
+        UUID jobId = offer.getRecruitment().getJob_id();
+        String jobStatus = (jobServiceClient != null && jobId != null)
+                ? jobServiceClient.getJobStatusesBatch(List.of(jobId)).get(jobId)
+                : null;
+        return OfferResponse.from(offer, confirmedAt, jobStatus);
     }
 
     public OfferResponse acceptOffer(UUID offerId, UserPrincipal candidate) {
@@ -313,10 +324,18 @@ public class OfferService {
                     "Đơn ứng tuyển không ở trạng thái OFFER",
                     "INVALID_APPLICATION_STATUS");
         }
-        if (eligibilityService != null && precheckRecruitment.getJob_id() != null) {
+        if (precheckRecruitment.getJob_id() != null && jobServiceClient != null) {
+            JobServiceClient.JobDetails job = null;
             try {
-                JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(precheckRecruitment.getJob_id());
-                if (job != null && "INTERNSHIP".equalsIgnoreCase(job.type())) {
+                job = jobServiceClient.getJobInternal(precheckRecruitment.getJob_id());
+            } catch (ApiException ex) {
+                if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
+                    throw ex;
+                }
+            }
+            JobServiceClient.ensureJobNotClosed(job);
+            if (eligibilityService != null && job != null && "INTERNSHIP".equalsIgnoreCase(job.type())) {
+                try {
                     eligibilityService.getActiveInternship(candidate.id()).ifPresent(active -> {
                         if (!precheckRecruitment.getId().equals(active.applicationId())) {
                             String label = StringUtils.hasText(active.jobTitle())
@@ -328,10 +347,10 @@ public class OfferService {
                                     "ACTIVE_INTERNSHIP_EXISTS");
                         }
                     });
-                }
-            } catch (ApiException ex) {
-                if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
-                    throw ex;
+                } catch (ApiException ex) {
+                    if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
+                        throw ex;
+                    }
                 }
             }
         }
@@ -435,6 +454,16 @@ public class OfferService {
                     HttpStatus.CONFLICT,
                     "Đơn ứng tuyển không ở trạng thái OFFER",
                     "INVALID_APPLICATION_STATUS");
+        }
+        if (recruitment.getJob_id() != null && jobServiceClient != null) {
+            try {
+                JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(recruitment.getJob_id());
+                JobServiceClient.ensureJobNotClosed(job);
+            } catch (ApiException ex) {
+                if ("JOB_CLOSED".equals(ex.getCode())) {
+                    throw ex;
+                }
+            }
         }
 
         String trimmedReason = request.reason().trim();
@@ -606,6 +635,7 @@ public class OfferService {
             throw new ApiException(HttpStatus.NOT_FOUND, "Application not found");
         }
         JobServiceClient.verifyHrCanAccessJob(job, actor);
+        JobServiceClient.ensureJobNotClosed(job);
         return job;
     }
 
