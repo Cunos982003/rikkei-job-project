@@ -571,12 +571,10 @@ public class InternComplaintService {
         }
     }
 
-    @Transactional(readOnly = true)
     public PageData<InternComplaintResponse> listForHr(UUID companyId, String statusFilter, UUID jobIdFilter, int page, int size) {
         return listForHr(null, companyId, statusFilter, jobIdFilter, page, size);
     }
 
-    @Transactional(readOnly = true)
     public PageData<InternComplaintResponse> listForHr(
             UUID hrUserId, UUID companyId, String statusFilter, UUID jobIdFilter, int page, int size) {
         if (companyId == null) {
@@ -659,7 +657,6 @@ public class InternComplaintService {
         );
     }
 
-    @Transactional(readOnly = true)
     public InternComplaintResponse getDetail(UUID complaintId, UUID actorId, String actorRole, UUID actorCompanyId) {
         InternComplaint c = loadComplaint(complaintId);
         String role = normalizeRole(actorRole);

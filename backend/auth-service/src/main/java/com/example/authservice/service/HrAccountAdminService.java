@@ -58,6 +58,12 @@ public class HrAccountAdminService {
     private InAppNotificationClient inAppNotificationClient;
     private Executor asyncExecutor;
     private CompanyStatusClient companyStatusClient;
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
 
     @Autowired(required = false)
     public void setCompanyStatusClient(CompanyStatusClient companyStatusClient) {
@@ -145,19 +151,22 @@ public class HrAccountAdminService {
         return sb.toString();
     }
 
-    @Transactional
     public HrAccountAdminResponse createHrAccount(CreateHrAccountAdminRequest req) {
         return createHrAccount(req, null);
     }
 
-    @Transactional
     public HrAccountAdminResponse createHrAccount(CreateHrAccountAdminRequest req, UUID actorId) {
+        // M1-09: Kiểm tra doanh nghiệp ngoài DB transaction để không giữ connection Hikari khi chờ HTTP
         if (companyStatusClient != null && req.companyId() != null
                 && companyStatusClient.isCompanyLocked(req.companyId())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Doanh nghiệp đang bị khóa, không thể thêm tài khoản HR mới");
         }
+        return runInTx(() -> createHrAccountInTx(req, actorId));
+    }
+
+    private HrAccountAdminResponse createHrAccountInTx(CreateHrAccountAdminRequest req, UUID actorId) {
         String email = req.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email đã tồn tại");
@@ -290,22 +299,29 @@ public class HrAccountAdminService {
                         + "Nếu bạn cần hỗ trợ, vui lòng liên hệ Cán bộ vận hành.");
     }
 
-    @Transactional
     public HrAccountAdminResponse unlockHrAccount(UUID id) {
         return unlockHrAccount(id, null);
     }
 
-    @Transactional
     public HrAccountAdminResponse unlockHrAccount(UUID id, UUID actorId) {
-        User user = userRepository.findById(id)
+        UUID companyId = userRepository.findById(id)
                 .filter(this::isHrUser)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
-        if (companyStatusClient != null && user.getCompanyId() != null
-                && companyStatusClient.isCompanyLocked(user.getCompanyId())) {
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"))
+                .getCompanyId();
+        // M1-09: Kiểm tra doanh nghiệp ngoài DB transaction để không giữ connection Hikari khi chờ HTTP
+        if (companyStatusClient != null && companyId != null
+                && companyStatusClient.isCompanyLocked(companyId)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Doanh nghiệp chủ quản đang bị khóa, vui lòng mở khóa doanh nghiệp trước");
         }
+        return runInTx(() -> unlockHrAccountInTx(id, actorId));
+    }
+
+    private HrAccountAdminResponse unlockHrAccountInTx(UUID id, UUID actorId) {
+        User user = userRepository.findById(id)
+                .filter(this::isHrUser)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
 
         UserStatus prevStatus = user.getStatus();
         user.setStatus(UserStatus.ACTIVE);
@@ -512,6 +528,14 @@ public class HrAccountAdminService {
                     com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
             return false;
         }
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        return new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> action.get());
     }
 
     private HrAccountAdminResponse toResponse(User user, String temporaryPassword, boolean emailSent) {

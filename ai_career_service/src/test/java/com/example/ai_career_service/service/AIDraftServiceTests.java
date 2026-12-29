@@ -222,4 +222,23 @@ class AIDraftServiceTests {
                         "Tên kỹ năng/công nghệ không có trong dữ liệu đầu vào: Kubernetes",
                         "Số liệu không có trong dữ liệu đầu vào: 5 years");
     }
+
+    @Test
+    void acceptRevertsToDraftIfCvWriterFails() {
+        AIDraft draft = new AIDraft();
+        draft.setId(DRAFT_ID);
+        draft.setUserId(USER_ID);
+        draft.setCvId(CV_ID);
+        draft.setSection(AIDraftSection.PROJECT);
+        draft.setOutput("Project description");
+        draft.setStatus(AIDraftStatus.DRAFT);
+        when(repository.findByIdAndUserId(DRAFT_ID, USER_ID)).thenReturn(Optional.of(draft));
+        when(repository.save(draft)).thenReturn(draft);
+        org.mockito.Mockito.doThrow(new IllegalStateException("profile-service down"))
+                .when(cvWriter).writeDraft(draft);
+
+        assertThatThrownBy(() -> service.accept(USER_ID, DRAFT_ID))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(draft.getStatus()).isEqualTo(AIDraftStatus.DRAFT);
+    }
 }

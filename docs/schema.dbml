@@ -281,14 +281,17 @@ Table profile_db.portfolio_media {
 Table profile_db.contact_requests {
   id uuid [pk]
   company_id uuid [not null]
+  hr_id uuid
   user_id uuid [not null]
   job_id uuid
   reason text [not null]
+  reject_reason text
   status varchar(20) [not null]
   reviewed_by uuid
   reviewed_at timestamptz
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
+  version bigint [not null]
 }
 
 Table profile_db.contact_access_logs {
@@ -1264,6 +1267,7 @@ Table notification_db.system_announcements {
   sent_at timestamptz
   completed_at timestamptz
   error_message text
+  version bigint [not null]
 }
 
 Table notification_db.email_templates {

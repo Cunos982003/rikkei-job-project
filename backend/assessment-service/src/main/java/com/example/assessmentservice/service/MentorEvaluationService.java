@@ -71,6 +71,9 @@ public class MentorEvaluationService {
     private SkillRepository skillRepository;
 
     @Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
     @Lazy
     private MentorJdEvaluationService mentorJdEvaluationService;
 
@@ -98,7 +101,7 @@ public class MentorEvaluationService {
         this.assessmentMetrics = assessmentMetrics;
     }
 
-    @Value("${app.internal.service-token:local-internal-token}")
+    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
     private String internalServiceToken;
 
     public MentorEvaluationService(
@@ -383,12 +386,10 @@ public class MentorEvaluationService {
         return toDetailResponse(evaluation, resolveMentorNames(List.of(mentorId)));
     }
 
-    @Transactional
     public EvaluationDetailResponse submitEvaluation(UUID mentorId, UUID evaluationId) {
         return submitEvaluation(mentorId, null, null, evaluationId);
     }
 
-    @Transactional
     public EvaluationDetailResponse submitEvaluation(
             UUID mentorId,
             String mentorEmailHint,
@@ -410,126 +411,183 @@ public class MentorEvaluationService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
 
-        evaluationRepository.findByIdForUpdate(evaluationId)
-                .filter(e -> mentorId.equals(e.getMentorId()))
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
+        record SubmitSnapshot(String evaluationMode, UUID userId, String context, UUID jobId, UUID interviewRoundId) {}
+        SubmitSnapshot snapshot = runInReadOnlyTx(() -> {
+            Evaluation existing = evaluationRepository.findDetailedById(evaluationId)
+                    .filter(e -> mentorId.equals(e.getMentorId()))
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
+            return new SubmitSnapshot(
+                    existing.getEvaluationMode(),
+                    existing.getUserId(),
+                    existing.getContext(),
+                    existing.getJobId(),
+                    existing.getInterviewRoundId());
+        });
 
-        Evaluation evaluation = evaluationRepository.findDetailedById(evaluationId)
-                .filter(e -> mentorId.equals(e.getMentorId()))
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
-
-        if (Evaluation.STATUS_SUBMITTED.equals(evaluation.getStatus())) {
-            throw new ConflictException("Phiếu đánh giá đã được gửi trước đó");
-        }
-
+        // M2-10: Gọi HTTP kiểm tra phân công, JD và tên Mentor ngoài DB transaction
         String normRole = normalizeRole(requesterRole);
         if ("MENTOR".equals(normRole)) {
-            if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+            if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(snapshot.evaluationMode())) {
                 enforceJdSkillAssignmentFailClosed(
-                        mentorId, mentorEmailHint, normRole, evaluation.getUserId(), evaluation.getJobId());
+                        mentorId, mentorEmailHint, normRole, snapshot.userId(), snapshot.jobId());
             } else {
                 enforceTemplateAssignmentFailClosed(
-                        mentorId, mentorEmailHint, normRole, evaluation.getUserId(),
-                        evaluation.getContext(), evaluation.getInterviewRoundId());
+                        mentorId, mentorEmailHint, normRole, snapshot.userId(),
+                        snapshot.context(), snapshot.interviewRoundId());
             }
         }
 
-        if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
-            return submitJdSkillEvaluation(mentorId, evaluation);
-        }
-
-        EvaluationTemplate template = templateRepository.findWithCriteriaById(evaluation.getTemplate().getId())
-                .orElse(evaluation.getTemplate());
-        List<EvaluationCriteria> templateCriteria = template.getCriteria();
-        if (templateCriteria == null || templateCriteria.isEmpty()) {
-            templateCriteria = criteriaRepository.findByTemplateIdOrderByCreatedAtAsc(template.getId());
-        }
-
-        if (templateCriteria.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mẫu phiếu chưa có tiêu chí đánh giá nào");
-        }
-
-        Map<UUID, EvaluationScore> scoreByCriterionId = evaluation.getScores().stream()
-                .filter(s -> s.getCriterion() != null && s.getCriterion().getId() != null)
-                .collect(Collectors.toMap(
-                        s -> s.getCriterion().getId(),
-                        Function.identity(),
-                        (a, b) -> a));
-
-        List<String> missingCriteria = new ArrayList<>();
-        for (EvaluationCriteria criterion : templateCriteria) {
-            EvaluationScore existingScore = scoreByCriterionId.get(criterion.getId());
-            if (existingScore == null || existingScore.getScore() == null) {
-                String label = criterion.getSkill() != null ? criterion.getSkill().getName() : criterion.getId().toString();
-                missingCriteria.add(label);
-            } else if (existingScore.getScore() < 0 || existingScore.getScore() > 100) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm mỗi tiêu chí phải nằm trong khoảng 0-100");
-            }
-        }
-
-        if (!missingCriteria.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Vui lòng chấm điểm đầy đủ các tiêu chí trước khi gửi: " + String.join(", ", missingCriteria));
-        }
-
-        OffsetDateTime submittedAt = OffsetDateTime.now();
-        evaluation.setStatus(Evaluation.STATUS_SUBMITTED);
-        evaluation.setSubmittedAt(submittedAt);
-        evaluation = evaluationRepository.save(evaluation);
-
-        final UUID candidateUserId = evaluation.getUserId();
-        String sourceRef = evaluation.getId().toString();
-        String evidenceTitle = buildEvidenceTitle(template.getName());
-
-        for (EvaluationScore evalScore : evaluation.getScores()) {
-            Skill skill = evalScore.getCriterion().getSkill();
-            if (skill == null || skill.getId() == null) {
-                continue;
-            }
-            SkillEvidence evidence = skillEvidenceRepository
-                    .findByUserIdAndSkillIdAndSourceAndSourceRef(
-                            candidateUserId,
-                            skill.getId(),
-                            SOURCE_MENTOR,
-                            sourceRef)
-                    .orElseGet(() -> SkillEvidence.builder()
-                            .userId(candidateUserId)
-                            .skill(skill)
-                            .source(SOURCE_MENTOR)
-                            .sourceRef(sourceRef)
-                            .build());
-
-            evidence.setTitle(evidenceTitle);
-            evidence.setScore(evalScore.getScore());
-            evidence.setRecordedAt(submittedAt);
-            evidence.setVerified(true);
-            skillEvidenceRepository.save(evidence);
-        }
-
-        skillRecomputeService.recomputeSkills(evaluation.getUserId(), List.of());
-
+        JobInternalClient.JobSkillsDetailRow prefetchedJobDetail =
+                (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(snapshot.evaluationMode())
+                        && jobInternalClient != null
+                        && snapshot.jobId() != null)
+                        ? jobInternalClient.getJobSkillsDetail(snapshot.jobId()).orElse(null)
+                        : null;
         Map<UUID, String> mentorNames = resolveMentorNames(List.of(mentorId));
-        if (notificationClient != null) {
-            UUID targetUserId = evaluation.getUserId();
-            UUID evalId = evaluation.getId();
-            String mentorDisplay = mentorNames.getOrDefault(mentorId, "Mentor");
-            String tplName = template.getName();
-            String periodLbl = evaluation.getPeriodLabel();
-            Double avgScore = computeWeightedAverageScore(evaluation);
-            String evalCtx = evaluation.getContext();
-            runAfterCommitSafely(() -> {
-                try {
-                    notificationClient.sendMentorEvaluationSubmitted(
-                            targetUserId, evalId, mentorDisplay, tplName, periodLbl, avgScore, evalCtx);
-                } catch (Exception ex) {
-                    log.warn("Failed to notify candidate {} for submitted evaluation {}: {}",
-                            targetUserId, evalId, ex.getMessage());
+
+        record PendingSubmitNoti(UUID userId, UUID evalId, String mentorDisplay, String title, String periodLabel, Double avgScore, String context) {}
+        record SubmitWriteResult(EvaluationDetailResponse response, PendingSubmitNoti notification) {}
+
+        SubmitWriteResult writeResult = runInWriteTx(() -> {
+            evaluationRepository.findByIdForUpdate(evaluationId)
+                    .filter(e -> mentorId.equals(e.getMentorId()))
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
+
+            Evaluation evaluation = evaluationRepository.findDetailedById(evaluationId)
+                    .filter(e -> mentorId.equals(e.getMentorId()))
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
+
+            if (Evaluation.STATUS_SUBMITTED.equals(evaluation.getStatus())) {
+                throw new ConflictException("Phiếu đánh giá đã được gửi trước đó");
+            }
+
+            if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+                EvaluationDetailResponse jdResp = submitJdSkillEvaluationInTx(evaluation, prefetchedJobDetail, mentorNames);
+                String labelTitle = StringUtils.hasText(evaluation.getJobTitleSnapshot())
+                        ? evaluation.getJobTitleSnapshot()
+                        : "JD thực tập IOC";
+                PendingSubmitNoti noti = new PendingSubmitNoti(
+                        evaluation.getUserId(),
+                        evaluation.getId(),
+                        mentorNames.getOrDefault(mentorId, "Mentor"),
+                        labelTitle,
+                        evaluation.getPeriodLabel(),
+                        jdResp.averageScore(),
+                        evaluation.getContext());
+                return new SubmitWriteResult(jdResp, noti);
+            }
+
+            EvaluationTemplate template = templateRepository.findWithCriteriaById(evaluation.getTemplate().getId())
+                    .orElse(evaluation.getTemplate());
+            List<EvaluationCriteria> templateCriteria = template.getCriteria();
+            if (templateCriteria == null || templateCriteria.isEmpty()) {
+                templateCriteria = criteriaRepository.findByTemplateIdOrderByCreatedAtAsc(template.getId());
+            }
+
+            if (templateCriteria.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mẫu phiếu chưa có tiêu chí đánh giá nào");
+            }
+
+            Map<UUID, EvaluationScore> scoreByCriterionId = evaluation.getScores().stream()
+                    .filter(s -> s.getCriterion() != null && s.getCriterion().getId() != null)
+                    .collect(Collectors.toMap(
+                            s -> s.getCriterion().getId(),
+                            Function.identity(),
+                            (a, b) -> a));
+
+            List<String> missingCriteria = new ArrayList<>();
+            for (EvaluationCriteria criterion : templateCriteria) {
+                EvaluationScore existingScore = scoreByCriterionId.get(criterion.getId());
+                if (existingScore == null || existingScore.getScore() == null) {
+                    String label = criterion.getSkill() != null ? criterion.getSkill().getName() : criterion.getId().toString();
+                    missingCriteria.add(label);
+                } else if (existingScore.getScore() < 0 || existingScore.getScore() > 100) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm mỗi tiêu chí phải nằm trong khoảng 0-100");
                 }
-            });
+            }
+
+            if (!missingCriteria.isEmpty()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Vui lòng chấm điểm đầy đủ các tiêu chí trước khi gửi: " + String.join(", ", missingCriteria));
+            }
+
+            OffsetDateTime submittedAt = OffsetDateTime.now();
+            evaluation.setStatus(Evaluation.STATUS_SUBMITTED);
+            evaluation.setSubmittedAt(submittedAt);
+            evaluation = evaluationRepository.save(evaluation);
+
+            final UUID candidateUserId = evaluation.getUserId();
+            String sourceRef = evaluation.getId().toString();
+            String evidenceTitle = buildEvidenceTitle(template.getName());
+
+            for (EvaluationScore evalScore : evaluation.getScores()) {
+                Skill skill = evalScore.getCriterion().getSkill();
+                if (skill == null || skill.getId() == null) {
+                    continue;
+                }
+                SkillEvidence evidence = skillEvidenceRepository
+                        .findByUserIdAndSkillIdAndSourceAndSourceRef(
+                                candidateUserId,
+                                skill.getId(),
+                                SOURCE_MENTOR,
+                                sourceRef)
+                        .orElseGet(() -> SkillEvidence.builder()
+                                .userId(candidateUserId)
+                                .skill(skill)
+                                .source(SOURCE_MENTOR)
+                                .sourceRef(sourceRef)
+                                .build());
+
+                evidence.setTitle(evidenceTitle);
+                evidence.setScore(evalScore.getScore());
+                evidence.setRecordedAt(submittedAt);
+                evidence.setVerified(true);
+                skillEvidenceRepository.save(evidence);
+            }
+
+            skillRecomputeService.recomputeSkills(evaluation.getUserId(), List.of());
+
+            PendingSubmitNoti noti = new PendingSubmitNoti(
+                    evaluation.getUserId(),
+                    evaluation.getId(),
+                    mentorNames.getOrDefault(mentorId, "Mentor"),
+                    template.getName(),
+                    evaluation.getPeriodLabel(),
+                    computeWeightedAverageScore(evaluation),
+                    evaluation.getContext());
+            return new SubmitWriteResult(toDetailResponse(evaluation, mentorNames), noti);
+        });
+
+        if (notificationClient != null && writeResult.notification() != null) {
+            PendingSubmitNoti n = writeResult.notification();
+            try {
+                notificationClient.sendMentorEvaluationSubmitted(
+                        n.userId(), n.evalId(), n.mentorDisplay(), n.title(), n.periodLabel(), n.avgScore(), n.context());
+            } catch (Exception ex) {
+                log.warn("Failed to notify candidate {} for submitted evaluation {}: {}",
+                        n.userId(), n.evalId(), ex.getMessage());
+            }
         }
 
-        return toDetailResponse(evaluation, mentorNames);
+        return writeResult.response();
+    }
+
+    private <T> T runInReadOnlyTx(java.util.function.Supplier<T> supplier) {
+        if (transactionManager == null) {
+            return supplier.get();
+        }
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setReadOnly(true);
+        return tx.execute(status -> supplier.get());
+    }
+
+    private <T> T runInWriteTx(java.util.function.Supplier<T> supplier) {
+        if (transactionManager == null) {
+            return supplier.get();
+        }
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        return tx.execute(status -> supplier.get());
     }
 
     @Transactional(readOnly = true)
@@ -936,17 +994,16 @@ public class MentorEvaluationService {
         return base.length() > 200 ? base.substring(0, 200) : base;
     }
 
-    private EvaluationDetailResponse submitJdSkillEvaluation(UUID mentorId, Evaluation evaluation) {
+    private EvaluationDetailResponse submitJdSkillEvaluationInTx(
+            Evaluation evaluation,
+            JobInternalClient.JobSkillsDetailRow jobDetail,
+            Map<UUID, String> mentorNames) {
         if (jdSkillScoreRepository == null) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Không khả dụng bộ lưu điểm kỹ năng JD");
         }
         List<EvaluationJdSkillScore> currentScores = jdSkillScoreRepository.findDetailedByEvaluationId(evaluation.getId());
         Map<String, EvaluationJdSkillScore> scoreByRef = currentScores.stream()
                 .collect(Collectors.toMap(EvaluationJdSkillScore::getJobSkillRef, Function.identity(), (a, b) -> a));
-
-        JobInternalClient.JobSkillsDetailRow jobDetail = (jobInternalClient != null && evaluation.getJobId() != null)
-                ? jobInternalClient.getJobSkillsDetail(evaluation.getJobId()).orElse(null)
-                : null;
 
         List<String> missingSkills = new ArrayList<>();
         if (jobDetail != null && jobDetail.skills() != null && !jobDetail.skills().isEmpty()) {
@@ -1022,40 +1079,7 @@ public class MentorEvaluationService {
             skillRecomputeService.recomputeSkills(candidateUserId, List.of());
         }
 
-        Map<UUID, String> mentorNames = resolveMentorNames(List.of(mentorId));
-        if (notificationClient != null) {
-            UUID targetUserId = evaluation.getUserId();
-            UUID evalId = evaluation.getId();
-            String mentorDisplay = mentorNames.getOrDefault(mentorId, "Mentor");
-            String periodLbl = evaluation.getPeriodLabel();
-            Double avgScore = computeWeightedAverageScore(evaluation, currentScores);
-            String evalCtx = evaluation.getContext();
-            runAfterCommitSafely(() -> {
-                try {
-                    notificationClient.sendMentorEvaluationSubmitted(
-                            targetUserId, evalId, mentorDisplay, labelTitle, periodLbl, avgScore, evalCtx);
-                } catch (Exception ex) {
-                    log.warn("Failed to notify candidate {} for submitted JD evaluation {}: {}",
-                            targetUserId, evalId, ex.getMessage());
-                }
-            });
-        }
-
         return toDetailResponse(evaluation, mentorNames);
-    }
-
-    private void runAfterCommitSafely(Runnable task) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            task.run();
-                        }
-                    });
-        } else {
-            task.run();
-        }
     }
 
     private void applyJdSkillScores(

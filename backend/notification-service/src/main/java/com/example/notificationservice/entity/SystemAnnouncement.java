@@ -55,6 +55,11 @@ public class SystemAnnouncement {
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
 
+    @Version
+    @Builder.Default
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
+
     public enum AnnouncementStatus {
         DRAFT,
         SENDING,

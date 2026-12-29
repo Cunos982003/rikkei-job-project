@@ -43,6 +43,10 @@ public class CompanyStatusClient {
      * Trả về {@code true} khi doanh nghiệp đang ở trạng thái LOCKED.
      * Nếu thiếu cấu hình token hoặc job-service tạm thời không phản hồi sẽ trả về {@code false} (fail-open cho luồng khả dụng).
      */
+    /**
+     * Trả về {@code true} khi doanh nghiệp đang ở trạng thái LOCKED.
+     * Nếu thiếu cấu hình token hoặc job-service tạm thời không phản hồi sẽ trả về {@code false} (fail-open cho luồng khả dụng).
+     */
     public boolean isCompanyLocked(UUID companyId) {
         if (companyId == null || !StringUtils.hasText(internalServiceToken)) {
             return false;

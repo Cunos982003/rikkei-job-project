@@ -172,13 +172,35 @@ public class AIDraftService {
     }
 
     public AIDraftResponse accept(UUID userId, UUID draftId) {
-        AIDraft draft = findOwnedDraft(userId, draftId);
-        requireDraftStatus(draft);
-        cvWriter.writeDraft(draft);
-        AIDraft saved = txTemplate != null
+        // F-09: Claim trạng thái DRAFT -> ACCEPTED trước khi gọi profile-service để chặn duplicate write khi double-click/race
+        AIDraft claimed = txTemplate != null
                 ? txTemplate.execute(status -> transitionDraftStatus(userId, draftId, AIDraftStatus.ACCEPTED))
                 : transitionDraftStatus(userId, draftId, AIDraftStatus.ACCEPTED);
-        return mapper.toResponse(saved);
+        try {
+            cvWriter.writeDraft(claimed);
+        } catch (RuntimeException ex) {
+            try {
+                if (txTemplate != null) {
+                    txTemplate.executeWithoutResult(status -> revertAcceptedDraftToDraft(userId, draftId));
+                } else {
+                    revertAcceptedDraftToDraft(userId, draftId);
+                }
+            } catch (Exception revertEx) {
+                log.warn("Không hoàn tác được trạng thái DRAFT cho draftId={}: {}", draftId, revertEx.getMessage());
+            }
+            throw ex;
+        }
+        return mapper.toResponse(claimed);
+    }
+
+    private void revertAcceptedDraftToDraft(UUID userId, UUID draftId) {
+        int reverted = repository.updateStatusIfMatches(draftId, userId, AIDraftStatus.ACCEPTED, AIDraftStatus.DRAFT);
+        if (reverted == 0 && txTemplate == null) {
+            repository.findByIdAndUserId(draftId, userId).ifPresent(d -> {
+                d.setStatus(AIDraftStatus.DRAFT);
+                repository.save(d);
+            });
+        }
     }
 
     @Transactional

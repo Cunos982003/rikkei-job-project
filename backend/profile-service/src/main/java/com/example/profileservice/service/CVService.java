@@ -1414,81 +1414,11 @@ public class CVService {
                     }
                 }
             }
-            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                return fetchExternalAvatarImage(trimmed, 2);
-            }
+            // M2-06: Không fetch avatar qua URL http(s) bên ngoài để loại bỏ SSRF / DNS Rebinding
         } catch (Exception e) {
             log.warn("Could not load avatar image '{}': {}", avatarUrl, e.getMessage());
         }
         return null;
-    }
-
-    private BufferedImage fetchExternalAvatarImage(String url, int redirectsLeft) throws IOException {
-        URI uri = URI.create(url);
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) || !hasText(host)) {
-            throw new IOException("Blocked invalid avatar URL");
-        }
-        java.net.InetAddress[] addresses = java.net.InetAddress.getAllByName(host);
-        if (addresses.length == 0) {
-            throw new IOException("Could not resolve avatar host");
-        }
-        for (java.net.InetAddress addr : addresses) {
-            if (isBlockedAddress(addr)) {
-                throw new IOException("Blocked private or internal avatar address");
-            }
-        }
-
-        HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
-        conn.setInstanceFollowRedirects(false);
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(5000);
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; RikkeiJobs/1.0)");
-        int status = conn.getResponseCode();
-        if (status >= 300 && status < 400 && redirectsLeft > 0) {
-            String location = conn.getHeaderField("Location");
-            conn.disconnect();
-            if (hasText(location)) {
-                String nextUrl = uri.resolve(location).toString();
-                return fetchExternalAvatarImage(nextUrl, redirectsLeft - 1);
-            }
-        }
-        try (InputStream is = conn.getInputStream()) {
-            byte[] bytes = is.readNBytes(2 * 1024 * 1024 + 1);
-            if (bytes.length > 2 * 1024 * 1024) {
-                throw new IOException("External avatar exceeds 2MB limit");
-            }
-            return ImageIO.read(new java.io.ByteArrayInputStream(bytes));
-        } finally {
-            conn.disconnect();
-        }
-    }
-
-    private boolean isBlockedAddress(java.net.InetAddress addr) {
-        if (addr.isAnyLocalAddress()
-                || addr.isLoopbackAddress()
-                || addr.isLinkLocalAddress()
-                || addr.isSiteLocalAddress()
-                || addr.isMulticastAddress()) {
-            return true;
-        }
-        byte[] raw = addr.getAddress();
-        if (raw.length == 4) {
-            int b0 = raw[0] & 0xFF;
-            int b1 = raw[1] & 0xFF;
-            // Carrier-grade NAT 100.64.0.0/10
-            if (b0 == 100 && b1 >= 64 && b1 <= 127) {
-                return true;
-            }
-        } else if (raw.length == 16) {
-            // IPv6 Unique Local Address fc00::/7
-            int b0 = raw[0] & 0xFE;
-            if (b0 == 0xFC) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private String extractInitials(String fullName) {

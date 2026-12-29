@@ -192,6 +192,7 @@ class ContactRequestNotificationSpringTest {
                 .fullName("Nguyễn Văn Test")
                 .email("cand@test.local")
                 .phone("0900000000")
+                .visibility(com.example.profileservice.common.domain.Visibility.PUBLIC)
                 .build());
 
         ContactRequest saved = contactAccessService.requestContactAccess(

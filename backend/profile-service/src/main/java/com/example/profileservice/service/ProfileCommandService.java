@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -58,13 +59,14 @@ public class ProfileCommandService {
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
 
-    @Transactional
     public CandidateProfile getOrCreateProfile(UUID userId) {
-        return profileRepo.findByUserId(userId)
-                .orElseGet(() -> createProfileWithFallback(userId));
+        Optional<CandidateProfile> existing = profileRepo.findByUserId(userId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        return createProfileWithFallback(userId);
     }
 
-    @Transactional
     public CandidateProfile getOrCreateProfile(UserId userId) {
         return getOrCreateProfile(userId.value());
     }
@@ -74,26 +76,36 @@ public class ProfileCommandService {
      * LMS call is outside transaction to avoid holding DB connections during external calls.
      */
     private CandidateProfile createProfileWithFallback(UUID userId) {
-        // Try to fetch from LMS first (outside transaction)
+        // M2-10: Gọi LMS HTTP bên ngoài transaction DB để không giữ kết nối Hikari trong lúc chờ HTTP
         LmsStudentDto lmsStudent = lmsProfileService.fetchStudent(userId);
 
-        CandidateProfile profile;
-        if (lmsStudent != null) {
-            profile = CandidateProfile.builder()
-                    .userId(userId)
-                    .fullName(lmsStudent.getFullName())
-                    .email(lmsStudent.getEmail())
-                    .program(lmsStudent.getProgram())
-                    .classCode(lmsStudent.getClassCode())
-                    .courseName(lmsStudent.getCourseName())
-                    .build();
-        } else {
-            // Fallback: create minimal profile with just userId
-            // This allows candidate to proceed even if LMS is down or user not in LMS yet
-            profile = lmsProfileService.createMinimalProfile(UserId.of(userId));
-        }
+        java.util.function.Supplier<CandidateProfile> persistFn = () -> {
+            Optional<CandidateProfile> raceWinner = profileRepo.findByUserId(userId);
+            if (raceWinner.isPresent()) {
+                return raceWinner.get();
+            }
+            CandidateProfile profile;
+            if (lmsStudent != null) {
+                profile = CandidateProfile.builder()
+                        .userId(userId)
+                        .fullName(lmsStudent.getFullName())
+                        .email(lmsStudent.getEmail())
+                        .program(lmsStudent.getProgram())
+                        .classCode(lmsStudent.getClassCode())
+                        .courseName(lmsStudent.getCourseName())
+                        .build();
+            } else {
+                // Fallback: create minimal profile with just userId
+                // This allows candidate to proceed even if LMS is down or user not in LMS yet
+                profile = lmsProfileService.createMinimalProfile(UserId.of(userId));
+            }
+            return profileRepo.save(profile);
+        };
 
-        return profileRepo.save(profile);
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> persistFn.get());
+        }
+        return persistFn.get();
     }
 
     @Transactional

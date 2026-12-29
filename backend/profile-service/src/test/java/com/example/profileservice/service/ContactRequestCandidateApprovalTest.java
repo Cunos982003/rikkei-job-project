@@ -144,4 +144,17 @@ class ContactRequestCandidateApprovalTest {
         // Notification client not attached in unit test -> silently no-op
         assertThat(ProfileNotificationClient.class).isNotNull();
     }
+
+    @Test
+    void hrBlockedWhenCandidateProfileIsPrivate() {
+        CandidateProfile privateProfile = CandidateProfile.builder()
+                .userId(candidateId)
+                .visibility(com.example.profileservice.common.domain.Visibility.PRIVATE)
+                .build();
+        when(profileRepo.findByUserId(candidateId)).thenReturn(Optional.of(privateProfile));
+
+        assertThatThrownBy(() -> service.requestContactAccess(companyId, hrId, candidateId, null, "Muốn liên hệ"))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(requestRepo, org.mockito.Mockito.never()).save(any());
+    }
 }

@@ -249,7 +249,9 @@ public class SystemAnnouncementService {
                 return;
             }
 
-            updateAnnouncementCompleted(announcement, sentCount);
+            int totalPersisted = notificationService.countSystemAnnouncementRecipients(announcement.getId());
+            int effectiveCount = Math.max(sentCount, totalPersisted);
+            updateAnnouncementCompleted(announcement, effectiveCount);
 
             if (auditLogClient != null) {
                 auditLogClient.recordSystemAnnouncementBatchSent(
@@ -257,7 +259,7 @@ public class SystemAnnouncementService {
                         actorId != null ? actorId : announcement.getCreatedBy(),
                         announcement.getTitle(),
                         announcement.getTargetRoles(),
-                        sentCount);
+                        effectiveCount);
             }
         } catch (Exception ex) {
             log.error("Lỗi không mong muốn khi gửi thông báo id={}: {}", announcement.getId(), ex.getMessage(), ex);
