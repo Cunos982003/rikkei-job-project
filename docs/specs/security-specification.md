@@ -8,7 +8,7 @@ Tài liệu này tổng hợp toàn bộ cơ chế bảo mật đang được th
 
 ### 1.1. JWT (`HS256`)
 - Phát hành bởi `auth-service` và xác thực đồng nhất tại `api-gateway` cùng toàn bộ 10 backend service bằng cùng khóa `JWT_SECRET`.
-- **Yêu cầu độ mạnh khóa ở production**: `JWT_SECRET` tối thiểu **32 byte** (khuyến nghị sinh bằng `openssl rand -hex 32`). `auth-service` cảnh báo/chặn khởi động nếu phát hiện khóa yếu khi bật `JWT_ENFORCE_STRONG_SECRET=true`.
+- **Yêu cầu độ mạnh khóa ở production**: `JWT_SECRET` tối thiểu **32 byte** (khuyến nghị sinh bằng `openssl rand -hex 32`). Ở cấu hình `prod`, `JWT_ENFORCE_STRONG_SECRET` mặc định là **`true`**, khiến cả `auth-service` và `api-gateway` fail-fast khi phát hiện khóa rỗng, khóa dev mặc định hoặc ngắn hơn 32 byte.
 - **Cô lập phạm vi Token (`Token Scope / Domain Separation`)**: Toàn bộ bộ giải mã JWT tại `api-gateway` và các backend microservice bắt buộc kiểm tra trường `exp`, từ chối `tokenUse != "access"` / `type != "access"` (chặn dùng `refresh`, `INTERVIEW_ROOM`, `INTERVIEW_RECORDING_STREAM` làm Bearer API token; `grafana-sso` chỉ hợp lệ trên `/api/v1/monitoring/**`) và chặn token `mustChangePassword = true` ở tất cả API nghiệp vụ (Frontend đồng thời chặn toàn bộ ProtectedRoute bằng `ForceChangePasswordModal`). Token phòng Meet và link recording được `InterviewRoomTokenService` ký tách biệt bằng `INTERVIEW_ROOM_JWT_SECRET` (hoặc khóa SHA-256 domain-separated).
 - **Fail-closed khi thiếu `role` claim**: Các bộ giải mã JWT (như `UserContextHelper` ở `learning-service`, `JwtAuthenticationFilter` ở các service) bắt buộc từ chối (`403 Forbidden` / `401 Unauthorized`) nếu token thiếu hoặc rỗng trường `role`.
 - **Tắt mật khẩu tự sinh mặc định của Spring Security**: Toàn bộ các service stateless JWT (`api-gateway`, `assessment`, `audit`, `evidence`, `job`, `notification`, `recruitment`, `ai_career_service`) đều cấu hình `@Bean UserDetailsService` fail-closed (`throw UsernameNotFoundException`), tuyệt đối không dùng tài khoản `user` + generated password mặc định.
@@ -17,7 +17,7 @@ Tài liệu này tổng hợp toàn bộ cơ chế bảo mật đang được th
 - **SSO (Nội bộ: `CANDIDATE`, `MENTOR`, `STAFF`, `ADMIN`)**: dùng vé một lần từ LMS có hiệu lực tối đa **60 giây**, lưu bảng `used_sso_tickets` để chặn replay attack.
 - **HR Account**:
   - Mật khẩu băm bằng **`BCryptPasswordEncoder`**, giới hạn tối đa **128 ký tự** trên DTO xác thực (`LoginRequest`, `ChangePasswordRequest`, `FirstTimePasswordRequest`, `ResetPasswordRequest`) để chống DoS chi phí băm.
-  - Tự động trích xuất IP đăng nhập (`LoginHistoryService`) từ phải sang trái trên `X-Forwarded-For` (bỏ qua proxy tin cậy, chặn spoof đầu chuỗi), kiểm tra xoay vòng refresh token dùng một lần, và gắn `id`/`sid` cho cookie `grafana-sso`.
+  - Tự động trích xuất IP đăng nhập (`LoginHistoryService`) từ phải sang trái trên `X-Forwarded-For` (bỏ qua proxy tin cậy, chặn spoof đầu chuỗi), xoay vòng refresh token dùng một lần (fail-closed nếu Redis lỗi khi đang xoay vòng token), gắn `id`/`sid` cho cookie `grafana-sso`, và giữ nguyên header `X-Forwarded-Proto` từ TLS proxy ngoài qua Nginx (`$forwarded_proto`) để cookie `rikkei_refresh_token` bật cờ `Secure` trên HTTPS.
   - Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên (`must_change_password`).
   - Khóa tài khoản **15 phút** sau **5 lần nhập sai** liên tiếp (`failed_attempts`, `locked_until`).
   - Liên kết quên mật khẩu lưu dạng băm trong `password_reset_tokens`, dùng một lần và hết hạn sau **30 phút**.
@@ -74,7 +74,8 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
 ## 5. Quản lý Secrets & Cấu hình Production
 
 - **Tuyệt đối không commit** `.env`, `.env.prod`, khóa API hay mật khẩu vào Git.
-- Toàn bộ biến bắt buộc ở production (`POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`, `LMS_SERVICE_KEY`, `TURN_PASSWORD`...) được khai báo cú pháp fail-fast `${VAR:?Set VAR in .env.prod}` trong [docker-compose.prod.yml](../../docker-compose.prod.yml).
+- Toàn bộ biến bắt buộc ở production (`POSTGRES_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`, `LMS_SERVICE_KEY`, `TURN_PASSWORD`...) được khai báo cú pháp fail-fast `${VAR:?Set VAR in .env.prod}` trong [docker-compose.prod.yml](../../docker-compose.prod.yml).
+- Nginx production ([frontend.prod.conf](../../infra/docker/frontend.prod.conf)) bật `server_tokens off`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN` và `CSP: frame-ancestors 'self'` (hỗ trợ nhúng Grafana cùng origin).
 - Production tắt Swagger/OpenAPI công khai (`SPRINGDOC_API_DOCS_ENABLED=false`, `SPRINGDOC_SWAGGER_UI_ENABLED=false`) và đặt `management.endpoint.health.show-details=never`.
 
 ---
