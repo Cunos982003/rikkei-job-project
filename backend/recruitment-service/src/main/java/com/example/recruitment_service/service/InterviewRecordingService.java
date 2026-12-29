@@ -179,6 +179,17 @@ public class InterviewRecordingService {
         mp4ConvertExecutor.shutdownNow();
     }
 
+    void shutdownAndAwaitExecutorsForTest() {
+        mergeExecutor.shutdownNow();
+        mp4ConvertExecutor.shutdownNow();
+        try {
+            mergeExecutor.awaitTermination(5, TimeUnit.SECONDS);
+            mp4ConvertExecutor.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public void recoverStaleProcessingRecordings() {
         if (!asyncFinalize) {
@@ -462,7 +473,7 @@ public class InterviewRecordingService {
     }
 
     private static final class LockEntry {
-        private final ReentrantLock lock = new ReentrantLock();
+        private final ReentrantLock lock = new ReentrantLock(true);
         private final AtomicInteger refs = new AtomicInteger(0);
     }
 

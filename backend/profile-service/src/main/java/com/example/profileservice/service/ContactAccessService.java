@@ -241,6 +241,12 @@ public class ContactAccessService {
         if (hrId == null) {
             throw new AccessDeniedException("Không xác định được tài khoản HR gửi yêu cầu");
         }
+        // M2-09: Không cho phép gửi yêu cầu mở liên hệ với hồ sơ đang ở chế độ PRIVATE
+        profileRepo.findByUserId(userId).ifPresent(profile -> {
+            if (profile.getVisibility() == com.example.profileservice.common.domain.Visibility.PRIVATE) {
+                throw new AccessDeniedException("Hồ sơ ứng viên đang ở chế độ riêng tư, không thể gửi yêu cầu mở liên hệ");
+            }
+        });
         // Chống gửi lặp cho chính cặp HR - ứng viên (kể cả khi đổi sang JD khác)
         Long approvedCount = requestRepo.countApprovedRequestForHr(hrId, userId);
         if (approvedCount != null && approvedCount > 0) {
@@ -330,17 +336,24 @@ public class ContactAccessService {
         return minutes + " phút";
     }
 
-    @Transactional
     public ContactResponse getContact(UUID companyId, UUID hrId, UUID userId) {
+        // M2-10: Gọi HTTP resolveAccessVia (check APPLICATION sang recruitment-service) ngoài DB transaction
         Optional<ContactAccessLog.ViaType> viaOpt = resolveAccessVia(companyId, hrId, userId);
         if (viaOpt.isEmpty()) {
             throw new ContactAccessDeniedException("CONTACT_LOCKED");
         }
 
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> loadAndLogContact(companyId, hrId, userId, viaOpt.get()));
+        }
+        return loadAndLogContact(companyId, hrId, userId, viaOpt.get());
+    }
+
+    private ContactResponse loadAndLogContact(UUID companyId, UUID hrId, UUID userId, ContactAccessLog.ViaType via) {
         CandidateProfile profile = profileRepo.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy ứng viên"));
 
-        logAccess(companyId, hrId, userId, viaOpt.get());
+        logAccess(companyId, hrId, userId, via);
 
         return ContactResponse.builder()
                 .email(profile.getEmail())

@@ -67,6 +67,12 @@ public class UserAccountAdminService {
     private InAppNotificationClient inAppNotificationClient;
     private ProfileVisibilityClient profileVisibilityClient;
     private CompanyStatusClient companyStatusClient;
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
 
     @Autowired(required = false)
     public void setCompanyStatusClient(CompanyStatusClient companyStatusClient) {
@@ -311,16 +317,22 @@ public class UserAccountAdminService {
         return toResponse(saved, null, false);
     }
 
-    @Transactional
     public AdminUserResponse unlockUser(UUID targetUserId, UUID actorId) {
-        User user = userRepository.findById(targetUserId)
+        User snapshot = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
-        if (user.getRole() == UserRole.HR && user.getCompanyId() != null
-                && companyStatusClient != null && companyStatusClient.isCompanyLocked(user.getCompanyId())) {
+        // M1-09: Kiểm tra doanh nghiệp ngoài DB transaction để không giữ connection Hikari khi chờ HTTP
+        if (snapshot.getRole() == UserRole.HR && snapshot.getCompanyId() != null
+                && companyStatusClient != null && companyStatusClient.isCompanyLocked(snapshot.getCompanyId())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Doanh nghiệp chủ quản đang bị khóa, vui lòng mở khóa doanh nghiệp trước");
         }
+        return runInTx(() -> unlockUserInTx(targetUserId, actorId));
+    }
+
+    private AdminUserResponse unlockUserInTx(UUID targetUserId, UUID actorId) {
+        User user = userRepository.findById(targetUserId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
 
         UserStatus prevStatus = user.getStatus();
         user.setStatus(UserStatus.ACTIVE);
@@ -615,6 +627,14 @@ public class UserAccountAdminService {
         } else {
             dispatch.run();
         }
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        return new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> action.get());
     }
 
     private AdminUserResponse toResponse(User user, String temporaryPassword, boolean emailSent, Instant lastLoginAt) {

@@ -56,6 +56,7 @@ public class InterviewPracticeService {
 
     private final Object[] lockStripes = initLockStripes();
     private final ConcurrentHashMap<UUID, RefCountedLock> questionLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Boolean> finishingPracticeLocks = new ConcurrentHashMap<>();
     private final InterviewPracticeRepository practiceRepository;
     private final PracticeQuestionRepository questionRepository;
     private final AiGatewayService aiGatewayService;
@@ -503,6 +504,19 @@ public class InterviewPracticeService {
     }
 
     public InterviewPracticeResponse finishPractice(UUID userId, UUID practiceId) {
+        if (finishingPracticeLocks.putIfAbsent(practiceId, Boolean.TRUE) != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Phiên luyện phỏng vấn đang được tổng kết, vui lòng chờ trong giây lát");
+        }
+        try {
+            return doFinishPractice(userId, practiceId);
+        } finally {
+            finishingPracticeLocks.remove(practiceId);
+        }
+    }
+
+    private InterviewPracticeResponse doFinishPractice(UUID userId, UUID practiceId) {
         record SummaryInput(InterviewPracticeResponse doneIfFinished, double overallScore, String historyText) {}
         SummaryInput input = runInTx(() -> {
             InterviewPractice practice = practiceRepository.findByIdAndUserId(practiceId, userId)
@@ -558,10 +572,26 @@ public class InterviewPracticeService {
             if (practice.getStatus() == PracticeStatus.DONE) {
                 return InterviewPracticeResponse.from(practice);
             }
+            int updated = practiceRepository.markDoneIfInProgress(
+                    practiceId,
+                    userId,
+                    PracticeStatus.IN_PROGRESS,
+                    PracticeStatus.DONE,
+                    overallScore,
+                    summary);
+            if (updated == 0 && txTemplate != null) {
+                InterviewPractice latest = practiceRepository.findByIdAndUserId(practiceId, userId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên luyện phỏng vấn"));
+                if (latest.getStatus() == PracticeStatus.DONE) {
+                    return InterviewPracticeResponse.from(latest);
+                }
+            }
             practice.setStatus(PracticeStatus.DONE);
             practice.setOverallScore(overallScore);
             practice.setSummary(summary);
-            return InterviewPracticeResponse.from(practiceRepository.save(practice));
+            return txTemplate == null
+                    ? InterviewPracticeResponse.from(practiceRepository.save(practice))
+                    : InterviewPracticeResponse.from(practice);
         });
 
         if (notificationClient != null && userId != null) {

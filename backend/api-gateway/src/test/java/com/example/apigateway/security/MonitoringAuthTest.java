@@ -115,4 +115,23 @@ class MonitoringAuthTest {
                 .contains("Max-Age=0")
                 .contains("Path=/grafana");
     }
+
+    @Test
+    void prodProfileRejectsDefaultOrShortJwtSecretWhenEnforced() {
+        org.springframework.mock.env.MockEnvironment prodEnv = new org.springframework.mock.env.MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                SecurityConfig.validateGatewaySecretIfProd(
+                        prodEnv,
+                        "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970",
+                        true));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                SecurityConfig.validateGatewaySecretIfProd(prodEnv, "too-short", true));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() ->
+                SecurityConfig.validateGatewaySecretIfProd(
+                        prodEnv,
+                        "StrongGatewayProdKey2026_Minimum32BytesRequired!",
+                        true));
+    }
 }

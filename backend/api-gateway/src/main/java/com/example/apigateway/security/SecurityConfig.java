@@ -11,6 +11,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -30,15 +31,20 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+    private static final String DEFAULT_DEV_SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+
     @Bean
     SecurityFilterChain gatewaySecurity(HttpSecurity http, StringRedisTemplate redis,
+            Environment environment,
             ObjectProvider<MeterRegistry> meterRegistryProvider,
             GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor,
             @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.enforce-strong-secret:true}") boolean enforceStrongSecret,
             @Value("${app.gateway.rate-limit-per-minute}") int limit,
             @Value("${app.gateway.auth-rate-limit-per-minute:20}") int authRateLimit,
             @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen,
             @Value("${app.gateway.auth-fallback-rate-limit-per-minute:10}") int authFallbackLimit) throws Exception {
+        validateGatewaySecretIfProd(environment, secret, enforceStrongSecret);
         MeterRegistry meterRegistry = meterRegistryProvider.getIfAvailable();
         JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret, redis, meterRegistry);
         MaintenanceModeFilter maintenanceMode = new MaintenanceModeFilter(redis);
@@ -204,6 +210,19 @@ public class SecurityConfig {
             return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
         } catch (UnknownHostException ex) {
             return false;
+        }
+    }
+
+    static void validateGatewaySecretIfProd(Environment environment, String secret, boolean enforceStrongSecret) {
+        if (environment == null || !environment.matchesProfiles("prod") || !enforceStrongSecret) {
+            return;
+        }
+        String safeSecret = secret == null ? "" : secret.trim();
+        if (safeSecret.isEmpty()
+                || DEFAULT_DEV_SECRET.equals(safeSecret)
+                || safeSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException(
+                    "JWT_SECRET không được để trống, dùng khóa dev mặc định hoặc ngắn hơn 32 byte trong môi trường production.");
         }
     }
 

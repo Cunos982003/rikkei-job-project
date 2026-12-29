@@ -198,6 +198,7 @@ services:
       MINIO_SECURE: ${MINIO_SECURE:-false}
       MINIO_VERIFY_BUCKET_ON_STARTUP: "true"
       APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
       APP_UPLOAD_DIR: /app/uploads
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318

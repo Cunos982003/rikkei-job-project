@@ -152,4 +152,35 @@ class SystemAnnouncementServiceTest {
         when(announcementRepository.markStuckSendingAsFailed(any(), any(), anyString())).thenReturn(3);
         assertEquals(3, service.recoverStuckAnnouncements());
     }
+
+    @Test
+    void retryAnnouncement_preservesCumulativeCountFromPreviousPartialSend() {
+        UUID id = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        SystemAnnouncement failedEntity = SystemAnnouncement.builder()
+                .id(id)
+                .title("Nhắc nhở")
+                .content("Chi tiết")
+                .targetRoles("HR")
+                .createdBy(adminId)
+                .status(SystemAnnouncement.AnnouncementStatus.FAILED)
+                .recipientCount(0)
+                .build();
+
+        List<AuthServiceClient.ActiveUserRecipient> page = List.of(
+                new AuthServiceClient.ActiveUserRecipient("u-1", "HR"),
+                new AuthServiceClient.ActiveUserRecipient("u-2", "HR"),
+                new AuthServiceClient.ActiveUserRecipient("u-3", "HR"));
+
+        when(announcementRepository.findById(id)).thenReturn(Optional.of(failedEntity));
+        when(announcementRepository.markSendingIfRetryable(eq(id), any(), any())).thenReturn(1);
+        when(announcementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(authServiceClient.getActiveUsersByRolesPage(Set.of("HR"), 0, 500)).thenReturn(page);
+        when(notificationService.createSystemAnnouncementBatch(eq(id), anyString(), anyString(), eq(page))).thenReturn(1);
+        when(notificationService.countSystemAnnouncementRecipients(id)).thenReturn(3);
+
+        SystemAnnouncementDto retried = service.retryAnnouncement(id, adminId);
+        assertEquals("SENT", retried.status());
+        assertEquals(3, retried.recipientCount());
+    }
 }

@@ -94,4 +94,18 @@ class LoginHistoryServiceTest {
         verify(loginHistoryRepository).saveAndFlush(captor.capture());
         assertEquals("198.51.100.42", captor.getValue().getIpAddress());
     }
+
+    @Test
+    void recordSuccess_walksXForwardedForRightToLeftAndIgnoresSpoofedLeftmostIp() {
+        UUID userId = UUID.randomUUID();
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("172.18.0.5");
+        req.addHeader("X-Forwarded-For", "1.1.1.1, 203.0.113.45, 10.0.0.12");
+
+        loginHistoryService.recordSuccess(userId, "user@test.vn", req);
+
+        ArgumentCaptor<LoginHistory> captor = ArgumentCaptor.forClass(LoginHistory.class);
+        verify(loginHistoryRepository).saveAndFlush(captor.capture());
+        assertEquals("203.0.113.45", captor.getValue().getIpAddress());
+    }
 }

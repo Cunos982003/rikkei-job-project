@@ -60,7 +60,7 @@ public class MentorJdEvaluationService {
     @Autowired(required = false)
     private JwtTokenProvider jwtTokenProvider;
 
-    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}")
+    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
     private String internalServiceToken;
 
     public MentorJdEvaluationService(

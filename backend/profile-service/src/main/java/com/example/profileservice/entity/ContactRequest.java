@@ -60,6 +60,11 @@ public class ContactRequest {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    @Version
+    @Builder.Default
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
+
     public enum ContactRequestStatus {
         PENDING, APPROVED, REJECTED
     }

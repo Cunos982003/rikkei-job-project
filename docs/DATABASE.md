@@ -14,12 +14,12 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | # | Database | Service sở hữu | Migrations | Số bảng | Số FK | Nhóm nghiệp vụ chính |
 |---:|---|---|---:|---:|---:|---|
 | 1 | `auth_db` | `auth-service` (`:8081`) | 11 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
-| 2 | `profile_db` | `profile-service` (`:8082`) | 25 | 21 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, outbox GDPR, đồng bộ nguồn ngoài |
+| 2 | `profile_db` | `profile-service` (`:8082`) | 26 | 21 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, outbox GDPR, đồng bộ nguồn ngoài |
 | 3 | `evidence_db` | `evidence-service` (`:8083`) | 8 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 11 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
 | 5 | `job_db` | `job-service` (`:8085`) | 25 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
 | 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 22 | 17 | 8 | Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
-| 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
+| 7 | `notification_db` | `notification-service` (`:8087`) | 7 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống (`@Version`), mẫu email |
 | 8 | `audit_db` | `audit-service` (`:8088`) | 3 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 7 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
 | 10 | `ai_db` | `ai_career_service` (`:8090`) | 10 | 11 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày (chat/CV/luyện PV bất biến), cấu hình & log AI |
@@ -311,14 +311,17 @@ erDiagram
     contact_requests {
         uuid id PK
         uuid company_id
+        uuid hr_id
         uuid user_id
         uuid job_id
         text reason
+        text reject_reason
         varchar status
         uuid reviewed_by
         timestamptz reviewed_at
         timestamptz created_at
         timestamptz updated_at
+        bigint version
     }
     contact_access_logs {
         uuid id PK
@@ -1145,7 +1148,7 @@ erDiagram
 ### 3.7. `notification_db` (`notification-service` `:8087`)
 
 - **Phạm vi**: Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email.
-- **Thống kê**: `3` bảng · `0` khóa ngoại vật lý · `5` Flyway migrations.
+- **Thống kê**: `3` bảng · `0` khóa ngoại vật lý · `7` Flyway migrations *(gồm `V6__cleanup_duplicate_index_and_announcement_recovery.sql` và `V7__system_announcement_version.sql` bổ sung `@Version`)*.
 
 ```mermaid
 erDiagram
@@ -1174,6 +1177,7 @@ erDiagram
         timestamptz sent_at
         timestamptz completed_at
         text error_message
+        bigint version
     }
     email_templates {
         varchar code PK
