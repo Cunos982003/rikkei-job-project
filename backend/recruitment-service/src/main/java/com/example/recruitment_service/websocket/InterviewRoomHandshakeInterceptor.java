@@ -2,6 +2,7 @@ package com.example.recruitment_service.websocket;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +17,7 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
+import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.security.InterviewRoomTokenService;
 import com.example.recruitment_service.security.InterviewRoomTokenService.RoomTokenPayload;
@@ -33,6 +35,12 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
 
     private final InterviewRoomTokenService roomTokenService;
     private final InterviewScheduleRepository scheduleRepository;
+    private JobServiceClient jobServiceClient;
+
+    @Autowired(required = false)
+    public void setJobServiceClient(JobServiceClient jobServiceClient) {
+        this.jobServiceClient = jobServiceClient;
+    }
 
     public InterviewRoomHandshakeInterceptor(InterviewRoomTokenService roomTokenService) {
         this(roomTokenService, null);
@@ -88,12 +96,28 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
                 return false;
             }
             if (scheduleRepository != null) {
-                var scheduleOpt = scheduleRepository.findById(payload.scheduleId());
+                var scheduleOpt = scheduleRepository.findWithDetailsById(payload.scheduleId())
+                        .or(() -> scheduleRepository.findById(payload.scheduleId()));
                 if (scheduleOpt.isPresent()) {
-                    InterviewScheduleStatus status = scheduleOpt.get().getStatus();
+                    var schedule = scheduleOpt.get();
+                    InterviewScheduleStatus status = schedule.getStatus();
                     if (status == InterviewScheduleStatus.DONE || status == InterviewScheduleStatus.CANCELLED) {
                         response.setStatusCode(HttpStatus.CONFLICT);
                         return false;
+                    }
+                    if (jobServiceClient != null
+                            && schedule.getRound() != null
+                            && schedule.getRound().getRecruitment() != null
+                            && schedule.getRound().getRecruitment().getJob_id() != null) {
+                        UUID jobId = schedule.getRound().getRecruitment().getJob_id();
+                        JobServiceClient.JobDetails job =
+                                JobServiceClient.getJobInternalFailOpen(jobServiceClient, jobId);
+                        if (job != null
+                                && ("CLOSED".equalsIgnoreCase(job.status())
+                                || "EXPIRED".equalsIgnoreCase(job.status()))) {
+                            response.setStatusCode(HttpStatus.CONFLICT);
+                            return false;
+                        }
                     }
                 }
             }

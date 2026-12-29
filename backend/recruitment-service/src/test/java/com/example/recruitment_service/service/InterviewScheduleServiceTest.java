@@ -1298,6 +1298,22 @@ class InterviewScheduleServiceTest {
         assertEquals("CLOSED", history.get(0).jobStatus());
     }
 
+    @Test
+    void pickSlotFailsClosedWhenJobServiceUnavailable() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(5, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(jobServiceClient.getJobInternal(JOB_ID))
+                .thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Unavailable", "SERVICE_UNAVAILABLE"));
+
+        ApiException ex = assertThrows(
+                ApiException.class,
+                () -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, null, null, null));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
+        verify(scheduleRepository, never()).save(any());
+    }
+
     private InterviewSlotInput slotInput(long plusStartHours, long plusEndHours) {
         return new InterviewSlotInput(
                 FIXED_NOW.plus(plusStartHours, ChronoUnit.HOURS),

@@ -287,4 +287,35 @@ class ComplaintExecutionAndPrivateLockTest {
         assertDoesNotThrow(() -> executionService.validateCandidateEligibility(
                 replacementUserId, "IOC-2026-B1", jobId, null));
     }
+
+    @Test
+    void getEnrolledInternsDetail_usesBatchSummariesWithoutNPlusOneGetSkills() {
+        Job job = new Job();
+        job.setId(jobId);
+        job.setCompanyId(companyId);
+        job.setTitle("Private IOC");
+        job.setVisibility(JobVisibility.PRIVATE);
+        job.setStatus(JobStatus.APPROVED);
+        job.setOwnerHrId(hrId);
+
+        JobEnrolledCandidate row = new JobEnrolledCandidate();
+        row.setJobId(jobId);
+        row.setUserId(violatingUserId);
+        row.setCandidateName("Sinh viên A");
+        row.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(enrolledRepository.findByJobIdOrderByEnrolledAtAsc(jobId)).thenReturn(List.of(row));
+        when(iocSyncClient.getCandidatesBatch(List.of(violatingUserId))).thenReturn(Map.of());
+        when(candidateSkillClient.getBatchSummaries(List.of(violatingUserId))).thenReturn(List.of(
+                new com.example.jobservice.match.dto.CandidateSummaryDto(
+                        violatingUserId, "Sinh viên A", "Intern", null, "SE", 0, List.of())));
+
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.vn", "Staff", "STAFF", null, false, null);
+        var detail = executionService.getEnrolledInternsDetail(jobId, staff);
+
+        assertEquals(1, detail.interns().size());
+        verify(candidateSkillClient, times(1)).getBatchSummaries(List.of(violatingUserId));
+        verify(candidateSkillClient, never()).getSkills(any());
+    }
 }

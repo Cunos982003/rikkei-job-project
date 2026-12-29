@@ -52,6 +52,9 @@ public class ProfileCommandService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private FileOwnershipService fileOwnershipService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GdprErasureOutboxService gdprErasureOutboxService;
+
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
 
@@ -129,7 +132,7 @@ public class ProfileCommandService {
             failedServices.add("auth-service");
         }
 
-        // 2. Collect file URLs and erase all profile-db tables in a short DB transaction
+        // 2. Collect file URLs and erase all profile-db tables + enqueue GDPR outbox in one atomic local TX
         java.util.List<String> fileUrls = new java.util.ArrayList<>();
         Runnable dbErasure = () -> {
             profileRepo.findByUserId(userId).ifPresent(p -> {
@@ -143,25 +146,30 @@ public class ProfileCommandService {
                         "SELECT m.url FROM portfolio_media m JOIN portfolio_projects p ON p.id = m.project_id WHERE p.user_id = ? AND m.url IS NOT NULL",
                         userId);
                 collectFileUrlsQuietly(fileUrls, "SELECT file_url FROM certificates WHERE user_id = ? AND file_url IS NOT NULL", userId);
+                collectFileUrlsQuietly(fileUrls, "SELECT storage_path FROM files WHERE user_id = ? AND storage_path IS NOT NULL", userId);
 
-                safeJdbcUpdate("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
-                safeJdbcUpdate("DELETE FROM cvs WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
-                safeJdbcUpdate("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM certificates WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM educations WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM internship_tasks WHERE internship_id IN (SELECT id FROM internships WHERE user_id = ?)", userId);
-                safeJdbcUpdate("DELETE FROM internships WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM manual_overrides WHERE record_id IN (SELECT id FROM external_records WHERE user_id = ?)", userId);
-                safeJdbcUpdate("DELETE FROM external_records WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM contact_requests WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM contact_access_logs WHERE user_id = ? OR hr_id = ?", userId, userId);
-                safeJdbcUpdate("DELETE FROM mentor_candidate_assignments WHERE candidate_user_id = ? OR mentor_id = ?", userId, userId);
-                safeJdbcUpdate("DELETE FROM profile_reviews WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM profile_edits WHERE user_id = ?", userId);
-                safeJdbcUpdate("DELETE FROM files WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
+                executeErasureSql("DELETE FROM cvs WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
+                executeErasureSql("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM certificates WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM educations WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM internship_tasks WHERE internship_id IN (SELECT id FROM internships WHERE user_id = ?)", userId);
+                executeErasureSql("DELETE FROM internships WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM manual_overrides WHERE record_id IN (SELECT id FROM external_records WHERE user_id = ?)", userId);
+                executeErasureSql("DELETE FROM external_records WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM sync_runs WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM contact_requests WHERE user_id = ? OR hr_id = ?", userId, userId);
+                executeErasureSql("DELETE FROM contact_access_logs WHERE user_id = ? OR hr_id = ?", userId, userId);
+                executeErasureSql("DELETE FROM mentor_candidate_assignments WHERE candidate_user_id = ? OR mentor_id = ?", userId, userId);
+                executeErasureSql("DELETE FROM profile_reviews WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM profile_edits WHERE user_id = ?", userId);
+                executeErasureSql("DELETE FROM files WHERE user_id = ?", userId);
             }
             profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
+            if (gdprErasureOutboxService != null && gdprErasureClient != null) {
+                gdprErasureOutboxService.enqueueInitialJob(userId, gdprErasureClient.allDownstreamServiceNames());
+            }
         };
         if (transactionTemplate != null) {
             transactionTemplate.executeWithoutResult(status -> dbErasure.run());
@@ -173,6 +181,12 @@ public class ProfileCommandService {
         deleteStoredFilesBestEffort(fileUrls);
         if (gdprErasureClient != null) {
             failedServices.addAll(gdprErasureClient.eraseAllDownstream(userId));
+            if (gdprErasureOutboxService != null) {
+                gdprErasureOutboxService.markOutcome(
+                        userId,
+                        failedServices,
+                        failedServices.isEmpty() ? null : "Downstream failure: " + String.join(", ", failedServices));
+            }
         } else {
             if (assessmentServiceClient != null) {
                 assessmentServiceClient.eraseUserAssessmentData(userId);
@@ -188,21 +202,39 @@ public class ProfileCommandService {
         if (!failedServices.isEmpty()) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_GATEWAY,
-                    "Xóa dữ liệu cục bộ đã xong nhưng đồng bộ GDPR thất bại tại: " + String.join(", ", failedServices));
+                    "Xóa dữ liệu cục bộ đã xong và đã đưa vào hàng đợi tự đồng bộ lại GDPR tại: "
+                            + String.join(", ", failedServices));
         }
     }
 
     private void collectFileUrlsQuietly(java.util.List<String> target, String sql, UUID userId) {
         try {
             target.addAll(jdbcTemplate.queryForList(sql, String.class, userId));
-        } catch (Exception ignored) {
+        } catch (org.springframework.jdbc.BadSqlGrammarException ignored) {
+            // Bỏ qua trong môi trường H2 unit test không chạy Flyway đầy đủ
         }
     }
 
-    private void safeJdbcUpdate(String sql, Object... args) {
+    private void executeErasureSql(String sql, Object... args) {
         try {
             jdbcTemplate.update(sql, args);
-        } catch (Exception ignored) {
+        } catch (org.springframework.jdbc.BadSqlGrammarException ex) {
+            // Chỉ bỏ qua khi bảng không tồn tại ở H2 test (vd SQL-only tables); lỗi DB thật phải throw để rollback
+            java.sql.SQLException sqlEx = ex.getSQLException();
+            String sqlState = sqlEx != null ? sqlEx.getSQLState() : null;
+            String causeMsg = ex.getMostSpecificCause() != null && ex.getMostSpecificCause().getMessage() != null
+                    ? ex.getMostSpecificCause().getMessage().toLowerCase(java.util.Locale.ROOT)
+                    : "";
+            String rawMsg = ex.getMessage() != null ? ex.getMessage().toLowerCase(java.util.Locale.ROOT) : "";
+            boolean missingTable = "42S02".equals(sqlState)
+                    || "42P01".equals(sqlState)
+                    || causeMsg.contains("not found")
+                    || causeMsg.contains("does not exist")
+                    || rawMsg.contains("not found")
+                    || rawMsg.contains("does not exist");
+            if (!missingTable) {
+                throw ex;
+            }
         }
     }
 
@@ -221,16 +253,25 @@ public class ProfileCommandService {
                 continue;
             }
             try {
-                if (trimmed.startsWith("/api/v1/files/minio/")) {
-                    String storedName = trimmed.substring("/api/v1/files/minio/".length());
+                if (trimmed.startsWith("/api/v1/files/minio/") || trimmed.startsWith("minio/")) {
+                    String storedName = trimmed.startsWith("/api/v1/files/minio/")
+                            ? trimmed.substring("/api/v1/files/minio/".length())
+                            : trimmed.substring("minio/".length());
                     if (!storedName.contains("..") && minioFileUploadService != null) {
                         minioFileUploadService.delete(storedName);
                     }
-                } else if (trimmed.startsWith("/api/v1/files/") || trimmed.startsWith("/files/")) {
-                    String storedName = trimmed.startsWith("/api/v1/files/")
-                            ? trimmed.substring("/api/v1/files/".length())
-                            : trimmed.substring("/files/".length());
-                    if (!storedName.contains("..") && !storedName.contains("/")) {
+                } else {
+                    String storedName;
+                    if (trimmed.startsWith("/api/v1/files/")) {
+                        storedName = trimmed.substring("/api/v1/files/".length());
+                    } else if (trimmed.startsWith("/files/")) {
+                        storedName = trimmed.substring("/files/".length());
+                    } else if (!trimmed.contains("://") && !trimmed.startsWith("/")) {
+                        storedName = trimmed;
+                    } else {
+                        storedName = null;
+                    }
+                    if (storedName != null && !storedName.contains("..") && !storedName.contains("/")) {
                         java.nio.file.Path target = baseDir.resolve(storedName).normalize();
                         if (target.startsWith(baseDir)) {
                             java.nio.file.Files.deleteIfExists(target);

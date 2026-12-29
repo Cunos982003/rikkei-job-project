@@ -73,6 +73,9 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class InterviewRecordingService {
     private static final long CHUNK_SIZE = 2L * 1024L * 1024L;
+    private static final int MAX_SEGMENT_INDEX = 2000;
+    private static final long MAX_SEGMENT_BYTES = 200L * 1024L * 1024L;
+    private static final long MAX_TOTAL_RECORDING_BYTES = 2L * 1024L * 1024L * 1024L;
     private static final long FFMPEG_TIMEOUT_MINUTES = 20L;
     private static final long MP4_DOWNLOAD_WAIT_SECONDS = 20L;
     private static final long MIN_USABLE_DISK_BYTES = 100L * 1024L * 1024L;
@@ -365,11 +368,19 @@ public class InterviewRecordingService {
             int segmentIndex,
             MultipartFile file,
             UserPrincipal actor) {
-        if (segmentIndex < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "segmentIndex must be non-negative");
+        if (segmentIndex < 0 || segmentIndex > MAX_SEGMENT_INDEX) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "segmentIndex must be between 0 and " + MAX_SEGMENT_INDEX);
         }
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Recording segment file is required");
+        }
+        if (file.getSize() > MAX_SEGMENT_BYTES) {
+            throw new ApiException(
+                    HttpStatus.PAYLOAD_TOO_LARGE,
+                    "Kích thước đoạn video vượt quá giới hạn tối đa " + (MAX_SEGMENT_BYTES / (1024 * 1024)) + " MB",
+                    "SEGMENT_TOO_LARGE");
         }
         InterviewSchedule authorizedSchedule = requireCompanyHrSchedule(scheduleId, actor, true);
 
@@ -383,9 +394,29 @@ public class InterviewRecordingService {
                         "Bản ghi phỏng vấn đang được xử lý ghép video, không thể tải thêm đoạn mới",
                         "RECORDING_PROCESSING");
             }
+            if (segmentIndex == 0 && !hasEbmlMagicBytes(file)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Định dạng video ghi hình không hợp lệ (yêu cầu luồng WebM/EBML chuẩn)",
+                        "INVALID_RECORDING_FORMAT");
+            }
 
             Path tmpDir = resolveScheduleTmpDir(scheduleId);
             Files.createDirectories(tmpDir);
+            List<Path> existingSegments = listSegmentFiles(tmpDir);
+            long existingTotalBytes = 0L;
+            String targetFilename = String.format("segment-%05d.webm", segmentIndex);
+            for (Path existing : existingSegments) {
+                if (!targetFilename.equals(existing.getFileName().toString())) {
+                    existingTotalBytes += Files.size(existing);
+                }
+            }
+            if (existingTotalBytes + file.getSize() > MAX_TOTAL_RECORDING_BYTES) {
+                throw new ApiException(
+                        HttpStatus.PAYLOAD_TOO_LARGE,
+                        "Tổng dung lượng bản ghi phỏng vấn vượt quá giới hạn 2 GB",
+                        "RECORDING_TOO_LARGE");
+            }
             long usableSpace = Files.getFileStore(tmpDir).getUsableSpace();
             if (usableSpace < MIN_USABLE_DISK_BYTES) {
                 throw new ApiException(
@@ -395,8 +426,7 @@ public class InterviewRecordingService {
             if (usableSpace < WARN_USABLE_DISK_BYTES) {
                 log.warn("Low disk space in recording directory ({} MB remaining)", usableSpace / (1024 * 1024));
             }
-            String filename = String.format("segment-%05d.webm", segmentIndex);
-            Path target = tmpDir.resolve(filename).normalize();
+            Path target = tmpDir.resolve(targetFilename).normalize();
             if (!target.startsWith(tmpDir)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid segment path");
             }
@@ -1364,7 +1394,9 @@ public class InterviewRecordingService {
                         ffmpegBin,
                         "-nostdin",
                         "-y",
+                        "-protocol_whitelist", "file",
                         "-fflags", "+genpts",
+                        "-f", "matroska,webm",
                         "-i", validWebmSegments.get(0).toAbsolutePath().toString(),
                         "-avoid_negative_ts", "make_zero",
                         "-c", "copy",
@@ -1376,6 +1408,7 @@ public class InterviewRecordingService {
                         ffmpegBin,
                         "-nostdin",
                         "-y",
+                        "-protocol_whitelist", "file",
                         "-fflags", "+genpts",
                         "-f", "concat",
                         "-safe", "0",
@@ -1447,7 +1480,9 @@ public class InterviewRecordingService {
                             ffmpegBin,
                             "-nostdin",
                             "-y",
+                            "-protocol_whitelist", "file",
                             "-fflags", "+genpts",
+                            "-f", "matroska,webm",
                             "-i", seg.toAbsolutePath().toString(),
                             "-avoid_negative_ts", "make_zero",
                             "-c", "copy",
@@ -1477,6 +1512,7 @@ public class InterviewRecordingService {
                     ffmpegBin,
                     "-nostdin",
                     "-y",
+                    "-protocol_whitelist", "file",
                     "-fflags", "+genpts",
                     "-f", "concat",
                     "-safe", "0",
@@ -1603,6 +1639,8 @@ public class InterviewRecordingService {
             ProcessBuilder pb = new ProcessBuilder(
                     ffprobeBin,
                     "-v", "error",
+                    "-protocol_whitelist", "file",
+                    "-f", "matroska,webm",
                     "-show_entries", "stream=codec_type,codec_name,width,height,sample_rate,channels",
                     "-of", "compact=p=0:nk=0",
                     videoFile.toAbsolutePath().toString());
@@ -1801,6 +1839,7 @@ public class InterviewRecordingService {
                     ffmpegBin,
                     "-nostdin",
                     "-y",
+                    "-protocol_whitelist", "file",
                     "-f", "concat",
                     "-safe", "0",
                     "-i", concatList.toAbsolutePath().toString(),
@@ -1836,6 +1875,10 @@ public class InterviewRecordingService {
         command.add(ffmpegBin);
         command.add("-nostdin");
         command.add("-y");
+        command.add("-protocol_whitelist");
+        command.add("file,lavfi");
+        command.add("-f");
+        command.add("matroska,webm");
         command.add("-i");
         command.add(inputSeg.toAbsolutePath().toString());
         boolean hasAudio = info == null || info.hasAudio();
@@ -1954,14 +1997,32 @@ public class InterviewRecordingService {
         if (jobServiceClient != null && schedule.getRound().getRecruitment().getJob_id() != null) {
             UUID jobId = schedule.getRound().getRecruitment().getJob_id();
             JobServiceClient.JobDetails job = rejectClosedJob
-                    ? JobServiceClient.getJobInternalFailOpen(jobServiceClient, jobId)
-                    : jobServiceClient.getJobInternal(jobId);
-            JobServiceClient.verifyHrCanAccessJob(job, actor);
+                    ? jobServiceClient.getJobInternal(jobId)
+                    : JobServiceClient.getJobInternalFailOpen(jobServiceClient, jobId);
+            if (job != null) {
+                JobServiceClient.verifyHrCanAccessJob(job, actor);
+            }
             if (rejectClosedJob) {
                 JobServiceClient.ensureJobNotClosed(job);
             }
         }
         return schedule;
+    }
+
+    static boolean hasEbmlMagicBytes(MultipartFile file) {
+        if (file == null) {
+            return false;
+        }
+        try (InputStream in = file.getInputStream()) {
+            byte[] header = in.readNBytes(4);
+            return header.length == 4
+                    && (header[0] & 0xFF) == 0x1A
+                    && (header[1] & 0xFF) == 0x45
+                    && (header[2] & 0xFF) == 0xDF
+                    && (header[3] & 0xFF) == 0xA3;
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     private Path resolveScheduleTmpDir(UUID scheduleId) {

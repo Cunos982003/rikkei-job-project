@@ -61,6 +61,24 @@ public class GdprErasureClient {
         return invokeDelete("auth-service", authServiceUrl + "/api/v1/auth/internal/{userId}/erasure", userId);
     }
 
+    public List<String> allDownstreamServiceNames() {
+        List<String> all = new ArrayList<>();
+        all.add("auth-service");
+        all.addAll(downstreamErasureEndpoints.keySet());
+        return all;
+    }
+
+    public boolean eraseDownstreamService(String serviceName, UUID userId) {
+        if (userId == null || serviceName == null) {
+            return false;
+        }
+        String endpoint = downstreamErasureEndpoints.get(serviceName);
+        if (endpoint == null) {
+            return true;
+        }
+        return invokeDelete(serviceName, endpoint, userId);
+    }
+
     public List<String> eraseAllDownstream(UUID userId) {
         List<String> failed = new ArrayList<>();
         if (userId == null) {

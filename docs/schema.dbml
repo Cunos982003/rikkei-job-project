@@ -99,6 +99,7 @@ TableGroup profile_db [color: #0D9488] {
   profile_db.manual_overrides
   profile_db.cvs
   profile_db.cv_sections
+  profile_db.gdpr_erasure_jobs
 }
 
 Table profile_db.internships {
@@ -338,6 +339,17 @@ Table profile_db.cv_sections {
   sort_order int [not null]
   item_ids jsonb [not null]
   included boolean [not null]
+}
+
+Table profile_db.gdpr_erasure_jobs {
+  user_id uuid [pk]
+  status varchar(32) [not null]
+  pending_services text
+  last_error text
+  attempts int [not null]
+  next_retry_at timestamptz [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
 }
 
 Ref: profile_db.internship_tasks.internship_id > profile_db.internships.id
