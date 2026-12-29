@@ -8,8 +8,12 @@ import com.example.ai_career_service.provider.MockProvider;
 import com.example.ai_career_service.provider.OpenAIProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -23,9 +27,37 @@ public class AIProviderConfiguration {
         return new ObjectMapper();
     }
 
-    @Bean(destroyMethod = "shutdown")
-    ExecutorService aiExecutor() {
-        return Executors.newFixedThreadPool(16);
+    @Bean(name = "aiChatExecutor", destroyMethod = "shutdown")
+    ExecutorService aiChatExecutor() {
+        return new ThreadPoolExecutor(
+                8,
+                16,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(64),
+                namedThreadFactory("ai-chat-"),
+                new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    @Bean(name = "aiRecommendationExecutor", destroyMethod = "shutdown")
+    ExecutorService aiRecommendationExecutor() {
+        return new ThreadPoolExecutor(
+                4,
+                8,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(64),
+                namedThreadFactory("ai-recommend-"),
+                new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
+    private static ThreadFactory namedThreadFactory(String prefix) {
+        AtomicInteger seq = new AtomicInteger(1);
+        return runnable -> {
+            Thread thread = new Thread(runnable, prefix + seq.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 
     @Bean
@@ -40,8 +72,16 @@ public class AIProviderConfiguration {
             @Value("${app.ai.claude.api-key:}") String claudeKey,
             @Value("${app.ai.claude.endpoint:https://api.anthropic.com/v1/messages}") String claudeEndpoint,
             @Value("${app.ai.claude.model:claude-3-5-haiku-latest}") String claudeModel) {
-        String resolvedGeminiEndpoint = (geminiModel != null && !geminiModel.isBlank() && geminiEndpoint != null && geminiEndpoint.contains("/models/"))
-                ? geminiEndpoint.replaceAll("/models/[^:]+:", "/models/" + Matcher.quoteReplacement(geminiModel.trim()) + ":")
+        String sanitizedGeminiModel = geminiModel != null ? geminiModel.trim() : "";
+        if (!sanitizedGeminiModel.isEmpty()
+                && (sanitizedGeminiModel.contains("..")
+                || !GeminiProvider.SAFE_MODEL_NAME_PATTERN.matcher(sanitizedGeminiModel).matches())) {
+            throw new IllegalArgumentException("Invalid default Gemini model name: " + sanitizedGeminiModel);
+        }
+        String resolvedGeminiEndpoint = (!sanitizedGeminiModel.isEmpty()
+                && geminiEndpoint != null
+                && geminiEndpoint.contains("/models/"))
+                ? geminiEndpoint.replaceAll("/models/[^:]+:", "/models/" + Matcher.quoteReplacement(sanitizedGeminiModel) + ":")
                 : geminiEndpoint;
         return new AIProviderRegistry(Map.of(
                 "mock", new MockProvider(),

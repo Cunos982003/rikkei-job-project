@@ -184,4 +184,34 @@ describe("HrJobFormPage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lưu thay đổi/i })).not.toBeInTheDocument();
   });
+
+  it("locks editing inputs and hides submit buttons when JD status is EXPIRED", async () => {
+    vi.spyOn(hrJobsApi, "getJob").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: {
+        id: "job-expired-1",
+        title: "Java Backend Đã Hết Hạn",
+        position: "Backend Developer",
+        level: "JUNIOR",
+        type: "FULLTIME",
+        quantity: 2,
+        workMode: "ONSITE",
+        deadline: "2026-01-01",
+        status: "EXPIRED",
+        visibility: "PUBLIC",
+        skills: [],
+        updatedAt: "2026-12-22T00:00:00Z",
+      },
+      timestamp: new Date().toISOString(),
+    });
+
+    renderHrJobForm("/hr/jobs/job-expired-1/edit");
+
+    expect(await screen.findByText("Tin tuyển dụng đã hết hạn")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Tiêu đề tin tuyển dụng/i)).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Lưu nháp/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Gửi duyệt/i })).not.toBeInTheDocument();
+  });
 });

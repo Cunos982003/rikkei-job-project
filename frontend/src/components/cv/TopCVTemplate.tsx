@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Phone, Calendar, Mail, Globe, MapPin, FileText } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { resolveAssetUrl } from "../../api/client";
+import { toSafeExternalUrl } from "../../utils/jobSafety";
 import type {
   ProfileHeader,
   SectionPreviewData,
@@ -440,34 +441,42 @@ export function TopCVTemplate({
                             {proj.name && proj.name !== roleHeading && (
                               <p className="font-semibold text-[#222222]">{proj.name}</p>
                             )}
-                            {proj.repoUrl && (
-                              <p className="text-[11.5px] break-all">
-                                <span className="font-semibold">Link Project: </span>
-                                <a
-                                  href={proj.repoUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-[#55403E] underline"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  {proj.repoUrl}
-                                </a>
-                              </p>
-                            )}
-                            {proj.demoUrl && (
-                              <p className="text-[11.5px] break-all">
-                                <span className="font-semibold">Demo: </span>
-                                <a
-                                  href={proj.demoUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-[#55403E] underline"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  {proj.demoUrl}
-                                </a>
-                              </p>
-                            )}
+                            {(() => {
+                              const safeRepoUrl = toSafeExternalUrl(proj.repoUrl);
+                              if (!safeRepoUrl) return null;
+                              return (
+                                <p className="text-[11.5px] break-all">
+                                  <span className="font-semibold">Link Project: </span>
+                                  <a
+                                    href={safeRepoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[#55403E] underline"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {proj.repoUrl}
+                                  </a>
+                                </p>
+                              );
+                            })()}
+                            {(() => {
+                              const safeDemoUrl = toSafeExternalUrl(proj.demoUrl);
+                              if (!safeDemoUrl) return null;
+                              return (
+                                <p className="text-[11.5px] break-all">
+                                  <span className="font-semibold">Demo: </span>
+                                  <a
+                                    href={safeDemoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[#55403E] underline"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {proj.demoUrl}
+                                  </a>
+                                </p>
+                              );
+                            })()}
                             {proj.techStack && (
                               <p className="text-[11.5px]">
                                 <span className="font-semibold">Công nghệ sử dụng: </span>

@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
 import { ContactAccessSection } from "@/components/hr/ContactAccessSection";
 import { candidatesApi, type CandidateSearchItem } from "@/api/endpoints/candidates.api";
+import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
 import {
   jobCandidatesApi,
   getVisibleApplicationStatusMeta,
@@ -63,6 +64,16 @@ export function HrCandidateDetailPage() {
       return res.data;
     },
     enabled: Boolean(userId),
+    retry: 1,
+  });
+
+  const jobDetailQuery = useQuery({
+    queryKey: ["hr", "job", jobId],
+    queryFn: async () => {
+      const res = await hrJobsApi.getJob(jobId!);
+      return res.data;
+    },
+    enabled: Boolean(jobId),
     retry: 1,
   });
 
@@ -112,6 +123,8 @@ export function HrCandidateDetailPage() {
   const matchScore = matchedCandidate?.score ?? profile?.overallScore ?? null;
   const belowMinimum = matchedCandidate?.belowMinimum ?? false;
   const appStatusMeta = getVisibleApplicationStatusMeta(matchedCandidate?.applicationStatus);
+  const jobStatus = jobDetailQuery.data?.status;
+  const isJobClosedOrExpired = jobStatus === "CLOSED" || jobStatus === "EXPIRED";
 
   return (
     <div className="container mx-auto py-6 px-4 max-w-6xl space-y-6">
@@ -324,10 +337,21 @@ export function HrCandidateDetailPage() {
 
                 {jobId && (
                   <div className="space-y-2.5 pt-2 border-t border-border/60">
+                    {isJobClosedOrExpired && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 flex items-start gap-2">
+                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                        <span>
+                          {jobStatus === "EXPIRED"
+                            ? "Tin tuyển dụng đã hết hạn nên không thể gửi lời mời ứng tuyển mới."
+                            : "Tin tuyển dụng đã đóng nên không thể gửi lời mời ứng tuyển mới."}
+                        </span>
+                      </div>
+                    )}
                     <Button
                       variant="primary"
                       className="w-full"
                       disabled={
+                        isJobClosedOrExpired ||
                         Boolean(appStatusMeta) ||
                         localInvitationStatus === "APPLIED" ||
                         localInvitationStatus === "PENDING"
@@ -335,13 +359,17 @@ export function HrCandidateDetailPage() {
                       onClick={() => setInviteOpen(true)}
                       leftIcon={<Send className="h-4 w-4" />}
                     >
-                      {appStatusMeta
-                        ? `Trạng thái: ${appStatusMeta.label}`
-                        : localInvitationStatus === "PENDING"
-                        ? "Đã gửi lời mời ứng tuyển"
-                        : localInvitationStatus === "APPLIED"
-                        ? "Ứng viên đã nộp đơn"
-                        : "Mời ứng tuyển"}
+                      {isJobClosedOrExpired
+                        ? jobStatus === "EXPIRED"
+                          ? "Tin tuyển dụng đã hết hạn"
+                          : "Tin tuyển dụng đã đóng"
+                        : appStatusMeta
+                          ? `Trạng thái: ${appStatusMeta.label}`
+                          : localInvitationStatus === "PENDING"
+                            ? "Đã gửi lời mời ứng tuyển"
+                            : localInvitationStatus === "APPLIED"
+                              ? "Ứng viên đã nộp đơn"
+                              : "Mời ứng tuyển"}
                     </Button>
 
                     <Button

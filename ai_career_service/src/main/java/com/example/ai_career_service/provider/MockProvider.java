@@ -25,6 +25,26 @@ public class MockProvider implements AIProvider {
         return new AiCallResult(content, inTokens, outTokens);
     }
 
+    @Override
+    public AiCallResult executeMessages(String systemPrompt, java.util.List<ChatTurn> messages, AiExecutionOptions options) {
+        StringBuilder userBuilder = new StringBuilder();
+        if (messages != null) {
+            for (ChatTurn turn : messages) {
+                if (turn != null && "user".equals(turn.role()) && turn.content() != null && !turn.content().isBlank()) {
+                    if (!userBuilder.isEmpty()) {
+                        userBuilder.append("\n");
+                    }
+                    userBuilder.append(turn.content());
+                }
+            }
+        }
+        String joined = userBuilder.toString();
+        String content = chat(systemPrompt, joined);
+        int inTokens = estimateTokens(systemPrompt) + estimateTokens(AIProvider.flattenTurns(messages));
+        int outTokens = estimateTokens(content);
+        return new AiCallResult(content, inTokens, outTokens);
+    }
+
     private int estimateTokens(String text) {
         if (text == null || text.isBlank()) {
             return 0;

@@ -26,7 +26,7 @@ public class InternalJobErasureController {
 
     public InternalJobErasureController(
             JdbcTemplate jdbcTemplate,
-            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:}}}") String internalServiceToken) {
+            @Value("${app.integrations.internal-service-token:${app.internal-service-token:${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:}}}}}") String internalServiceToken) {
         this.jdbcTemplate = jdbcTemplate;
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }

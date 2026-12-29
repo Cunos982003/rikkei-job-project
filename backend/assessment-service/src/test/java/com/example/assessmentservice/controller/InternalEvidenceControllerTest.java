@@ -96,7 +96,7 @@ class InternalEvidenceControllerTest {
     }
 
     @Test
-    void addLmsEvidence_validatesScoreRangeAndCourseIdLength_andIgnoresConcurrentMappingRace() {
+    void addLmsEvidence_validatesScoreRangeAndCourseIdLength_andDoesNotMutateGlobalSkillMappings() {
         UUID userId = UUID.randomUUID();
 
         var negativeScore = new InternalEvidenceController.LmsEvidenceRequest();
@@ -123,11 +123,9 @@ class InternalEvidenceControllerTest {
         tooLongCourseId.setScore((short) 80);
         assertEquals(HttpStatus.BAD_REQUEST, controller.addLmsEvidence(INTERNAL_TOKEN, tooLongCourseId).getStatusCode());
 
-        // Valid request with concurrent mapping duplicate race succeeds idempotently
+        // M2-01: Valid request records LMS evidence directly without saving global SkillMapping
         Skill javaSkill = Skill.builder().id(UUID.randomUUID()).code("JAVA_CORE").name("Java Core").group("BACKEND").active(true).build();
         when(skillRepo.findByCode("JAVA_CORE")).thenReturn(Optional.of(javaSkill));
-        when(mappingRepo.findBySourceAndSourceCode("LMS", "JAVA-101")).thenReturn(List.of());
-        when(mappingRepo.save(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
 
         var valid = new InternalEvidenceController.LmsEvidenceRequest();
         valid.setUserId(userId);
@@ -136,8 +134,11 @@ class InternalEvidenceControllerTest {
         valid.setSkillCode("JAVA");
         valid.setScore((short) 100);
         assertEquals(HttpStatus.OK, controller.addLmsEvidence(INTERNAL_TOKEN, valid).getStatusCode());
-        verify(recomputeService).recomputeSkills(eq(userId), argThat(list ->
-                list.size() == 1 && "JAVA-101".equals(list.get(0).sourceCode())));
+        verify(mappingRepo, never()).save(any());
+        verify(recomputeService).recordLmsEvidenceAndRecompute(eq(userId), eq(javaSkill), argThat(record ->
+                "LMS".equals(record.source())
+                        && "JAVA-101".equals(record.sourceCode())
+                        && record.score() == 100));
     }
 }
 

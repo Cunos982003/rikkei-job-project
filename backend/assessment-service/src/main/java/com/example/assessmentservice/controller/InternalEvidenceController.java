@@ -3,7 +3,6 @@ package com.example.assessmentservice.controller;
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.entity.Skill;
 import com.example.assessmentservice.entity.SkillEvidence;
-import com.example.assessmentservice.entity.SkillMapping;
 import com.example.assessmentservice.repository.EvaluationRepository;
 import com.example.assessmentservice.repository.SkillEvidenceRepository;
 import com.example.assessmentservice.repository.SkillMappingRepository;
@@ -16,7 +15,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
@@ -199,6 +196,7 @@ public class InternalEvidenceController {
                 : cleanCourseId;
         String cleanCourseName = rawCourseName.length() > 200 ? rawCourseName.substring(0, 200) : rawCourseName;
 
+        Skill resolvedSkill = null;
         if (request.getSkillCode() != null && !request.getSkillCode().isBlank()) {
             String normalizedCode = canonicalizeSkillCode(request.getSkillCode());
             Optional<Skill> skillOpt = skillRepo.findByCode(normalizedCode);
@@ -210,22 +208,7 @@ public class InternalEvidenceController {
                         .body(ApiResponse.error(HttpStatus.UNPROCESSABLE_ENTITY,
                                 "Không tìm thấy mã kỹ năng hợp lệ: " + normalizedCode));
             }
-            Skill skill = skillOpt.get();
-            List<SkillMapping> existing = mappingRepo.findBySourceAndSourceCode("LMS", cleanCourseId);
-            boolean hasMapping = existing.stream().anyMatch(m -> m.getSkill().getId().equals(skill.getId()));
-            if (!hasMapping) {
-                SkillMapping newMap = SkillMapping.builder()
-                        .source("LMS")
-                        .sourceCode(cleanCourseId)
-                        .skill(skill)
-                        .weight(new BigDecimal("1.00"))
-                        .build();
-                try {
-                    mappingRepo.save(newMap);
-                } catch (DataIntegrityViolationException ex) {
-                    log.debug("SkillMapping LMS {} -> {} đã được tạo đồng thời, bỏ qua trùng lặp", cleanCourseId, skill.getCode());
-                }
-            }
+            resolvedSkill = skillOpt.get();
         }
 
         ExternalRecordDto record = new ExternalRecordDto(
@@ -236,7 +219,11 @@ public class InternalEvidenceController {
                 OffsetDateTime.now()
         );
 
-        recomputeService.recomputeSkills(request.getUserId(), List.of(record));
+        if (resolvedSkill != null) {
+            recomputeService.recordLmsEvidenceAndRecompute(request.getUserId(), resolvedSkill, record);
+        } else {
+            recomputeService.recomputeSkills(request.getUserId(), List.of(record));
+        }
         log.info("Đã kích hoạt recomputeSkills thành công cho userId={}", request.getUserId());
 
         Map<String, Object> data = Map.of(

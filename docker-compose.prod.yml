@@ -259,7 +259,7 @@ services:
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
-      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}}
+      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-}
       MAIL_HOST: ${SMTP_HOST:-mailpit}
       MAIL_PORT: ${SMTP_PORT:-1025}
       MAIL_USERNAME: ${SMTP_USERNAME:-}
@@ -327,14 +327,16 @@ services:
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-${GATEWAY_ALLOWED_ORIGINS:?Set GATEWAY_ALLOWED_ORIGINS in .env.prod}}
       MEET_MODE: ${MEET_MODE:-internal}
       INTERVIEW_STUN_URLS: ${INTERVIEW_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
       INTERVIEW_TURN_URLS: ${INTERVIEW_TURN_URLS:-}
       INTERVIEW_TURN_USERNAME: ${INTERVIEW_TURN_USERNAME:-}
       INTERVIEW_TURN_CREDENTIAL: ${INTERVIEW_TURN_CREDENTIAL:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      INTERVIEW_ROOM_JWT_SECRET: ${INTERVIEW_ROOM_JWT_SECRET:-}
       PM_BASE_URL: ${PM_BASE_URL:-${INTEGRATIONS_PM_BASE_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}}
-      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}}
+      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-}
       MOCK_SERVER_URL: ${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}
       MEET_SERVICE_URL: ${MEET_SERVICE_URL:-${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
@@ -852,14 +854,21 @@ services:
       - --log-file=stdout
       - --lt-cred-mech
       - --realm=${TURN_REALM:-rikkei-meet}
-      - --user=${INTERVIEW_TURN_USERNAME:-rikkei}:${INTERVIEW_TURN_CREDENTIAL:-rikkei_turn_secret}
+      - --user=${INTERVIEW_TURN_USERNAME:-rikkei}:${INTERVIEW_TURN_CREDENTIAL:?Set INTERVIEW_TURN_CREDENTIAL in .env.prod}
       - --listening-port=${TURN_PORT:-3478}
       - --min-port=${TURN_MIN_PORT:-49152}
       - --max-port=${TURN_MAX_PORT:-49252}
+      - --no-loopback-peers
+      - --no-multicast-peers
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
       - --denied-peer-ip=10.0.0.0-10.255.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --no-cli
     restart: unless-stopped
     deploy:

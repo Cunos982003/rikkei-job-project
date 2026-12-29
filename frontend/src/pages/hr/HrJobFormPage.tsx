@@ -466,7 +466,11 @@ export function HrJobFormPage() {
 
   // Kiểm tra trạng thái chỉ đọc (khóa sửa riêng đối với JD Nội bộ đã phê duyệt)
   const isLockedPrivateApproved = job?.visibility === "PRIVATE" && job?.status === "APPROVED";
-  const isReadOnly = job?.status === "PENDING" || job?.status === "CLOSED" || isLockedPrivateApproved;
+  const isReadOnly =
+    job?.status === "PENDING" ||
+    job?.status === "CLOSED" ||
+    job?.status === "EXPIRED" ||
+    isLockedPrivateApproved;
 
   // Hàm lưu dữ liệu chung (tạo mới kèm skills/activateImmediately hoặc sửa kèm skills)
   const saveJobData = async (
@@ -625,7 +629,7 @@ export function HrJobFormPage() {
 
   // Nút "Lưu nháp"
   const handleSaveDraft = async () => {
-    if (isSaving) return;
+    if (isSaving || isReadOnly) return;
     const isValid = await validateStep1AndFocusFirstError();
     if (!isValid) {
       return;
@@ -672,7 +676,7 @@ export function HrJobFormPage() {
 
   // Nút "Gửi duyệt"
   const handleSubmitForReview = async () => {
-    if (isSaving) return;
+    if (isSaving || isReadOnly) return;
     const isValid = await validateStep1AndFocusFirstError();
     if (!isValid) {
       return;
@@ -1000,6 +1004,18 @@ export function HrJobFormPage() {
             <p className="font-bold">Tin tuyển dụng đã đóng</p>
             <p className="mt-1 text-xs text-slate-600 leading-relaxed">
               Tin này đã ngừng nhận hồ sơ và không thể chỉnh sửa lại.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {job?.status === "EXPIRED" && (
+        <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 flex items-start gap-3 text-amber-800">
+          <Lock className="h-5 w-5 shrink-0 mt-0.5" />
+          <div className="text-sm">
+            <p className="font-bold">Tin tuyển dụng đã hết hạn</p>
+            <p className="mt-1 text-xs text-amber-700 leading-relaxed">
+              Tin này đã quá hạn nộp hồ sơ (EXPIRED) và chỉ được phép xem, không thể chỉnh sửa hoặc gửi duyệt lại.
             </p>
           </div>
         </div>

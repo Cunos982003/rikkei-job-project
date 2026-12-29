@@ -202,7 +202,8 @@ public class InternshipBatchService {
         if (saved.getStatus() != previousStatus
                 && (saved.getStatus() == InternshipBatch.Status.IN_PROGRESS
                         || saved.getStatus() == InternshipBatch.Status.CLOSED)) {
-            runAfterCommit(() -> notifyBatchStatusChanged(saved));
+            List<InternshipPlacement> notificationTargets = snapshotPlacementsForBatchStatusChange(saved);
+            runAfterCommit(() -> notifyBatchStatusChanged(saved, notificationTargets));
             if (saved.getStatus() == InternshipBatch.Status.CLOSED) {
                 releasePlacementsForClosedBatch(saved);
             }
@@ -223,12 +224,33 @@ public class InternshipBatchService {
         InternshipBatch saved = batchRepository.save(batch);
         if (next != previousStatus
                 && (next == InternshipBatch.Status.IN_PROGRESS || next == InternshipBatch.Status.CLOSED)) {
-            runAfterCommit(() -> notifyBatchStatusChanged(saved));
+            List<InternshipPlacement> notificationTargets = snapshotPlacementsForBatchStatusChange(saved);
+            runAfterCommit(() -> notifyBatchStatusChanged(saved, notificationTargets));
             if (next == InternshipBatch.Status.CLOSED) {
                 releasePlacementsForClosedBatch(saved);
             }
         }
         return InternshipBatchDto.from(saved);
+    }
+
+    private List<InternshipPlacement> snapshotPlacementsForBatchStatusChange(InternshipBatch batch) {
+        if (placementRepository == null || batch == null) {
+            return List.of();
+        }
+        List<InternshipPlacement> placed = placementRepository.findByBatchIdAndStatus(
+                batch.getBatchCode(), InternshipPlacement.Status.PLACED);
+        List<InternshipPlacement> snapshot = new java.util.ArrayList<>();
+        if (placed != null) {
+            snapshot.addAll(placed);
+        }
+        if (batch.getStatus() == InternshipBatch.Status.CLOSED) {
+            List<InternshipPlacement> completed = placementRepository.findByBatchIdAndStatus(
+                    batch.getBatchCode(), InternshipPlacement.Status.COMPLETED);
+            if (completed != null) {
+                snapshot.addAll(completed);
+            }
+        }
+        return List.copyOf(snapshot);
     }
 
     private void runAfterCommit(Runnable action) {
@@ -269,18 +291,17 @@ public class InternshipBatchService {
                     null,
                     batch.getBatchCode(),
                     releasedUserIds,
-                    "CLOSED",
+                    "COMPLETED",
                     null,
                     "Đợt thực tập IOC " + batch.getBatchCode() + " đã đóng");
         }
     }
 
-    private void notifyBatchStatusChanged(InternshipBatch batch) {
-        if (notificationClient == null || placementRepository == null || batch == null) return;
+    private void notifyBatchStatusChanged(InternshipBatch batch, List<InternshipPlacement> targetPlacements) {
+        if (notificationClient == null || batch == null || targetPlacements == null || targetPlacements.isEmpty()) {
+            return;
+        }
         try {
-            List<InternshipPlacement> placed = placementRepository.findByBatchIdAndStatus(
-                    batch.getBatchCode(), InternshipPlacement.Status.PLACED);
-            if (placed == null || placed.isEmpty()) return;
             boolean isClosed = batch.getStatus() == InternshipBatch.Status.CLOSED;
             String title = isClosed
                     ? "Đợt thực tập IOC đã kết thúc (" + batch.getBatchCode() + ")"
@@ -290,12 +311,20 @@ public class InternshipBatchService {
                             + ") đã được đóng. Vui lòng kiểm tra điểm tổng kết và nhận xét đánh giá."
                     : "Đợt thực tập \"" + batch.getName() + "\" (" + batch.getBatchCode()
                             + ") đã chuyển sang trạng thái Đang diễn ra.";
+            String mentorTitle = isClosed
+                    ? "Đợt thực tập " + batch.getBatchCode() + " đã kết thúc — nhắc chấm điểm học viên"
+                    : title;
+            String mentorBody = isClosed
+                    ? "Đợt thực tập \"" + batch.getName() + "\" (" + batch.getBatchCode()
+                            + ") đã kết thúc. Vui lòng hoàn tất chấm điểm phiếu đánh giá cho các học viên của đợt này."
+                    : body;
+            String mentorLink = isClosed ? "/mentor/evaluations" : "/mentor/interns";
             Map<String, String> meta = Map.of(
-                    "kind", "IOC_BATCH_STATUS_" + batch.getStatus().name(),
+                    "kind", isClosed ? "MENTOR_EVALUATION_REMINDER" : ("IOC_BATCH_STATUS_" + batch.getStatus().name()),
                     "batchId", batch.getBatchCode());
             Set<UUID> notifiedCandidates = new LinkedHashSet<>();
             Set<UUID> notifiedMentors = new LinkedHashSet<>();
-            for (InternshipPlacement p : placed) {
+            for (InternshipPlacement p : targetPlacements) {
                 if (p.getUserId() != null && notifiedCandidates.add(p.getUserId())) {
                     notificationClient.sendNotification(
                             p.getUserId(),
@@ -312,9 +341,9 @@ public class InternshipBatchService {
                             p.getMentorId(),
                             "MENTOR",
                             "INTERNSHIP_PLACEMENT",
-                            title,
-                            body,
-                            "/mentor/interns",
+                            mentorTitle,
+                            mentorBody,
+                            mentorLink,
                             meta,
                             "batch-status:" + batch.getBatchCode() + ":" + batch.getStatus().name() + ":mentor:" + p.getMentorId());
                 }

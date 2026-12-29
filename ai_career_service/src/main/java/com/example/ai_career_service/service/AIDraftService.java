@@ -16,6 +16,7 @@ import com.example.ai_career_service.repository.AIDraftRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -287,7 +288,8 @@ public class AIDraftService {
         }
 
         String content = contentNode.asText().trim();
-        String inputText = inputSnapshot.toString().toLowerCase(Locale.ROOT);
+        JsonNode candidateEvidenceSnapshot = buildCandidateEvidenceSnapshot(inputSnapshot);
+        String inputText = candidateEvidenceSnapshot.toString().toLowerCase(Locale.ROOT);
         List<String> warnings = new ArrayList<>();
         for (JsonNode skillNode : skillsNode) {
             if (!skillNode.isTextual() || skillNode.asText().isBlank()) {
@@ -305,6 +307,25 @@ public class AIDraftService {
         }
         warnings.addAll(findUnsupportedNumbers(content, inputText));
         return new GeneratedDraft(content, List.copyOf(warnings));
+    }
+
+    /**
+     * F-03: Tách riêng dữ liệu chứng thực thuộc về ứng viên (loại bỏ các trường từ JD như
+     * targetJobTitle, jobSkills, jobRequirements) làm nguồn đối chiếu chống bịa đặt duy nhất.
+     */
+    static JsonNode buildCandidateEvidenceSnapshot(JsonNode inputSnapshot) {
+        if (inputSnapshot == null || !inputSnapshot.isObject()) {
+            return inputSnapshot;
+        }
+        ObjectNode copy = ((ObjectNode) inputSnapshot).deepCopy();
+        copy.remove(List.of(
+                "targetJobTitle",
+                "jobSkills",
+                "jobRequirements",
+                "jobDescription",
+                "jobTitle",
+                "requestedSection"));
+        return copy;
     }
 
     private List<String> findUnsupportedNumbers(String content, String inputText) {

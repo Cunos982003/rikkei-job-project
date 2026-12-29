@@ -226,6 +226,7 @@ jobs:
             if command -v pm2 >/dev/null 2>&1; then
               FRONTEND_BASE_URL_VAL="$(grep -E '^FRONTEND_BASE_URL=' .env.prod | head -n1 | cut -d= -f2- | tr -d '\r\"'\''' || true)"
               LMS_SERVICE_KEY_VAL="$(grep -E '^LMS_SERVICE_KEY=' .env.prod | head -n1 | cut -d= -f2- | tr -d '\r\"'\''' || true)"
+              PM_SERVICE_KEY_VAL="$(grep -E '^PM_SERVICE_KEY=' .env.prod | head -n1 | cut -d= -f2- | tr -d '\r\"'\''' || true)"
               if [ -z "$LMS_SERVICE_KEY_VAL" ]; then
                 echo "ERROR: LMS_SERVICE_KEY is missing in .env.prod"
                 exit 1
@@ -234,6 +235,9 @@ jobs:
               export NODE_ENV="production"
               export MOCK_ALLOW_PUBLIC_SSO_TICKET="false"
               export LMS_SERVICE_KEY="$LMS_SERVICE_KEY_VAL"
+              if [ -n "$PM_SERVICE_KEY_VAL" ]; then
+                export PM_SERVICE_KEY="$PM_SERVICE_KEY_VAL"
+              fi
               export FRONTEND_URL="${FRONTEND_BASE_URL_VAL:-https://rikkei-job.duckdns.org}"
               pm2 restart rikkei-mock --update-env || pm2 start mock/server.js --name rikkei-mock --update-env
               pm2 save || true

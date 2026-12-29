@@ -1088,6 +1088,7 @@ public class JobService {
             UUID mentorId = saved.getAssignedMentorId();
             UUID jobId = saved.getId();
             String jobTitle = saved.getTitle();
+            String batchId = StringUtils.hasText(saved.getIocBatchId()) ? saved.getIocBatchId().trim() : "IOC";
             String compName = company.getName();
             runAfterCommitAsync(() -> {
                 try {
@@ -1095,14 +1096,18 @@ public class JobService {
                             mentorId,
                             "MENTOR",
                             "JOB_REVIEWED",
-                            "HR đã đóng JD thực tập nội bộ",
-                            compName + " vừa đóng JD nội bộ \"" + jobTitle + "\" mà bạn đang phụ trách.",
-                            "/mentor/internal-proposals",
-                            Map.of("kind", "JOB_CLOSED_BY_HR", "jobId", jobId.toString()),
+                            "Đợt thực tập / JD nội bộ đã kết thúc — vui lòng chấm điểm",
+                            compName + " đã đóng JD nội bộ \"" + jobTitle + "\" (đợt " + batchId
+                                    + "). Vui lòng hoàn tất chấm điểm phiếu đánh giá cho các học viên của đợt này.",
+                            "/mentor/evaluations",
+                            Map.of(
+                                    "kind", "MENTOR_EVALUATION_REMINDER",
+                                    "jobId", jobId.toString(),
+                                    "batchId", batchId),
                             "job-closed-mentor:" + jobId + ":" + mentorId
                     );
                 } catch (Exception ex) {
-                    log.warn("Không gửi được thông báo HR đóng JD nội bộ tới Mentor {}: {}", mentorId, ex.getMessage());
+                    log.warn("Không gửi được thông báo nhắc chấm điểm tới Mentor {}: {}", mentorId, ex.getMessage());
                 }
             });
         }
@@ -1986,6 +1991,37 @@ public class JobService {
                         "JOB_EXPIRED",
                         "job-expired:" + expiredJob.getId() + ":" + today
                 );
+                if (expiredJob.getVisibility() == JobVisibility.PRIVATE
+                        && expiredJob.getAssignedMentorId() != null
+                        && notificationClient != null) {
+                    UUID mentorId = expiredJob.getAssignedMentorId();
+                    UUID jobId = expiredJob.getId();
+                    String jobTitle = expiredJob.getTitle();
+                    String batchId = StringUtils.hasText(expiredJob.getIocBatchId())
+                            ? expiredJob.getIocBatchId().trim()
+                            : "IOC";
+                    runAfterCommitAsync(() -> {
+                        try {
+                            notificationClient.sendNotification(
+                                    mentorId,
+                                    "MENTOR",
+                                    "JOB_REVIEWED",
+                                    "Đợt thực tập / JD nội bộ đã kết thúc — nhắc chấm điểm",
+                                    "JD nội bộ \"" + jobTitle + "\" (đợt " + batchId
+                                            + ") đã hết hạn kết thúc. Vui lòng hoàn tất chấm điểm phiếu đánh giá cho các học viên của đợt này.",
+                                    "/mentor/evaluations",
+                                    Map.of(
+                                            "kind", "MENTOR_EVALUATION_REMINDER",
+                                            "jobId", jobId.toString(),
+                                            "batchId", batchId),
+                                    "job-expired-mentor:" + jobId + ":" + mentorId
+                            );
+                        } catch (Exception ex) {
+                            log.warn("Không gửi được thông báo nhắc chấm điểm hết hạn JD tới Mentor {}: {}",
+                                    mentorId, ex.getMessage());
+                        }
+                    });
+                }
             }
         }
 

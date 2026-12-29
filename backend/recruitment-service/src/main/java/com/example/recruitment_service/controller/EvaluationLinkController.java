@@ -8,6 +8,7 @@ import com.example.recruitment_service.exception.UnauthorizedException;
 import com.example.recruitment_service.service.EvaluationLinkService;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
@@ -54,12 +55,15 @@ public class EvaluationLinkController {
                 .body(ApiResponse.created("Tạo liên kết đánh giá thành công", new EvaluationLinkResponse(url)));
     }
 
+    public record ExchangeEvaluationLinkRequest(@NotBlank(message = "Thiếu mã liên kết đánh giá") String token) {}
+
     /**
-     * GET /evaluate/{token}
+     * POST /evaluate/exchange (tránh tiêu thụ & lộ token trên GET/Access Log)
      */
-    @Operation(summary = "Xử lý phiếu đánh giá liên kết")
-    @GetMapping("/evaluate/{token}")
-    public ResponseEntity<ApiResponse<EvaluationFormResponse>> resolveEvaluationLink(@PathVariable String token) {
-        return ResponseEntity.ok(ApiResponse.success("OK", linkService.resolveAndBuildForm(token)));
+    @Operation(summary = "Xác thực và quy đổi liên kết đánh giá Mentor")
+    @PostMapping("/evaluate/exchange")
+    public ResponseEntity<ApiResponse<EvaluationFormResponse>> exchangeEvaluationLink(
+            @Valid @RequestBody ExchangeEvaluationLinkRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("OK", linkService.resolveAndBuildForm(request.token())));
     }
 }

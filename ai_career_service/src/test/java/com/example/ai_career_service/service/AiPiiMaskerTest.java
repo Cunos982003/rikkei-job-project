@@ -110,4 +110,21 @@ class AiPiiMaskerTest {
 
         assertThat(restored).isEqualTo("Chào Nguyễn Văn An, bạn đáp ứng tốt vị trí Backend.");
     }
+
+    @Test
+    void supportsUnaccentedCandidateNameAndNfdSensitiveJsonKeys() throws Exception {
+        String prompt = "Ứng viên Nguyen Van An có mục tiêu Backend.";
+        assertThat(AiPiiMasker.pseudonymizeName(prompt, "Nguyễn Văn An", AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER))
+                .contains(AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER)
+                .doesNotContain("Nguyen Van An");
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var node = mapper.readTree("""
+                {"họ_tên":"Nguyễn Văn An","địa_chỉ":"Số 10 Cầu Giấy","headline":"Java Dev"}
+                """);
+        var masked = AiPiiMasker.maskJson(node, mapper);
+        assertThat(masked.get("họ_tên").asText()).isEqualTo(AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER);
+        assertThat(masked.get("địa_chỉ").asText()).isEqualTo("[ADDRESS_DETAIL]");
+        assertThat(masked.get("headline").asText()).isEqualTo("Java Dev");
+    }
 }

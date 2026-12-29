@@ -1,9 +1,9 @@
 # Rikkei Jobs – Thiết Kế Cơ Sở Dữ Liệu (ERD & DBD – PostgreSQL 17)
 
-Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (mức vật lý)** của hệ thống **Rikkei Jobs** trên cụm **PostgreSQL 17** theo mô hình **Database-per-Service**: **10 cơ sở dữ liệu độc lập**, **108 bảng hoạt động**, **53 khóa ngoại vật lý** (trích xuất trực tiếp từ **108 file Flyway migration**).
+Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (mức vật lý)** của hệ thống **Rikkei Jobs** trên cụm **PostgreSQL 17** theo mô hình **Database-per-Service**: **10 cơ sở dữ liệu độc lập**, **110 bảng hoạt động**, **53 khóa ngoại vật lý** (bao gồm 131 file Flyway migration hiện hành).
 
 > [!TIP]
-> **Xuất ảnh PNG/SVG/PDF cho báo cáo hoặc slide:** Toàn bộ 108 bảng đã được xuất sẵn sang file chuẩn DBML tại **[docs/schema.dbml](schema.dbml)** (có phân nhóm `TableGroup` theo màu cho 10 DB). Bạn chỉ cần mở [dbdiagram.io](https://dbdiagram.io) và dán nội dung file `docs/schema.dbml` để tự căn bố cục và xuất ảnh chất lượng cao.
+> **Xuất ảnh PNG/SVG/PDF cho báo cáo hoặc slide:** Toàn bộ 110 bảng đã được xuất sẵn sang file chuẩn DBML tại **[docs/schema.dbml](schema.dbml)** (có phân nhóm `TableGroup` theo màu cho 10 DB). Bạn chỉ cần mở [dbdiagram.io](https://dbdiagram.io) và dán nội dung file `docs/schema.dbml` để tự căn bố cục và xuất ảnh chất lượng cao.
 
 > **Nguyên tắc sở hữu dữ liệu:** Mỗi microservice chỉ kết nối duy nhất database của riêng mình (`ddl-auto: validate` ở production). Khởi tạo cụm DB tự động qua [infra/init-db/01-create-databases.sql](../infra/init-db/01-create-databases.sql) và role giám sát chỉ đọc `prometheus_exporter` qua [infra/init-db/02-create-monitoring-user.sql](../infra/init-db/02-create-monitoring-user.sql). Liên kết xuyên service dùng khóa logic `UUID` qua REST nội bộ (`X-Internal-Service-Token`).
 
@@ -14,15 +14,15 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | # | Database | Service sở hữu | Migrations | Số bảng | Số FK | Nhóm nghiệp vụ chính |
 |---:|---|---|---:|---:|---:|---|
 | 1 | `auth_db` | `auth-service` (`:8081`) | 11 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
-| 2 | `profile_db` | `profile-service` (`:8082`) | 24 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
-| 3 | `evidence_db` | `evidence-service` (`:8083`) | 7 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
+| 2 | `profile_db` | `profile-service` (`:8082`) | 25 | 21 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, outbox GDPR, đồng bộ nguồn ngoài |
+| 3 | `evidence_db` | `evidence-service` (`:8083`) | 8 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 11 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
 | 5 | `job_db` | `job-service` (`:8085`) | 25 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
 | 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 22 | 17 | 8 | Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
 | 8 | `audit_db` | `audit-service` (`:8088`) | 3 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 7 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
-| 10 | `ai_db` | `ai_career_service` (`:8090`) | 9 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
+| 10 | `ai_db` | `ai_career_service` (`:8090`) | 10 | 11 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày (chat/CV/luyện PV bất biến), cấu hình & log AI |
 
 ---
 
@@ -135,7 +135,7 @@ erDiagram
 ### 3.2. `profile_db` (`profile-service` `:8082`)
 
 - **Phạm vi**: Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài.
-- **Thống kê**: `20` bảng · `6` khóa ngoại vật lý · `24` Flyway migrations *(gồm `V26__hs04_cv_badges_section.sql` bổ sung `BADGES` vào `cv_sections_section_type_check`)*.
+- **Thống kê**: `21` bảng · `6` khóa ngoại vật lý · `25` Flyway migrations *(gồm `V26__hs04_cv_badges_section.sql` bổ sung `BADGES` vào `cv_sections_section_type_check` và `V27__gdpr_erasure_jobs.sql` bổ sung bảng outbox `gdpr_erasure_jobs`)* .
 
 ```mermaid
 erDiagram
@@ -365,12 +365,22 @@ erDiagram
         jsonb item_ids
         boolean included
     }
+    gdpr_erasure_jobs {
+        uuid user_id PK
+        varchar status
+        text pending_services
+        text last_error
+        int attempts
+        timestamptz next_retry_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
 ```
 
 ### 3.3. `evidence_db` (`evidence-service` `:8083`)
 
 - **Phạm vi**: Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý.
-- **Thống kê**: `4` bảng · `1` khóa ngoại vật lý · `7` Flyway migrations *(gồm `V6__fix_evidence_reports_status_check.sql` và `V7__add_version_and_unique_open_reports.sql` bổ sung `@Version` + partial unique index)* .
+- **Thống kê**: `4` bảng · `1` khóa ngoại vật lý · `8` Flyway migrations *(gồm `V6__fix_evidence_reports_status_check.sql`, `V7__add_version_and_unique_open_reports.sql` bổ sung `@Version` + partial unique index và `V8__saga_execution_and_compensation.sql` bổ sung `EXECUTING` / `COMPENSATION_PENDING`)* .
 
 ```mermaid
 erDiagram
@@ -1321,7 +1331,7 @@ erDiagram
 ### 3.10. `ai_db` (`ai_career_service` `:8090`)
 
 - **Phạm vi**: Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI.
-- **Thống kê**: `10` bảng · `3` khóa ngoại vật lý · `9` Flyway migrations.
+- **Thống kê**: `11` bảng · `3` khóa ngoại vật lý · `10` Flyway migrations.
 
 ```mermaid
 erDiagram
@@ -1398,6 +1408,11 @@ erDiagram
         timestamptz created_at
     }
     ai_draft_usage {
+        uuid user_id PK
+        date date PK
+        int count
+    }
+    ai_practice_usage {
         uuid user_id PK
         date date PK
         int count

@@ -49,11 +49,19 @@ export function MeetRoomLink({
     );
   }
 
+  if (href === "#") {
+    return (
+      <span className={className} title={title}>
+        {children}
+      </span>
+    );
+  }
+
   return (
     <a
       href={href}
       target="_blank"
-      rel="noreferrer"
+      rel="noopener noreferrer"
       className={className}
       title={title}
     >

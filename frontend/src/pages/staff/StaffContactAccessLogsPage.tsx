@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactAccessLog, type StaffContactAccessLogsParams, type ContactAccessVia } from "@/api/endpoints/contact.api";
+import { escapeCsvCell } from "@/utils/jobSafety";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -125,7 +126,6 @@ export function StaffContactAccessLogsPage() {
       toast.info("Không có dữ liệu để xuất.");
       return;
     }
-    const escapeCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
     const headers = ["HR", "Email HR", "HR ID", "Ứng viên", "Email ứng viên", "User ID", "Công ty", "Cách thức truy cập", "Thời gian"];
     const rows = filteredLogs.map((log) => [
       log.hrName || "",
@@ -138,7 +138,7 @@ export function StaffContactAccessLogsPage() {
       VIA_BADGE[log.via]?.label || log.via,
       new Date(log.createdAt).toLocaleString("vi-VN"),
     ]);
-    const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map((c) => escapeCell(String(c))).join(",")).join("\r\n");
+    const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map((c) => escapeCsvCell(c)).join(",")).join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

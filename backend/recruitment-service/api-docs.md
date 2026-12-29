@@ -24,8 +24,8 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/integrations/pm/evaluation-links` | JWT Bearer | JSON body | Tạo mới phiếu đánh giá liên kết |
-| `GET` | `/evaluate/{token}` | JWT Bearer | — | Xử lý phiếu đánh giá liên kết |
+| `POST` | `/integrations/pm/evaluation-links` | `X-Service-Key` (`PM_SERVICE_KEY`) | JSON body | Tạo mới phiếu đánh giá liên kết |
+| `POST` | `/evaluate/exchange` | Public (token dùng một lần trong body) | JSON body (`{"token": "..."}`) | Đổi token liên kết đánh giá lấy phiên Mentor và biểu mẫu đánh giá |
 
 ### 3. `HrApplicationSummaryController`
 

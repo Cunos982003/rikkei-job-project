@@ -47,6 +47,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .parseSignedClaims(header.substring(BEARER_PREFIX.length()).trim())
                         .getPayload();
 
+                if (claims.getExpiration() == null) {
+                    throw new IllegalArgumentException("JWT expiration is missing");
+                }
+                String tokenUse = claims.get("tokenUse", String.class);
+                if (StringUtils.hasText(tokenUse) && !"access".equalsIgnoreCase(tokenUse.trim())) {
+                    throw new IllegalArgumentException("Non-access tokenUse is not allowed");
+                }
+                String tokenType = claims.get("type", String.class);
+                if (StringUtils.hasText(tokenType) && !"access".equalsIgnoreCase(tokenType.trim())) {
+                    throw new IllegalArgumentException("Scoped token type is not allowed");
+                }
+
                 Boolean mustChangePassword = claims.get("mustChangePassword", Boolean.class);
                 if (Boolean.TRUE.equals(mustChangePassword)) {
                     throw new IllegalArgumentException("Password change is required");

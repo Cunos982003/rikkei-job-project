@@ -15,7 +15,7 @@ public record UpdateAiConfigRequest(
         String provider,
         @NotBlank(message = "Model không được để trống")
         @Size(max = 120, message = "Model tối đa 120 ký tự")
-        @Pattern(regexp = "^[a-zA-Z0-9._:/-]+$", message = "Tên model chứa ký tự không hợp lệ")
+        @Pattern(regexp = "^[a-zA-Z0-9._-]+$", message = "Tên model chứa ký tự không hợp lệ")
         String model,
         @DecimalMin(value = "0.0", message = "Temperature tối thiểu là 0.0")
         @DecimalMax(value = "2.0", message = "Temperature tối đa là 2.0")

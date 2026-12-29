@@ -4,6 +4,7 @@ import com.example.profileservice.dto.CertificateDto;
 import com.example.profileservice.entity.Certificate;
 import com.example.profileservice.repository.CertificateRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,8 +18,14 @@ public class CertificateService {
 
     private final CertificateRepository certificateRepo;
 
+    @Autowired(required = false)
+    private FileOwnershipService fileOwnershipService;
+
     @Transactional
     public CertificateDto createCertificate(UUID userId, CertificateDto dto) {
+        if (fileOwnershipService != null) {
+            fileOwnershipService.assertCanReferenceFileUrl(userId, dto.getFileUrl());
+        }
         Certificate certificate = Certificate.builder()
                 .userId(userId)
                 .name(dto.getName())
@@ -56,6 +63,9 @@ public class CertificateService {
                 .orElseThrow(() -> new IllegalArgumentException("Certificate not found"));
         if (!certificate.getUserId().equals(userId)) {
             throw new SecurityException("Access denied");
+        }
+        if (fileOwnershipService != null) {
+            fileOwnershipService.assertCanReferenceFileUrl(userId, dto.getFileUrl());
         }
 
         certificate.setName(dto.getName());

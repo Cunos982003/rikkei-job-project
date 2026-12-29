@@ -63,6 +63,21 @@ class CandidateContextServiceTests {
         assertThat(assessmentToken.get()).isEqualTo(INTERNAL_TOKEN);
         assertThat(summary).contains("Backend Java Developer");
         assertThat(summary).contains("Java Core (verified: 88/100)");
+        // F-05: Không chèn Họ tên thật vào summary gửi LLM
+        assertThat(summary).doesNotContain("Nguyen Van A");
+        assertThat(summary).doesNotContain("Họ tên");
+    }
+
+    @Test
+    void evictFullNameCacheClearsCachedNameForErasure() {
+        String profileUrl = "http://127.0.0.1:" + profileServer.getAddress().getPort();
+        String assessmentUrl = "http://127.0.0.1:" + assessmentServer.getAddress().getPort();
+        CandidateContextService service = new CandidateContextService(profileUrl, assessmentUrl, INTERNAL_TOKEN);
+
+        assertThat(service.fetchCandidateFullName(USER_ID)).contains("Nguyen Van A");
+        service.evictFullNameCache(USER_ID);
+        profileServer.stop(0);
+        assertThat(service.fetchCandidateFullName(USER_ID)).isEmpty();
     }
 
     private void handleAssessmentRequest(HttpExchange exchange) throws IOException {

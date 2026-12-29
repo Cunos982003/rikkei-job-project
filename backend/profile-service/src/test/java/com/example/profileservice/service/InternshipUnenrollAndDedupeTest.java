@@ -205,4 +205,30 @@ class InternshipUnenrollAndDedupeTest {
         String status = jdbc.queryForObject("SELECT status FROM internships WHERE id = ?", String.class, internshipId);
         assertEquals("COMPLETED", status);
     }
+
+    @Test
+    void completingInternshipKeepsMentorAssignmentActiveForFinalGrading() {
+        UUID userId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+
+        syncService.enrollPrivateJobInternships(new InternshipSyncService.EnrollPrivateJobInternshipsCommand(
+                jobId, "Backend IOC", "Rikkeisoft", "IOC-2026-Q4", "Đợt Q4", "Nhóm 1", "Đề tài 1",
+                mentorId, "mentor1@rikkeijobs.test", LocalDate.of(2026, 9, 15), LocalDate.of(2026, 12, 7), actorId,
+                List.of(new InternshipSyncService.EnrollCandidateInput(userId, "c1@test.com", "Nguyen Van A"))
+        ));
+
+        int updated = syncService.updateInternshipStatus(
+                new InternshipSyncService.UpdateInternshipStatusCommand(
+                        jobId, "IOC-2026-Q4", List.of(userId), "COMPLETED", actorId, "Kết thúc đợt"
+                )
+        );
+        assertEquals(1, updated);
+
+        String assignStatus = jdbc.queryForObject(
+                "SELECT status FROM mentor_candidate_assignments WHERE mentor_id = ? AND candidate_user_id = ? AND job_id = ?",
+                String.class, mentorId, userId, jobId);
+        assertEquals("ACTIVE", assignStatus);
+    }
 }

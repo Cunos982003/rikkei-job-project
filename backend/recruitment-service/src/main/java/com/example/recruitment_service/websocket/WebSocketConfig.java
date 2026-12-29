@@ -5,9 +5,13 @@ import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.websocket.server.ServerContainer;
 
+import java.util.Arrays;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
@@ -20,12 +24,22 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     private final InterviewRoomSignalingHandler signalingHandler;
     private final InterviewRoomHandshakeInterceptor handshakeInterceptor;
+    private final String[] allowedOrigins;
 
     public WebSocketConfig(
             InterviewRoomSignalingHandler signalingHandler,
-            InterviewRoomHandshakeInterceptor handshakeInterceptor) {
+            InterviewRoomHandshakeInterceptor handshakeInterceptor,
+            @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000}") String allowedOriginsCsv) {
         this.signalingHandler = signalingHandler;
         this.handshakeInterceptor = handshakeInterceptor;
+        String[] parsed = Arrays.stream((allowedOriginsCsv == null ? "" : allowedOriginsCsv).split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .filter(origin -> !"*".equals(origin))
+                .toArray(String[]::new);
+        this.allowedOrigins = parsed.length > 0
+                ? parsed
+                : new String[] {"http://localhost:5173", "http://localhost:3000"};
     }
 
     @Bean
@@ -63,6 +77,6 @@ public class WebSocketConfig implements WebSocketConfigurer {
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(signalingHandler, "/ws/interviews")
                 .addInterceptors(handshakeInterceptor)
-                .setAllowedOriginPatterns("*");
+                .setAllowedOriginPatterns(allowedOrigins);
     }
 }

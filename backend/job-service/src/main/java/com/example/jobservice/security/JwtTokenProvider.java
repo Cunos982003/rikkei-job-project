@@ -54,6 +54,18 @@ public class JwtTokenProvider {
                 .parseSignedClaims(token)
                 .getPayload();
 
+        if (claims.getExpiration() == null) {
+            throw new IllegalArgumentException("JWT expiration is missing");
+        }
+        String tokenUse = claims.get("tokenUse", String.class);
+        if (tokenUse != null && !tokenUse.isBlank() && !"access".equalsIgnoreCase(tokenUse.trim())) {
+            throw new IllegalArgumentException("Non-access tokenUse is not allowed");
+        }
+        String tokenType = claims.get("type", String.class);
+        if (tokenType != null && !tokenType.isBlank() && !"access".equalsIgnoreCase(tokenType.trim())) {
+            throw new IllegalArgumentException("Scoped token type is not allowed");
+        }
+
         String userIdClaim = claims.get("userId", String.class);
         String companyIdClaim = claims.get("companyId", String.class);
 

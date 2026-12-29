@@ -99,6 +99,7 @@ TableGroup profile_db [color: #0D9488] {
   profile_db.manual_overrides
   profile_db.cvs
   profile_db.cv_sections
+  profile_db.gdpr_erasure_jobs
 }
 
 Table profile_db.internships {
@@ -338,6 +339,17 @@ Table profile_db.cv_sections {
   sort_order int [not null]
   item_ids jsonb [not null]
   included boolean [not null]
+}
+
+Table profile_db.gdpr_erasure_jobs {
+  user_id uuid [pk]
+  status varchar(32) [not null]
+  pending_services text
+  last_error text
+  attempts int [not null]
+  next_retry_at timestamptz [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
 }
 
 Ref: profile_db.internship_tasks.internship_id > profile_db.internships.id
@@ -1427,7 +1439,7 @@ Ref: learning_db.course_skill_map.course_id > learning_db.courses.id
 Ref: learning_db.learning_path_steps.path_id > learning_db.learning_paths.id
 
 // -----------------------------------------------------------------------------
-// ai_db (ai_career_service :8090) — 10 tables, 3 FKs
+// ai_db (ai_career_service :8090) — 11 tables, 3 FKs
 // -----------------------------------------------------------------------------
 TableGroup ai_db [color: #9333EA] {
   ai_db.job_recommendations
@@ -1438,6 +1450,7 @@ TableGroup ai_db [color: #9333EA] {
   ai_db.ai_usage
   ai_db.ai_drafts
   ai_db.ai_draft_usage
+  ai_db.ai_practice_usage
   ai_db.ai_config
   ai_db.ai_logs
 }
@@ -1518,6 +1531,12 @@ Table ai_db.ai_drafts {
 }
 
 Table ai_db.ai_draft_usage {
+  user_id uuid [pk]
+  date date [pk]
+  count int [not null]
+}
+
+Table ai_db.ai_practice_usage {
   user_id uuid [pk]
   date date [pk]
   count int [not null]

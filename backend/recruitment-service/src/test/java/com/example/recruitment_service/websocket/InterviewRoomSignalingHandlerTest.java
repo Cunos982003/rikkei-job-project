@@ -348,6 +348,43 @@ class InterviewRoomSignalingHandlerTest {
         assertThat(expiringService.isParticipantRevoked(scheduleId, userId)).isFalse();
     }
 
+    @Test
+    void handshakeInterceptor_rejectsClosedOrExpiredJobOnReconnect() {
+        UUID scheduleId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        String roomToken = tokenService.issueRoomToken(scheduleId, userId, "HOST", "HR Lead");
+
+        var scheduleRepo = mock(com.example.recruitment_service.repository.InterviewScheduleRepository.class);
+        var jobClient = mock(com.example.recruitment_service.integration.JobServiceClient.class);
+
+        var rec = new com.example.recruitment_service.entity.Recruitment();
+        rec.setJob_id(jobId);
+        var round = new com.example.recruitment_service.entity.InterviewRound();
+        round.setRecruitment(rec);
+        var schedule = new com.example.recruitment_service.entity.InterviewSchedule();
+        schedule.setId(scheduleId);
+        schedule.setRound(round);
+        schedule.setStatus(com.example.recruitment_service.enums.InterviewScheduleStatus.SCHEDULED);
+
+        when(scheduleRepo.findWithDetailsById(scheduleId)).thenReturn(java.util.Optional.of(schedule));
+        when(jobClient.getJobInternal(jobId)).thenReturn(
+                new com.example.recruitment_service.integration.JobServiceClient.JobDetails(
+                        "CLOSED", FIXED_NOW, UUID.randomUUID(), List.of()));
+
+        InterviewRoomHandshakeInterceptor interceptor = new InterviewRoomHandshakeInterceptor(tokenService, scheduleRepo);
+        interceptor.setJobServiceClient(jobClient);
+
+        ServerHttpRequest req = mock(ServerHttpRequest.class);
+        when(req.getHeaders()).thenReturn(new org.springframework.http.HttpHeaders());
+        when(req.getURI()).thenReturn(URI.create("ws://localhost:8086/ws/interviews?token=" + roomToken));
+        ServerHttpResponse res = mock(ServerHttpResponse.class);
+
+        boolean allowed = interceptor.beforeHandshake(req, res, mock(WebSocketHandler.class), new HashMap<>());
+        assertThat(allowed).isFalse();
+        verify(res).setStatusCode(HttpStatus.CONFLICT);
+    }
+
     private WebSocketSession mockSession(
             String id,
             UUID scheduleId,

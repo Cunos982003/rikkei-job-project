@@ -31,6 +31,14 @@ public class OpenAIProvider extends AbstractHttpAIProvider {
             String systemPrompt,
             String userPrompt,
             AiExecutionOptions options) throws IOException {
+        return createRequest(systemPrompt, List.of(ChatTurn.user(userPrompt)), options);
+    }
+
+    @Override
+    protected HttpRequest createRequest(
+            String systemPrompt,
+            List<ChatTurn> turns,
+            AiExecutionOptions options) throws IOException {
         String resolvedModel = (options != null && options.model() != null && !options.model().isBlank())
                 ? options.model()
                 : defaultModel;
@@ -41,7 +49,16 @@ public class OpenAIProvider extends AbstractHttpAIProvider {
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             messages.add(Map.of("role", "system", "content", systemPrompt));
         }
-        messages.add(Map.of("role", "user", "content", userPrompt));
+        if (turns != null) {
+            for (ChatTurn turn : turns) {
+                if (turn != null && turn.content() != null && !turn.content().isBlank()) {
+                    messages.add(Map.of("role", turn.role(), "content", turn.content()));
+                }
+            }
+        }
+        if (messages.isEmpty() || messages.stream().noneMatch(m -> !"system".equals(m.get("role")))) {
+            messages.add(Map.of("role", "user", "content", ""));
+        }
 
         Map<String, Object> body = new HashMap<>();
         body.put("model", resolvedModel);

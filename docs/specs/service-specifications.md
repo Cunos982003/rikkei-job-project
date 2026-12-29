@@ -79,7 +79,7 @@ Tài liệu này chuẩn hóa đặc tả cho **toàn bộ 11 microservice** tro
 - **Giao tiếp**:
   - *Inbound*: `api-gateway` (HTTP + WebSocket signaling), `job-service` (đồng bộ IOC enrollment).
   - *Outbound*: `job-service`, `profile-service`, `assessment-service`, `auth-service`, `notification-service`, `audit-service`, `ai_career_service`, Coturn / Rikkei Meet.
-- **Biến môi trường chính**: `SPRING_DATASOURCE_URL` (`recruitment_db`), `JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`, `JOB_SERVICE_URL`, `PROFILE_SERVICE_URL`, `ASSESSMENT_SERVICE_URL`, `AUTH_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `AUDIT_SERVICE_URL`, `PUBLIC_BASE_URL`, cấu hình Coturn/TURN.
+- **Biến môi trường chính**: `SPRING_DATASOURCE_URL` (`recruitment_db`), `JWT_SECRET`, `INTERVIEW_ROOM_JWT_SECRET`, `PM_SERVICE_KEY`, `INTERNAL_SERVICE_TOKEN`, `JOB_SERVICE_URL`, `PROFILE_SERVICE_URL`, `ASSESSMENT_SERVICE_URL`, `AUTH_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `AUDIT_SERVICE_URL`, `PUBLIC_BASE_URL`, cấu hình Coturn/TURN (`INTERVIEW_TURN_CREDENTIAL`).
 
 ---
 

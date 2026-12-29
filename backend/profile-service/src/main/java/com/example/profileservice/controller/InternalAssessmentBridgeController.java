@@ -285,7 +285,7 @@ public class InternalAssessmentBridgeController {
                 FROM internship_tasks t
                 JOIN internships i ON i.id = t.internship_id
                 WHERE i.user_id = ?
-                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE' AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
                 """,
                 Integer.class,
                 userId
@@ -390,7 +390,7 @@ public class InternalAssessmentBridgeController {
                 FROM internship_tasks t
                 JOIN internships i ON i.id = t.internship_id
                 WHERE i.user_id = ?
-                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                  AND COALESCE(i.status, 'ACTIVE') IN ('ACTIVE', 'COMPLETED', 'CLOSED')
                 """);
         List<Object> params = new ArrayList<>();
         params.add(userId);
@@ -516,7 +516,7 @@ public class InternalAssessmentBridgeController {
                 FROM internships i
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
                 WHERE i.user_id = ?
-                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                  AND COALESCE(i.status, 'ACTIVE') IN ('ACTIVE', 'COMPLETED', 'CLOSED')
                 GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name,
                          i.job_id, i.job_title, i.company_name, i.mentor_id, i.mentor_email,
                          i.start_date, i.end_date, i.final_score
@@ -573,7 +573,7 @@ public class InternalAssessmentBridgeController {
                 SELECT i.user_id, i.batch_id, i.job_id, COUNT(t.id) AS task_count
                 FROM internships i
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
-                WHERE COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                WHERE COALESCE(i.status, 'ACTIVE') IN ('ACTIVE', 'COMPLETED', 'CLOSED')
                   AND ((? IS NOT NULL AND i.mentor_id = ?)
                        OR (? <> '' AND LOWER(TRIM(COALESCE(i.mentor_email, ''))) = ?))
                 GROUP BY i.id, i.user_id, i.batch_id, i.job_id

@@ -26,15 +26,13 @@ public class JwtTokenProvider {
     private final SecretKey key;
 
     public JwtTokenProvider(
-            @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}") String secret) {
+            @Value("${app.jwt.secret:}") String secret) {
         if (!StringUtils.hasText(secret)) {
             throw new IllegalStateException("app.jwt.secret must not be blank");
         }
         byte[] keyBytes = secret.trim().getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
-            byte[] padded = new byte[32];
-            System.arraycopy(keyBytes, 0, padded, 0, keyBytes.length);
-            keyBytes = padded;
+            throw new IllegalStateException("app.jwt.secret must be at least 32 bytes (256 bits) for HS256");
         }
         this.key = Keys.hmacShaKeyFor(keyBytes);
     }
@@ -46,9 +44,22 @@ public class JwtTokenProvider {
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
+            if (claims.getExpiration() == null) {
+                return false;
+            }
             String tokenUse = claims.get("tokenUse", String.class);
+            if (StringUtils.hasText(tokenUse) && !"access".equalsIgnoreCase(tokenUse.trim())) {
+                return false;
+            }
             String tokenType = claims.get("type", String.class);
-            if ("refresh".equalsIgnoreCase(tokenUse) || "grafana-sso".equalsIgnoreCase(tokenType)) {
+            if (StringUtils.hasText(tokenType) && !"access".equalsIgnoreCase(tokenType.trim())) {
+                return false;
+            }
+            Object mustChangeObj = claims.get("mustChangePassword");
+            if (mustChangeObj instanceof Boolean b && b) {
+                return false;
+            }
+            if (mustChangeObj instanceof String s && Boolean.parseBoolean(s.trim())) {
                 return false;
             }
             return true;

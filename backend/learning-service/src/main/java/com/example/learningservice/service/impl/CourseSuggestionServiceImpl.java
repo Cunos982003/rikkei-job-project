@@ -250,6 +250,14 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
             );
         }
 
+        // 1b. M2-01: Bắt buộc tồn tại ánh xạ hợp lệ (skillId, lmsCourseId) trước khi gọi LMS hay lưu DB
+        SkillCourseMapping verifiedMapping = skillCourseMappingRepository
+                .findBySkillIdAndLmsCourseId(skillId, lmsCourseId)
+                .orElseThrow(() -> new BusinessException(
+                        "Khóa học " + lmsCourseId + " chưa được ánh xạ hợp lệ với kỹ năng " + skillId + ".",
+                        HttpStatus.BAD_REQUEST
+                ));
+
         // 2. AC4: Gọi Mock LMS POST /lms/enrollments NGOÀI DB transaction
         LmsEnrollmentDto lmsRes = lmsClient.enrollCourse(resolveLmsStudentId(userId), lmsCourseId);
 
@@ -284,9 +292,9 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
         }
         log.info("Lưu thành công ghi danh enrollmentId={} cho userId={}", saved.getId(), userId);
 
-        String courseName = skillCourseMappingRepository.findBySkillIdAndLmsCourseId(skillId, lmsCourseId)
-                .map(SkillCourseMapping::getCourseName)
-                .orElse(lmsCourseId);
+        String courseName = (verifiedMapping.getCourseName() != null && !verifiedMapping.getCourseName().isBlank())
+                ? verifiedMapping.getCourseName()
+                : lmsCourseId;
 
         if (notificationClient != null) {
             notificationClient.sendNotification(
@@ -423,8 +431,12 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
                     BigDecimal effectiveScore = (lmsDto != null && lmsDto.getScore() != null)
                             ? lmsDto.getScore()
                             : enr.getScore();
-                    short scoreVal = effectiveScore != null ? effectiveScore.shortValue() : (short) 85;
-                    pendingSyncs.add(new SyncPendingItem(enr, scoreVal, newlyCompleted));
+                    if (effectiveScore == null) {
+                        log.warn("Khóa học lmsCourseId={} của userId={} ở trạng thái COMPLETED nhưng chưa có điểm LMS — bỏ qua đồng bộ kỹ năng mặc định",
+                                enr.getLmsCourseId(), userId);
+                    } else {
+                        pendingSyncs.add(new SyncPendingItem(enr, effectiveScore.shortValue(), newlyCompleted));
+                    }
                 }
 
                 if (changed) {
@@ -495,21 +507,32 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
 
     private boolean syncCompletedCourseSkills(UUID userId, Enrollment enr, short scoreVal) {
         Map<String, String> skillToCourseName = new java.util.LinkedHashMap<>();
-        String primaryCourseName = skillCourseMappingRepository
-                .findBySkillIdAndLmsCourseId(enr.getSkillId(), enr.getLmsCourseId())
-                .map(SkillCourseMapping::getCourseName)
-                .orElse(enr.getLmsCourseId());
-        skillToCourseName.put(enr.getSkillId(), primaryCourseName);
+        var primaryMapping = skillCourseMappingRepository
+                .findBySkillIdAndLmsCourseId(enr.getSkillId(), enr.getLmsCourseId());
+        if (primaryMapping.isPresent()) {
+            SkillCourseMapping mapping = primaryMapping.get();
+            String primaryCourseName = (mapping.getCourseName() != null && !mapping.getCourseName().isBlank())
+                    ? mapping.getCourseName()
+                    : enr.getLmsCourseId();
+            skillToCourseName.put(enr.getSkillId(), primaryCourseName);
+        }
 
         List<SkillCourseMapping> allCourseMappings = skillCourseMappingRepository.findByLmsCourseId(enr.getLmsCourseId());
         if (allCourseMappings != null) {
             for (SkillCourseMapping m : allCourseMappings) {
                 if (m.getSkillId() != null && !m.getSkillId().isBlank()) {
-                    skillToCourseName.putIfAbsent(
-                            m.getSkillId(),
-                            m.getCourseName() != null ? m.getCourseName() : primaryCourseName);
+                    String mappedName = (m.getCourseName() != null && !m.getCourseName().isBlank())
+                            ? m.getCourseName()
+                            : enr.getLmsCourseId();
+                    skillToCourseName.putIfAbsent(m.getSkillId(), mappedName);
                 }
             }
+        }
+
+        if (skillToCourseName.isEmpty()) {
+            log.warn("Từ chối đồng bộ kỹ năng cho khóa {} (skillId={}) vì không tồn tại ánh xạ hợp lệ trong learning_db",
+                    enr.getLmsCourseId(), enr.getSkillId());
+            return false;
         }
 
         boolean allSynced = true;

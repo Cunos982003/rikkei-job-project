@@ -108,6 +108,9 @@ public class CVService {
     @Autowired(required = false)
     private PlatformTransactionManager transactionManager;
 
+    @Autowired(required = false)
+    private FileOwnershipService fileOwnershipService;
+
     private static final int MAX_CVS_PER_USER = 5;
     private static final SectionType[] VALID_SECTION_TYPES = SectionType.values();
     private static final Set<SectionType> LEFT_COLUMN_SECTIONS = EnumSet.of(SectionType.EDUCATION, SectionType.SKILLS);
@@ -344,6 +347,9 @@ public class CVService {
         if (Boolean.TRUE.equals(request.getClearHeaderOverride())) {
             cv.setHeaderOverride(null);
         } else if (request.getHeaderOverride() != null) {
+            if (fileOwnershipService != null && request.getHeaderOverride().getAvatarUrl() != null) {
+                fileOwnershipService.assertCanReferenceFileUrl(userId, request.getHeaderOverride().getAvatarUrl());
+            }
             cv.setHeaderOverride(request.getHeaderOverride());
         }
         cv.setPdfUrl(null);

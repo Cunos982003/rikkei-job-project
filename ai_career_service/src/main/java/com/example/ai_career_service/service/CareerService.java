@@ -28,6 +28,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -73,7 +74,7 @@ public class CareerService {
             JobRecommendationRepository repository,
             AIProvider aiProvider,
             JobRecommendationMapper recommendationMapper,
-            Executor aiExecutor,
+            @Qualifier("aiRecommendationExecutor") Executor aiExecutor,
             AiGatewayService aiGatewayService) {
         this.dataSource = dataSource;
         this.repository = repository;
@@ -114,7 +115,7 @@ public class CareerService {
             RecommendationSnapshot.EligibleJob job = scoredJob.job();
             RecommendationPrompt prompt = RecommendationExplanation.createPrompt(snapshot, job);
             boolean aiExplanation = index < AI_EXPLANATION_LIMIT;
-            String inputHash = inputHash(snapshot, job, aiExplanation);
+            String inputHash = inputHash(snapshot, job);
             var existingOpt = repository.findByUserIdAndJobId(userId, job.jobId());
             boolean cacheValid = existingOpt
                     .filter(item -> item.getCreatedAt().isAfter(now.minus(CACHE_TTL)))
@@ -315,10 +316,8 @@ public class CareerService {
 
     private String inputHash(
             RecommendationSnapshot snapshot,
-            RecommendationSnapshot.EligibleJob job,
-            boolean aiExplanation) {
-        String canonical = "dn06-v2|" + snapshot.profileRevision() + "|" + job.jobRevision()
-                + "|aiExplanation=" + aiExplanation + "|"
+            RecommendationSnapshot.EligibleJob job) {
+        String canonical = "dn06-v3|" + snapshot.profileRevision() + "|" + job.jobRevision() + "|"
                 + snapshot.verifiedSkills().stream()
                         .sorted(java.util.Comparator.comparing(RecommendationSnapshot.VerifiedSkill::name))
                         .map(skill -> skill.name() + ":" + skill.index())

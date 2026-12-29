@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 abstract class AbstractHttpAIProvider implements AIProvider {
@@ -62,14 +63,31 @@ abstract class AbstractHttpAIProvider implements AIProvider {
 
     @Override
     public AiCallResult execute(String systemPrompt, String userPrompt, AiExecutionOptions options) {
+        return sendHttpRequest(() -> createRequest(
+                systemPrompt != null ? systemPrompt : "",
+                userPrompt != null ? userPrompt : "",
+                options));
+    }
+
+    @Override
+    public AiCallResult executeMessages(String systemPrompt, List<ChatTurn> messages, AiExecutionOptions options) {
+        return sendHttpRequest(() -> createRequest(
+                systemPrompt != null ? systemPrompt : "",
+                messages != null ? messages : List.of(),
+                options));
+    }
+
+    @FunctionalInterface
+    private interface RequestSupplier {
+        HttpRequest get() throws IOException;
+    }
+
+    private AiCallResult sendHttpRequest(RequestSupplier requestSupplier) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("The selected AI provider API key is not configured");
         }
         try {
-            HttpRequest request = createRequest(
-                    systemPrompt != null ? systemPrompt : "",
-                    userPrompt != null ? userPrompt : "",
-                    options);
+            HttpRequest request = requestSupplier.get();
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -86,6 +104,13 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("AI provider request was interrupted", exception);
         }
+    }
+
+    protected HttpRequest createRequest(
+            String systemPrompt,
+            List<ChatTurn> messages,
+            AiExecutionOptions options) throws IOException {
+        return createRequest(systemPrompt, AIProvider.flattenTurns(messages), options);
     }
 
     protected HttpRequest createRequest(

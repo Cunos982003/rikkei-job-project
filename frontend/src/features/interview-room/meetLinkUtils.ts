@@ -1,3 +1,5 @@
+import { toSafeExternalUrl } from "../../utils/jobSafety";
+
 export function resolveMeetRoomHref(
   meetUrl?: string | null,
   scheduleId?: string | null
@@ -14,7 +16,7 @@ export function resolveMeetRoomHref(
     return `/interviews/room/${scheduleId}`;
   }
   if (raw) {
-    return raw;
+    return toSafeExternalUrl(raw) || (scheduleId ? `/interviews/room/${scheduleId}` : "#");
   }
   return scheduleId ? `/interviews/room/${scheduleId}` : "#";
 }

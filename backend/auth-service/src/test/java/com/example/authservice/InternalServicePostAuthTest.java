@@ -3,10 +3,12 @@ package com.example.authservice;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 import com.example.authservice.entity.SystemSetting;
 import com.example.authservice.entity.User;
@@ -147,5 +149,80 @@ class InternalServicePostAuthTest {
         mockMvc.perform(get("/api/v1/auth/internal/hr-accounts/{id}", savedHr.getId())
                         .header("X-Internal-Service-Token", "wrong-secret"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("P0: POST /internal/users/mentor-session rejects ADMIN and STAFF target accounts with 403")
+    void mentorSession_rejectsAdminAndStaffAccounts() throws Exception {
+        User admin = new User();
+        admin.setEmail("admin-target@rikkei.vn");
+        admin.setFullName("Admin Target");
+        admin.setRole(UserRole.ADMIN);
+        admin.setStatus(UserStatus.ACTIVE);
+        admin.setCreatedAt(Instant.now());
+        admin.setUpdatedAt(Instant.now());
+        userRepository.save(admin);
+
+        User staff = new User();
+        staff.setEmail("staff-target@rikkei.vn");
+        staff.setFullName("Staff Target");
+        staff.setRole(UserRole.STAFF);
+        staff.setStatus(UserStatus.ACTIVE);
+        staff.setCreatedAt(Instant.now());
+        staff.setUpdatedAt(Instant.now());
+        userRepository.save(staff);
+
+        mockMvc.perform(post("/api/v1/auth/internal/users/mentor-session")
+                        .header("X-Internal-Service-Token", "test-internal-post-secret")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"admin-target@rikkei.vn\",\"fullName\":\"Admin Target\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/auth/internal/users/mentor-session")
+                        .header("X-Internal-Service-Token", "test-internal-post-secret")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"staff-target@rikkei.vn\",\"fullName\":\"Staff Target\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("P0: ROLE_STAFF Bearer session is forbidden from mentor-session, lock, and erasure endpoints")
+    void internalSensitiveEndpoints_rejectStaffRole() throws Exception {
+        UUID targetId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/auth/internal/users/mentor-session")
+                        .with(user("staff-actor").roles("STAFF"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ext-mentor@rikkei.vn\",\"fullName\":\"Mentor\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/auth/internal/users/{id}/lock", targetId)
+                        .with(user("staff-actor").roles("STAFF"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"unauthorized\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/v1/auth/internal/{id}/erasure", targetId)
+                        .with(user("staff-actor").roles("STAFF")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("P0: DELETE /internal/{userId}/erasure blocks deleting the last active ADMIN")
+    void eraseUserAuthData_blocksLastActiveAdmin() throws Exception {
+        User admin = new User();
+        admin.setEmail("last-admin@rikkei.vn");
+        admin.setFullName("Last Admin");
+        admin.setRole(UserRole.ADMIN);
+        admin.setStatus(UserStatus.ACTIVE);
+        admin.setCreatedAt(Instant.now());
+        admin.setUpdatedAt(Instant.now());
+        User savedAdmin = userRepository.save(admin);
+
+        mockMvc.perform(delete("/api/v1/auth/internal/{userId}/erasure", savedAdmin.getId())
+                        .header("X-Internal-Service-Token", "test-internal-post-secret"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(userRepository.findById(savedAdmin.getId())).isPresent();
     }
 }

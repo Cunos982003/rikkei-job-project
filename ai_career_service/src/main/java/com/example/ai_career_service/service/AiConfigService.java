@@ -2,6 +2,7 @@ package com.example.ai_career_service.service;
 
 import com.example.ai_career_service.client.AiNotificationClient;
 import com.example.ai_career_service.model.AiConfig;
+import com.example.ai_career_service.provider.GeminiProvider;
 import com.example.ai_career_service.repository.AiConfigRepository;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -123,6 +124,9 @@ public class AiConfigService {
         String resolvedModel = (model == null || model.isBlank())
                 ? defaultModelFor(normalizedProvider)
                 : model.trim();
+        if (resolvedModel.contains("..") || !GeminiProvider.SAFE_MODEL_NAME_PATTERN.matcher(resolvedModel).matches()) {
+            throw new IllegalArgumentException("Tên model chứa ký tự không hợp lệ");
+        }
 
         AiConfig config = repository.findById(AiConfig.DEFAULT_CONFIG_ID)
                 .or(() -> repository.findFirstByOrderByUpdatedAtDesc())
