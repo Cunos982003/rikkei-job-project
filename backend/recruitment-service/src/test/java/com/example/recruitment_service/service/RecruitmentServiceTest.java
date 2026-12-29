@@ -46,6 +46,7 @@ import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.InterviewRoundScoreEditRepository;
+import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.UserPrincipal;
@@ -70,6 +71,8 @@ class RecruitmentServiceTest {
     private InterviewRoundRepository interviewRoundRepository;
     @Mock
     private InterviewRoundScoreEditRepository scoreEditRepository;
+    @Mock
+    private InterviewScheduleRepository interviewScheduleRepository;
     @Mock
     private RecruitmentTransitionPolicy transitionPolicy;
     @Mock
@@ -755,7 +758,10 @@ class RecruitmentServiceTest {
     @Test
     void notifyCandidatesJobClosedSendsOncePerActiveApplicant() {
         NotificationClient notificationClient = org.mockito.Mockito.mock(NotificationClient.class);
+        com.example.recruitment_service.websocket.InterviewRoomSignalingHandler signalingHandler =
+                org.mockito.Mockito.mock(com.example.recruitment_service.websocket.InterviewRoomSignalingHandler.class);
         recruitmentService.setNotificationClient(notificationClient);
+        recruitmentService.setSignalingHandler(signalingHandler);
 
         Recruitment activeApp = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
         Recruitment dupActiveApp = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
@@ -764,11 +770,19 @@ class RecruitmentServiceTest {
         rejectedApp.setId(UUID.randomUUID());
         rejectedApp.setUser_id(UUID.randomUUID());
 
+        com.example.recruitment_service.entity.InterviewSchedule liveSchedule =
+                new com.example.recruitment_service.entity.InterviewSchedule();
+        UUID liveScheduleId = UUID.randomUUID();
+        liveSchedule.setId(liveScheduleId);
+        when(interviewScheduleRepository.findScheduledByRecruitmentId(activeApp.getId()))
+                .thenReturn(List.of(liveSchedule));
+
         when(recruitmentRepository.findByJobIdOrderByCreatedAtDesc(JOB_ID))
                 .thenReturn(List.of(activeApp, dupActiveApp, rejectedApp));
 
         int notified = recruitmentService.notifyCandidatesJobClosed(JOB_ID, "Java Backend", "Đã đủ chỉ tiêu");
         assertEquals(1, notified);
+        verify(signalingHandler, times(1)).closeRoom(liveScheduleId, "Tin tuyển dụng đã đóng");
         verify(notificationClient, times(1)).sendNotification(
                 eq(USER_ID),
                 eq("CANDIDATE"),

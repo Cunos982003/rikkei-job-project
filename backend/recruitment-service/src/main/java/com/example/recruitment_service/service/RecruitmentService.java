@@ -1125,13 +1125,48 @@ public class RecruitmentService {
     }
 
     public int notifyCandidatesJobClosed(UUID jobId, String jobTitle, String reason) {
-        if (jobId == null || notificationClient == null) {
+        if (jobId == null) {
             return 0;
         }
-        List<Recruitment> recruitments = runInTx(() -> recruitmentRepository.findByJobIdOrderByCreatedAtDesc(jobId));
-        if (recruitments == null || recruitments.isEmpty()) {
+        record JobClosedTargets(List<Recruitment> recruitments, List<UUID> openScheduleIds) {}
+        JobClosedTargets targets = runInTx(() -> {
+            List<Recruitment> list = recruitmentRepository.findByJobIdOrderByCreatedAtDesc(jobId);
+            if (list == null || list.isEmpty()) {
+                return new JobClosedTargets(List.of(), List.of());
+            }
+            List<UUID> scheduleIds = new ArrayList<>();
+            if (interviewScheduleRepository != null && signalingHandler != null) {
+                for (Recruitment rec : list) {
+                    if (rec == null || rec.getId() == null) {
+                        continue;
+                    }
+                    List<InterviewSchedule> open = interviewScheduleRepository.findScheduledByRecruitmentId(rec.getId());
+                    if (open != null) {
+                        for (InterviewSchedule s : open) {
+                            if (s != null && s.getId() != null) {
+                                scheduleIds.add(s.getId());
+                            }
+                        }
+                    }
+                }
+            }
+            return new JobClosedTargets(list, scheduleIds);
+        });
+
+        if (signalingHandler != null && !targets.openScheduleIds().isEmpty()) {
+            for (UUID sid : targets.openScheduleIds()) {
+                try {
+                    signalingHandler.closeRoom(sid, "Tin tuyển dụng đã đóng");
+                } catch (Exception ex) {
+                    log.warn("Không thể đóng phòng phỏng vấn {} khi đóng JD {}: {}", sid, jobId, ex.getMessage());
+                }
+            }
+        }
+
+        if (notificationClient == null || targets.recruitments().isEmpty()) {
             return 0;
         }
+        List<Recruitment> recruitments = targets.recruitments();
         String safeTitle = StringUtils.hasText(jobTitle) ? jobTitle.trim() : "Tin tuyển dụng";
         String safeReason = StringUtils.hasText(reason) ? reason.trim() : null;
         String body = safeReason != null
