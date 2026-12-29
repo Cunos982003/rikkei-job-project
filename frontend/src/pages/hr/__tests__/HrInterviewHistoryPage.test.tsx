@@ -180,4 +180,35 @@ describe("HrInterviewHistoryPage score sync and retry video merge", () => {
     await waitFor(() => expect(interviewsApi.getRecordingStatus).toHaveBeenCalledTimes(2));
     expect(finalizeSpy).not.toHaveBeenCalled();
   });
+
+  it("locks scoring and retry merge using item.jobStatus === CLOSED even when hrJobs lookup is empty (>200 jobs)", async () => {
+    vi.spyOn(interviewsApi, "listCompanyInterviewHistory").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "",
+      data: [
+        makeHistoryItem({
+          scheduleId: "sched-closed-from-api",
+          jobId: "job-old-outside-200",
+          jobStatus: "CLOSED",
+          candidateEmail: "archived@rikkeijobs.test",
+          roundResult: "PENDING",
+          recordingStatus: "FAILED",
+        }),
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/hr/interview-history"]}>
+          <HrInterviewHistoryPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText("Tin đã đóng")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Chấm điểm$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Thử ghép lại/i })).not.toBeInTheDocument();
+  });
 });

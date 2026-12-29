@@ -10,6 +10,7 @@ import {
   Clock,
   DollarSign,
   Gift,
+  Lock,
   MapPin,
   Search,
   XCircle,
@@ -244,7 +245,8 @@ export function CandidateOffersPage() {
             const isExpiredNow = offer.status === "EXPIRED" || (offer.status === "SENT" && remainingMs <= 0);
             const effectiveStatus: OfferStatus = isExpiredNow ? "EXPIRED" : offer.status;
             const statusCfg = OFFER_STATUS_CONFIG[effectiveStatus];
-            const canRespond = offer.status === "SENT" && !isExpiredNow;
+            const isJobClosed = offer.jobStatus === "CLOSED";
+            const canRespond = offer.status === "SENT" && !isExpiredNow && !isJobClosed;
 
             return (
               <Card key={offer.id} className={effectiveStatus === "ACCEPTED" ? "border-emerald-300" : ""}>
@@ -257,6 +259,12 @@ export function CandidateOffersPage() {
                         <Badge variant={statusCfg.variant} size="sm">
                           {statusCfg.label}
                         </Badge>
+                        {isJobClosed && (
+                          <Badge variant="outline" size="sm" className="bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300">
+                            <Lock className="h-3 w-3 mr-1" />
+                            Tin đã đóng • Chỉ xem
+                          </Badge>
+                        )}
                       </CardTitle>
                       <p className="text-sm text-muted flex items-center gap-1.5">
                         <Building2 className="h-4 w-4" />
@@ -265,7 +273,7 @@ export function CandidateOffersPage() {
                     </div>
 
                     {/* Đếm ngược hạn trả lời */}
-                    {offer.status === "SENT" && (
+                    {offer.status === "SENT" && !isJobClosed && (
                       <div
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border ${
                           isExpiredNow
@@ -321,6 +329,13 @@ export function CandidateOffersPage() {
                     <div className="rounded-xl bg-slate-50 border border-border p-3 text-xs text-foreground/90 leading-relaxed">
                       <span className="font-semibold text-foreground">Lời nhắn từ HR: </span>
                       {offer.note}
+                    </div>
+                  )}
+
+                  {isJobClosed && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <Lock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <span>Tin tuyển dụng đã đóng — thư mời nhận việc hiện ở chế độ chỉ xem, không thể chấp nhận hoặc từ chối.</span>
                     </div>
                   )}
 

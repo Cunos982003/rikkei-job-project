@@ -197,7 +197,8 @@ export function HrJobDetailPage() {
     );
   }
 
-  const canEdit = !isLockedPrivateApproved && response.status !== "PENDING" && response.status !== "CLOSED";
+  const isJobClosed = response.status === "CLOSED";
+  const canEdit = !isLockedPrivateApproved && response.status !== "PENDING" && !isJobClosed && response.status !== "EXPIRED";
   const allInterns = enrolledDetail?.interns ?? [];
   const activeInterns = allInterns.filter((i) => i.status === "ACTIVE");
   const removedInterns = allInterns.filter((i) => i.status !== "ACTIVE");
@@ -417,7 +418,7 @@ export function HrJobDetailPage() {
                       </Button>
                     </div>
 
-                    {isLockedPrivateApproved && intern.status === "ACTIVE" && (
+                    {isLockedPrivateApproved && !isJobClosed && intern.status === "ACTIVE" && (
                       openComplaint && openMeta ? (
                         <button
                           type="button"
@@ -485,7 +486,9 @@ export function HrJobDetailPage() {
             currentUserId={currentUser?.id}
             title="Trao đổi HR ↔ Cán bộ vận hành (Staff) & Mentor"
             canSend={
-              discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
+              discussionProposal?.status !== "REJECTED" &&
+              discussionProposal?.status !== "CANCELLED" &&
+              !isJobClosed
             }
             isSending={sendMessageMutation.isPending}
             isLiveSyncing={syncingDiscussion}
@@ -574,7 +577,7 @@ export function HrJobDetailPage() {
         <p className="text-sm text-foreground">
           Tin tuyển dụng: <strong>{response.title}</strong>
         </p>
-        <p className="mt-2 text-xs text-muted">Sau khi đóng, tin sẽ không còn hiển thị cho ứng viên ứng tuyển.</p>
+        <p className="mt-2 text-xs text-muted">Sau khi đóng, tin sẽ chuyển sang chế độ chỉ xem ở cả phía doanh nghiệp và ứng viên, không thể thay đổi thêm dữ liệu.</p>
       </Modal>
 
       {/* Create Intern Violation Complaint Modal */}

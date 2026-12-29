@@ -29,9 +29,36 @@ public record OfferResponse(
         String declineReason,
         Instant confirmedAt,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String jobStatus
 ) {
-    public static OfferResponse from(Offer offer, Instant confirmedAt) {
+    public OfferResponse(
+            UUID id,
+            UUID applicationId,
+            UUID jobId,
+            UUID companyId,
+            String companyName,
+            UUID candidateId,
+            String candidateEmail,
+            String position,
+            BigDecimal salary,
+            LocalDate startDate,
+            String workLocation,
+            String note,
+            Instant responseDeadline,
+            OfferStatus status,
+            RecruitmentStatus applicationStatus,
+            Instant respondedAt,
+            String declineReason,
+            Instant confirmedAt,
+            Instant createdAt,
+            Instant updatedAt) {
+        this(id, applicationId, jobId, companyId, companyName, candidateId, candidateEmail, position, salary,
+                startDate, workLocation, note, responseDeadline, status, applicationStatus, respondedAt,
+                declineReason, confirmedAt, createdAt, updatedAt, null);
+    }
+
+    public static OfferResponse from(Offer offer, Instant confirmedAt, String jobStatus) {
         var r = offer.getRecruitment();
         return new OfferResponse(
                 offer.getId(),
@@ -53,11 +80,16 @@ public record OfferResponse(
                 offer.getDeclineReason(),
                 confirmedAt,
                 offer.getCreatedAt(),
-                offer.getUpdatedAt()
+                offer.getUpdatedAt(),
+                jobStatus
         );
     }
 
+    public static OfferResponse from(Offer offer, Instant confirmedAt) {
+        return from(offer, confirmedAt, null);
+    }
+
     public static OfferResponse from(Offer offer) {
-        return from(offer, null);
+        return from(offer, null, null);
     }
 }

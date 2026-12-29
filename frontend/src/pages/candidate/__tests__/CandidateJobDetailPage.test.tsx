@@ -229,4 +229,48 @@ describe("CandidateJobDetailPage", () => {
     await waitFor(() => expect(unsaveSpy).toHaveBeenCalledWith(job.id));
     await waitFor(() => expect(infoToast).toHaveBeenCalledWith("Đã bỏ lưu việc làm."));
   });
+
+  it("disables saving a new CLOSED job while allowing unsaving if already saved", async () => {
+    const closedJob: JobPostingItem = {
+      id: "22222222-2222-4222-8222-222222222222",
+      title: "Archived Backend Developer",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      location: "Hà Nội",
+      jobType: "FULL_TIME",
+      requiredSkills: ["Java"],
+      description: "JD đã đóng.",
+      status: "CLOSED",
+      createdAt: "2026-10-15T08:00:00Z",
+    };
+
+    vi.spyOn(jobsApi, "getJobById").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: closedJob,
+      timestamp: new Date().toISOString(),
+    });
+    const saveSpy = vi.spyOn(candidateJobsApi, "saveJob").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: { jobId: closedJob.id, saved: true },
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(candidateJobsApi, "getSavedJobs").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [],
+      timestamp: new Date().toISOString(),
+    });
+
+    renderCandidateJobDetail(closedJob.id);
+
+    const disabledSaveBtn = await screen.findByRole("button", { name: /Lưu việc làm/i });
+    expect(disabledSaveBtn).toBeDisabled();
+    fireEvent.click(disabledSaveBtn);
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
 });

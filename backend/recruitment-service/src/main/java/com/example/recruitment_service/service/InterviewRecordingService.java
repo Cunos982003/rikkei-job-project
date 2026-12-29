@@ -371,7 +371,7 @@ public class InterviewRecordingService {
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Recording segment file is required");
         }
-        InterviewSchedule authorizedSchedule = requireCompanyHrSchedule(scheduleId, actor);
+        InterviewSchedule authorizedSchedule = requireCompanyHrSchedule(scheduleId, actor, true);
 
         LockEntry lockEntry = acquireScheduleLock(scheduleId);
         try {
@@ -623,7 +623,7 @@ public class InterviewRecordingService {
         Path tmpDir = resolveScheduleTmpDir(scheduleId);
         InterviewSchedule schedule;
         try {
-            schedule = requireCompanyHrSchedule(scheduleId, actor);
+            schedule = requireCompanyHrSchedule(scheduleId, actor, true);
             if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING
                     && (!asyncFinalize || activeMergeSchedules.contains(scheduleId))) {
                 return new InterviewRecordingResponse(
@@ -1935,6 +1935,13 @@ public class InterviewRecordingService {
     }
 
     private InterviewSchedule requireCompanyHrSchedule(UUID scheduleId, UserPrincipal actor) {
+        return requireCompanyHrSchedule(scheduleId, actor, false);
+    }
+
+    private InterviewSchedule requireCompanyHrSchedule(
+            UUID scheduleId,
+            UserPrincipal actor,
+            boolean rejectClosedJob) {
         if (actor == null || !"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ HR thuộc doanh nghiệp mới có quyền truy cập video phỏng vấn");
         }
@@ -1945,8 +1952,14 @@ public class InterviewRecordingService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập video phỏng vấn của công ty khác");
         }
         if (jobServiceClient != null && schedule.getRound().getRecruitment().getJob_id() != null) {
-            JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(schedule.getRound().getRecruitment().getJob_id());
+            UUID jobId = schedule.getRound().getRecruitment().getJob_id();
+            JobServiceClient.JobDetails job = rejectClosedJob
+                    ? JobServiceClient.getJobInternalFailOpen(jobServiceClient, jobId)
+                    : jobServiceClient.getJobInternal(jobId);
             JobServiceClient.verifyHrCanAccessJob(job, actor);
+            if (rejectClosedJob) {
+                JobServiceClient.ensureJobNotClosed(job);
+            }
         }
         return schedule;
     }

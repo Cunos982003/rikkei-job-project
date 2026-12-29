@@ -44,6 +44,7 @@ import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.security.UserPrincipal;
 
@@ -634,5 +635,34 @@ class InterviewRecordingServiceTest {
         schedule.setMeetUrl("/interviews/room/" + schedule.getId());
         schedule.setStatus(InterviewScheduleStatus.DONE);
         return schedule;
+    }
+
+    @Test
+    void closedJobBlocksUploadAndFinalizeButAllowsReadAndList() {
+        InterviewSchedule schedule = sampleSchedule();
+        UUID jobId = UUID.randomUUID();
+        schedule.getRound().getRecruitment().setJob_id(jobId);
+
+        JobServiceClient jobClient = mock(JobServiceClient.class);
+        when(jobClient.getJobInternal(jobId))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW, COMPANY_ID, List.of()));
+        recordingService.setJobServiceClient(jobClient);
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        MockMultipartFile seg = new MockMultipartFile("file", "s0.webm", "video/webm", "PART1".getBytes());
+
+        assertThatThrownBy(() -> recordingService.uploadSegment(schedule.getId(), 0, seg, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        assertThatThrownBy(() -> recordingService.finalizeRecording(schedule.getId(), 60, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        assertThat(recordingService.getRecordingStatus(schedule.getId(), hrActor).scheduleId())
+                .isEqualTo(schedule.getId());
+        assertThat(recordingService.listRecordings(schedule.getId(), hrActor)).isEmpty();
     }
 }

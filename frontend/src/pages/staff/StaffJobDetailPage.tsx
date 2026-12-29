@@ -538,7 +538,9 @@ export function StaffJobDetailPage() {
             currentUserId={currentUser?.id}
             title="Trao đổi Staff ↔ HR & Mentor (JD Nội bộ)"
             canSend={
-              discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
+              discussionProposal?.status !== "REJECTED" &&
+              discussionProposal?.status !== "CANCELLED" &&
+              response.status !== "CLOSED"
             }
             isSending={sendMessageMutation.isPending}
             isLiveSyncing={syncingDiscussion}

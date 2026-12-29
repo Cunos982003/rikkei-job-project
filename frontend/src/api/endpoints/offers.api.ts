@@ -25,6 +25,7 @@ export interface OfferItem {
   confirmedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  jobStatus?: string | null;
 }
 
 export interface SendOfferPayload {

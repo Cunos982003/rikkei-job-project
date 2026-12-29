@@ -17,6 +17,7 @@ import com.example.jobservice.invitation.dto.InvitationResponse;
 import com.example.jobservice.job.JobOwnershipGuard;
 import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobRepository;
+import com.example.jobservice.job.domain.JobStatus;
 import com.example.jobservice.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -165,7 +166,8 @@ public class InvitationService {
             Company company = job != null ? companiesById.get(job.getCompanyId()) : null;
             result.add(new InvitationResponse(invitation.getId(), invitation.getJobId(), invitation.getCandidateUserId(),
                     invitation.getStatus(), invitation.getMessage(), invitation.getCreatedAt(), invitation.getUpdatedAt(),
-                    job != null ? job.getTitle() : null, company != null ? company.getName() : null));
+                    job != null ? job.getTitle() : null, company != null ? company.getName() : null,
+                    job != null && job.getStatus() != null ? job.getStatus().name() : null));
         }
         result.sort(Comparator.comparing(InvitationResponse::createdAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
@@ -178,6 +180,10 @@ public class InvitationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lời mời"));
         if (invitation.getStatus() != InvitationStatus.PENDING) {
             throw new ConflictException("Lời mời không còn ở trạng thái PENDING");
+        }
+        Job job = jobs.findById(invitation.getJobId()).orElse(null);
+        if (job != null && job.getStatus() == JobStatus.CLOSED) {
+            throw new ConflictException("Tin tuyển dụng đã đóng, chỉ được phép xem thông tin");
         }
         String authorization = null;
         ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
@@ -192,12 +198,12 @@ public class InvitationService {
         }
         invitation.setStatus(InvitationStatus.DECLINED);
         invitation = invitations.save(invitation);
-        Job job = jobs.findById(invitation.getJobId()).orElse(null);
         Company company = job != null ? companies.findById(job.getCompanyId()).orElse(null) : null;
         notifyCompanyHrsInvitationDeclined(invitation, job, principal);
         return new InvitationResponse(invitation.getId(), invitation.getJobId(), invitation.getCandidateUserId(),
                 invitation.getStatus(), invitation.getMessage(), invitation.getCreatedAt(), invitation.getUpdatedAt(),
-                job != null ? job.getTitle() : null, company != null ? company.getName() : null);
+                job != null ? job.getTitle() : null, company != null ? company.getName() : null,
+                job != null && job.getStatus() != null ? job.getStatus().name() : null);
     }
 
     private void notifyCompanyHrsInvitationDeclined(JobInvitation invitation, Job job, UserPrincipal candidate) {
@@ -244,7 +250,8 @@ public class InvitationService {
     private InvitationResponse toResponse(JobInvitation invitation, Job job, Company company) {
         return new InvitationResponse(invitation.getId(), invitation.getJobId(), invitation.getCandidateUserId(),
                 invitation.getStatus(), invitation.getMessage(), invitation.getCreatedAt(), invitation.getUpdatedAt(),
-                job.getTitle(), company != null ? company.getName() : null);
+                job.getTitle(), company != null ? company.getName() : null,
+                job.getStatus() != null ? job.getStatus().name() : null);
     }
 }
 

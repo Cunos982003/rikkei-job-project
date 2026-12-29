@@ -64,7 +64,9 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/companies/*/lock",
                                                                 "/jobs/internal/companies/*/lock",
                                                                 "/api/v1/jobs/internal/companies/names",
-                                                                "/jobs/internal/companies/names")
+                                                                "/jobs/internal/companies/names",
+                                                                "/api/v1/jobs/internal/statuses",
+                                                                "/jobs/internal/statuses")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.DELETE,
                                                                 "/api/v1/jobs/internal/*/erasure",

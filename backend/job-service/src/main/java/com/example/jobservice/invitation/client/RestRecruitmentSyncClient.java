@@ -120,5 +120,30 @@ public class RestRecruitmentSyncClient implements RecruitmentSyncClient {
             return Collections.emptyMap();
         }
     }
+
+    @Override
+    public void notifyJobClosed(UUID jobId, String jobTitle, String reason) {
+        if (jobId == null) {
+            return;
+        }
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            if (jobTitle != null && !jobTitle.isBlank()) {
+                payload.put("jobTitle", jobTitle.trim());
+            }
+            if (reason != null && !reason.isBlank()) {
+                payload.put("reason", reason.trim());
+            }
+            RestClient.RequestBodySpec spec = rest.post()
+                    .uri("/api/v1/recruitments/internal/jobs/{jobId}/notify-closed", jobId)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            spec.body(payload).retrieve().toBodilessEntity();
+        } catch (Exception e) {
+            log.warn("Không gửi được thông báo đóng JD sang recruitment-service (jobId={}): {}", jobId, e.getMessage());
+        }
+    }
 }
 

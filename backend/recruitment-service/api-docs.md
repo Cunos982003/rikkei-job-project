@@ -51,6 +51,7 @@
 | `GET` | `/api/v1/recruitments/internal/ioc-batches` | `X-Internal-Service-Token` (Internal) | query: `includeClosed` | Lấy IOC đợt thực tập IOC (nội bộ) |
 | `GET` | `/api/v1/recruitments/internal/candidates/{userId}/active-internship` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên đang hoạt động thực tập IOC (nội bộ) |
 | `POST` | `/api/v1/recruitments/internal/candidates/active-internships/check` | `X-Internal-Service-Token` (Internal) | JSON body | Kiểm tra ứng viên đang hoạt động thực tập IOC (nội bộ) |
+| `POST` | `/api/v1/recruitments/internal/jobs/{jobId}/notify-closed` | `X-Internal-Service-Token` (Internal) | JSON body (`jobTitle`, `reason`) | Thông báo in-app tới toàn bộ ứng viên đang có đơn chưa kết thúc khi JD đóng (`CLOSED`) |
 
 ### 6. `InternalMentorRoundController`
 
@@ -99,18 +100,18 @@
 | `POST` | `/api/v1/rounds/{roundId}/reschedule` | JWT Bearer | JSON body | Đổi lịch phỏng vấn lịch phỏng vấn |
 | `GET` | `/api/v1/me/interviews` | JWT Bearer | — | Lấy danh sách phỏng vấn của tôi |
 | `POST` | `/api/v1/me/interviews/{roundId}/pick` | JWT Bearer | JSON body | Chọn khung giờ phỏng vấn |
-| `GET` | `/api/v1/companies/me/interviews` | JWT Bearer | — | Lấy danh sách doanh nghiệp phỏng vấn |
-| `GET` | `/api/v1/companies/me/interview-invitations` | JWT Bearer | query: `status`, `q` | Lấy danh sách doanh nghiệp phỏng vấn lời mời ứng tuyển |
-| `GET` | `/api/v1/interviews/{scheduleId}/room-access` | JWT Bearer | — | Lấy phòng phỏng vấn truy cập |
-| `POST` | `/api/v1/interviews/{scheduleId}/complete` | JWT Bearer | — | Hoàn tất phỏng vấn |
-| `GET` | `/api/v1/companies/me/interview-history` | JWT Bearer | query: `result`, `q` | Lấy danh sách doanh nghiệp phỏng vấn lịch sử |
-| `GET` | `/api/v1/interviews/{scheduleId}/recordings` | JWT Bearer | — | Lấy danh sách bản ghi hình |
+| `GET` | `/api/v1/companies/me/interviews` | JWT Bearer | — | Lấy danh sách doanh nghiệp phỏng vấn (kèm `jobStatus`) |
+| `GET` | `/api/v1/companies/me/interview-invitations` | JWT Bearer | query: `status`, `q` | Lấy danh sách doanh nghiệp phỏng vấn lời mời ứng tuyển (kèm `jobStatus`) |
+| `GET` | `/api/v1/interviews/{scheduleId}/room-access` | JWT Bearer | — | Lấy phòng phỏng vấn truy cập (chặn `409 JOB_CLOSED` nếu JD đã đóng) |
+| `POST` | `/api/v1/interviews/{scheduleId}/complete` | JWT Bearer | — | Hoàn tất phỏng vấn (chặn `409 JOB_CLOSED` nếu JD đã đóng) |
+| `GET` | `/api/v1/companies/me/interview-history` | JWT Bearer | query: `result`, `q` | Lấy danh sách doanh nghiệp phỏng vấn lịch sử (kèm `jobStatus`) |
+| `GET` | `/api/v1/interviews/{scheduleId}/recordings` | JWT Bearer | — | Lấy danh sách bản ghi hình (cho phép chỉ đọc kể cả khi JD `CLOSED`) |
 | `GET` | `/api/v1/interviews/{scheduleId}/recordings/stream-token` | JWT Bearer | — | Cấp bản ghi hình stream token |
 | `GET` | `/api/v1/interviews/{scheduleId}/recordings/status` | JWT Bearer | — | Lấy bản ghi hình trạng thái |
-| `POST` | `/api/v1/interviews/{scheduleId}/recordings/segments` | JWT Bearer | multipart/form-data; query: `segmentIndex`, `file` | Tải lên bản ghi hình đoạn ghi hình |
-| `POST` | `/api/v1/interviews/{scheduleId}/recordings/finalize` | JWT Bearer | query: `durationSeconds` | Hoàn tất bản ghi hình |
-| `GET` | `/api/v1/interviews/{scheduleId}/recording` | JWT Bearer | query: `download`, `streamToken`, `recordingId` | Phát trực tiếp bản ghi hình |
-| `POST` | `/api/v1/interviews/confirmation` | JWT Bearer | JSON body | Xác nhận attendance |
+| `POST` | `/api/v1/interviews/{scheduleId}/recordings/segments` | JWT Bearer | multipart/form-data; query: `segmentIndex`, `file` | Tải lên bản ghi hình đoạn ghi hình (chặn `409 JOB_CLOSED` nếu JD đã đóng) |
+| `POST` | `/api/v1/interviews/{scheduleId}/recordings/finalize` | JWT Bearer | query: `durationSeconds` | Hoàn tất bản ghi hình (chặn `409 JOB_CLOSED` nếu JD đã đóng) |
+| `GET` | `/api/v1/interviews/{scheduleId}/recording` | JWT Bearer | query: `download`, `streamToken`, `recordingId` | Phát trực tiếp / tải xuống bản ghi hình (vẫn mở khi JD `CLOSED`) |
+| `POST` | `/api/v1/interviews/confirmation` | Công khai (token email) | JSON body | Xác nhận / từ chối tham dự phỏng vấn (chặn `409 JOB_CLOSED` nếu JD đã đóng) |
 
 ### 10. `OfferController`
 

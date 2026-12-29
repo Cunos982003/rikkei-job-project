@@ -5,6 +5,7 @@ import com.example.recruitment_service.service.CandidateInternshipEligibilitySer
 import com.example.recruitment_service.service.CandidateInternshipEligibilityService.ActiveInternshipInfo;
 import com.example.recruitment_service.service.InternshipBatchService;
 import com.example.recruitment_service.service.InternshipPlacementService;
+import com.example.recruitment_service.service.RecruitmentService;
 import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollRequest;
 import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollResponse;
 import com.example.recruitment_service.service.InternshipPlacementService.InternalIocUnenrollRequest;
@@ -29,6 +30,7 @@ public class InternalIocEnrollmentController {
     private final String internalServiceToken;
     private InternshipBatchService batchService;
     private CandidateInternshipEligibilityService eligibilityService;
+    private RecruitmentService recruitmentService;
 
     public InternalIocEnrollmentController(
             InternshipPlacementService placementService,
@@ -45,6 +47,11 @@ public class InternalIocEnrollmentController {
     @Autowired(required = false)
     public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
         this.eligibilityService = eligibilityService;
+    }
+
+    @Autowired(required = false)
+    public void setRecruitmentService(RecruitmentService recruitmentService) {
+        this.recruitmentService = recruitmentService;
     }
 
     @Operation(summary = "Xử lý hàng loạt enroll IOC (nội bộ)")
@@ -156,6 +163,27 @@ public class InternalIocEnrollmentController {
                 ? eligibilityService.findActiveInternships(ids)
                 : List.of();
         return ResponseEntity.ok(ApiResponse.success("OK", active));
+    }
+
+    public record JobClosedNotifyRequest(String jobTitle, String reason) {}
+
+    @Operation(summary = "Thông báo tới ứng viên khi tin tuyển dụng đóng (nội bộ)")
+    @PostMapping("/jobs/{jobId}/notify-closed")
+    public ResponseEntity<ApiResponse<?>> notifyCandidatesJobClosed(
+            @PathVariable UUID jobId,
+            @RequestBody(required = false) JobClosedNotifyRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        int notified = recruitmentService != null
+                ? recruitmentService.notifyCandidatesJobClosed(
+                        jobId,
+                        request != null ? request.jobTitle() : null,
+                        request != null ? request.reason() : null)
+                : 0;
+        return ResponseEntity.ok(ApiResponse.success("OK", java.util.Map.of("notifiedCount", notified)));
     }
 
     private boolean isAuthorized(String requestToken) {

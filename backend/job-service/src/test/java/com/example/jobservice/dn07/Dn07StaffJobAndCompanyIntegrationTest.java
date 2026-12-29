@@ -529,7 +529,7 @@ class Dn07StaffJobAndCompanyIntegrationTest {
     }
 
     @Test
-    @DisplayName("h) closeExpiredJobs: JD APPROVED deadline hôm qua => CLOSED; hôm nay/tương lai giữ nguyên; DRAFT/PENDING quá hạn không đổi")
+    @DisplayName("h) closeExpiredJobs: JD APPROVED deadline hôm qua => EXPIRED; hôm nay/tương lai giữ nguyên; DRAFT/PENDING quá hạn không đổi")
     void testH_closeExpiredJobs() {
         Company company = createTestCompany("Expiry Test", CompanyStatus.ACTIVE);
         LocalDate today = LocalDate.now(clock);
@@ -546,7 +546,7 @@ class Dn07StaffJobAndCompanyIntegrationTest {
         assertThat(closedCount).isGreaterThanOrEqualTo(1);
 
         Job refreshedExpiredApproved = jobRepository.findById(expiredApproved.getId()).orElseThrow();
-        assertThat(refreshedExpiredApproved.getStatus()).isEqualTo(JobStatus.CLOSED);
+        assertThat(refreshedExpiredApproved.getStatus()).isEqualTo(JobStatus.EXPIRED);
 
         Job refreshedTodayApproved = jobRepository.findById(todayApproved.getId()).orElseThrow();
         assertThat(refreshedTodayApproved.getStatus()).isEqualTo(JobStatus.APPROVED);

@@ -29,8 +29,17 @@ public class BoardDto {
     public record BoardResponseDto(
             List<BoardColumnDto> columns,
             UUID jobId,
-            String jobTitle
-    ) {}
+            String jobTitle,
+            String jobStatus
+    ) {
+        public BoardResponseDto(
+                List<BoardColumnDto> columns,
+                UUID jobId,
+                String jobTitle
+        ) {
+            this(columns, jobId, jobTitle, null);
+        }
+    }
 
     public record TransitionRequestDto(
             RecruitmentStatus newStatus,

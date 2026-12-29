@@ -1640,6 +1640,12 @@ public class InternalProposalService {
             if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
                 throw new ConflictException("Đề xuất đã đóng, không thể gửi thêm trao đổi");
             }
+            if (proposal.getCreatedJobId() != null && jobRepository != null) {
+                Job linkedJob = jobRepository.findById(proposal.getCreatedJobId()).orElse(null);
+                if (linkedJob != null && linkedJob.getStatus() == JobStatus.CLOSED) {
+                    throw new ConflictException("Tin tuyển dụng đã đóng, chỉ được phép xem thông tin");
+                }
+            }
 
             InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
             msg.setProposalId(proposal.getId());

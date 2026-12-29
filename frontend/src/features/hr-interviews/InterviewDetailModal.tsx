@@ -46,6 +46,7 @@ interface InterviewDetailModalProps {
   item: CompanyInterviewItem | null;
   companyName?: string;
   job?: JobListItem;
+  isJobClosed?: boolean;
   allSchedules?: CompanyInterviewItem[];
   jobsById?: Map<string, JobListItem>;
   onClose: () => void;
@@ -56,6 +57,7 @@ export function InterviewDetailModal({
   item,
   companyName,
   job,
+  isJobClosed,
   allSchedules = [],
   jobsById,
   onClose,
@@ -88,6 +90,7 @@ export function InterviewDetailModal({
 
   if (!item) return null;
 
+  const closedJob = Boolean(isJobClosed || (item.jobStatus ?? job?.status) === "CLOSED");
   const scoreMeta = getRoundScoreMeta({
     result: item.roundResult,
     score: item.roundScore,
@@ -243,7 +246,7 @@ export function InterviewDetailModal({
                     )
                   </Badge>
                 )}
-                {!scoreMeta.isScored ? (
+                {!closedJob && !scoreMeta.isScored ? (
                   <Button
                     size="sm"
                     variant="primary"
@@ -252,7 +255,7 @@ export function InterviewDetailModal({
                   >
                     Chấm điểm
                   </Button>
-                ) : scoreMeta.isLocked ? (
+                ) : !closedJob && scoreMeta.isLocked ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -266,7 +269,7 @@ export function InterviewDetailModal({
                   >
                     {formatScoreLockLabel(scoreMeta)}
                   </Button>
-                ) : (
+                ) : !closedJob && scoreMeta.isScored ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -275,8 +278,8 @@ export function InterviewDetailModal({
                   >
                     Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
                   </Button>
-                )}
-                {item.recordingStatus === "FAILED" && (
+                ) : null}
+                {!closedJob && item.recordingStatus === "FAILED" && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -297,7 +300,7 @@ export function InterviewDetailModal({
                     Xem lại video
                   </Button>
                 )}
-                {item.status === "SCHEDULED" && (
+                {item.status === "SCHEDULED" && !closedJob && (
                   <MeetRoomLink
                     meetUrl={item.meetUrl}
                     scheduleId={item.scheduleId}

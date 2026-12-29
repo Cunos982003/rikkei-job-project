@@ -64,6 +64,7 @@ export interface BoardResponse {
   columns: BoardColumn[];
   jobId: string;
   jobTitle: string;
+  jobStatus?: string | null;
 }
 
 export interface TransitionRequest {
