@@ -25,7 +25,7 @@ public class InternalLearningErasureController {
 
     private final JdbcTemplate jdbcTemplate;
 
-    @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}")
     private String internalServiceToken;
 
     @Operation(summary = "Xóa dữ liệu học tập theo GDPR (nội bộ)")

@@ -128,6 +128,33 @@ class InternshipMutualExclusionTest {
     }
 
     @Test
+    void recruit_rechecksActiveInternshipInsideWriteTxAndBlocksToctouRace() {
+        UUID userId = UUID.randomUUID();
+        UUID internJobId = UUID.randomUUID();
+        UserPrincipal candidate = new UserPrincipal(userId, "cand@test.com", null, "CANDIDATE");
+
+        when(jobServiceClient.getJob(eq(internJobId), any(), any(), any()))
+                .thenReturn(new JobDetails("APPROVED", Instant.now().plus(7, ChronoUnit.DAYS), UUID.randomUUID(), List.of(), "Rikkei", "Backend Intern", "INTERNSHIP"));
+        when(recruitmentRepository.existsActiveByJobAndUser(internJobId, userId, RecruitmentStatus.WITHDRAWN))
+                .thenReturn(false);
+        when(eligibilityService.getActiveInternship(userId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ActiveInternshipInfo(
+                        userId, true, "HIRED_RECRUITMENT", UUID.randomUUID(), "Java IOC", UUID.randomUUID(), "IOC-2026-B1", "HIRED")));
+
+        assertThatThrownBy(() -> recruitmentService.recruit(
+                internJobId, new ApplyRequest(null, "cover"), candidate, null, userId.toString(), "CANDIDATE"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getCode()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
+                });
+
+        verify(recruitmentRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
     void tc02_placeInternAndBulkEnrollBlockedWhenActiveElsewhere() {
         UUID userId = UUID.randomUUID();
         UUID jobId = UUID.randomUUID();

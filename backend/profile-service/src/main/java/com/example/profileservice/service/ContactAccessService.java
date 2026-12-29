@@ -21,6 +21,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -81,6 +82,9 @@ public class ContactAccessService {
 
     @Autowired(required = false)
     private AuthClient authClient;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     @Autowired(required = false)
     private UploadLimitSettingsClient settingsClient;
@@ -576,31 +580,42 @@ public class ContactAccessService {
     public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestsForCandidate(
             UUID candidateId,
             ContactRequest.ContactRequestStatus status) {
-        if (candidateId == null) return List.of();
-        List<ContactRequest> requests = status != null
-                ? requestRepo.findByUserIdAndStatusOrderByCreatedAtDesc(candidateId, status)
-                : requestRepo.findByUserIdOrderByCreatedAtDesc(candidateId);
-        return enrichContactRequests(requests);
+        if (candidateId == null) {
+            return List.of();
+        }
+        ContactRequestDbSnapshot snapshot = runReadOnlySnapshot(() -> {
+            List<ContactRequest> requests = status != null
+                    ? requestRepo.findByUserIdAndStatusOrderByCreatedAtDesc(candidateId, status)
+                    : requestRepo.findByUserIdOrderByCreatedAtDesc(candidateId);
+            if (requests == null || requests.isEmpty()) {
+                return new ContactRequestDbSnapshot(List.of(), Map.of());
+            }
+            return new ContactRequestDbSnapshot(
+                    requests,
+                    loadCandidateProfilesMap(requests.stream().map(ContactRequest::getUserId).toList()));
+        });
+        return enrichContactRequestSnapshot(snapshot);
     }
 
     public List<com.example.profileservice.dto.ContactRequestDto> getContactRequestDtos(
             ContactRequest.ContactRequestStatus status) {
-        List<ContactRequest> requests = status != null ? getRequestsByStatus(status) : getAllRequests();
-        return enrichContactRequests(requests);
+        ContactRequestDbSnapshot snapshot = loadContactRequestSnapshotInReadOnlyTx(status);
+        return enrichContactRequestSnapshot(snapshot);
     }
 
-    private List<com.example.profileservice.dto.ContactRequestDto> enrichContactRequests(List<ContactRequest> requests) {
-        if (requests == null || requests.isEmpty()) return List.of();
+    private List<com.example.profileservice.dto.ContactRequestDto> enrichContactRequestSnapshot(
+            ContactRequestDbSnapshot snapshot) {
+        if (snapshot == null || snapshot.requests() == null || snapshot.requests().isEmpty()) {
+            return List.of();
+        }
         Map<UUID, String> companyNames = resolveCompanyNamesMap(
-                requests.stream().map(ContactRequest::getCompanyId).toList());
-        Map<UUID, CandidateProfile> profilesById = loadCandidateProfilesMap(
-                requests.stream().map(ContactRequest::getUserId).toList());
+                snapshot.requests().stream().map(ContactRequest::getCompanyId).toList());
         Map<UUID, com.example.profileservice.dto.AuthUserDto> hrUsersById = loadAuthUsersMap(
-                requests.stream().map(ContactRequest::getHrId).toList());
+                snapshot.requests().stream().map(ContactRequest::getHrId).toList());
 
-        return requests.stream()
+        return snapshot.requests().stream()
                 .map(req -> {
-                    CandidateProfile cp = profilesById.get(req.getUserId());
+                    CandidateProfile cp = snapshot.profilesById().get(req.getUserId());
                     com.example.profileservice.dto.AuthUserDto hr = hrUsersById.get(req.getHrId());
                     return com.example.profileservice.dto.ContactRequestDto.from(
                             req,
@@ -612,6 +627,41 @@ public class ContactAccessService {
                 })
                 .toList();
     }
+
+    private ContactRequestDbSnapshot loadContactRequestSnapshotInReadOnlyTx(
+            ContactRequest.ContactRequestStatus status) {
+        return runReadOnlySnapshot(() -> loadContactRequestSnapshot(status));
+    }
+
+    private ContactRequestDbSnapshot runReadOnlySnapshot(
+            java.util.function.Supplier<ContactRequestDbSnapshot> supplier) {
+        PlatformTransactionManager effectiveTxManager = transactionManager != null
+                ? transactionManager
+                : (transactionTemplate != null ? transactionTemplate.getTransactionManager() : null);
+        if (effectiveTxManager != null) {
+            TransactionTemplate readOnlyTx = new TransactionTemplate(effectiveTxManager);
+            readOnlyTx.setReadOnly(true);
+            return readOnlyTx.execute(txStatus -> supplier.get());
+        }
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(txStatus -> supplier.get());
+        }
+        return supplier.get();
+    }
+
+    private ContactRequestDbSnapshot loadContactRequestSnapshot(ContactRequest.ContactRequestStatus status) {
+        List<ContactRequest> requests = status != null ? getRequestsByStatus(status) : getAllRequests();
+        if (requests.isEmpty()) {
+            return new ContactRequestDbSnapshot(List.of(), Map.of());
+        }
+        Map<UUID, CandidateProfile> profilesById = loadCandidateProfilesMap(
+                requests.stream().map(ContactRequest::getUserId).toList());
+        return new ContactRequestDbSnapshot(requests, profilesById);
+    }
+
+    private record ContactRequestDbSnapshot(
+            List<ContactRequest> requests,
+            Map<UUID, CandidateProfile> profilesById) {}
 
     private Map<UUID, String> resolveCompanyNamesMap(List<UUID> companyIds) {
         Map<UUID, String> resolved = new java.util.HashMap<>(COMPANY_NAMES);

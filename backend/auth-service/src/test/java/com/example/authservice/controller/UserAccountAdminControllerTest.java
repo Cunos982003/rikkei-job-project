@@ -37,6 +37,9 @@ class UserAccountAdminControllerTest {
 
     private MockMvc mockMvc;
     private String adminToken;
+    private User lockedAdmin;
+    private String lockedAdminToken;
+    private User targetStaff;
 
     @BeforeEach
     void setup() {
@@ -56,6 +59,16 @@ class UserAccountAdminControllerTest {
         admin = userRepository.save(admin);
         adminToken = jwtTokenProvider.generateToken(admin);
 
+        lockedAdmin = new User();
+        lockedAdmin.setEmail("locked-admin-page@rikkei.vn");
+        lockedAdmin.setFullName("Locked Admin Page Test");
+        lockedAdmin.setRole(UserRole.ADMIN);
+        lockedAdmin.setStatus(UserStatus.LOCKED);
+        lockedAdmin.setCreatedAt(Instant.now());
+        lockedAdmin.setUpdatedAt(Instant.now());
+        lockedAdmin = userRepository.save(lockedAdmin);
+        lockedAdminToken = jwtTokenProvider.generateToken(lockedAdmin);
+
         User staff = new User();
         staff.setEmail("staff-page@rikkei.vn");
         staff.setFullName("Staff Page Test");
@@ -63,7 +76,7 @@ class UserAccountAdminControllerTest {
         staff.setStatus(UserStatus.ACTIVE);
         staff.setCreatedAt(Instant.now());
         staff.setUpdatedAt(Instant.now());
-        userRepository.save(staff);
+        targetStaff = userRepository.save(staff);
     }
 
     @Test
@@ -75,12 +88,27 @@ class UserAccountAdminControllerTest {
                         .param("size", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
-                .andExpect(jsonPath("$.data.items", hasSize(2)))
+                .andExpect(jsonPath("$.data.items", hasSize(3)))
                 .andExpect(jsonPath("$.data.pagination.page", is(0)))
                 .andExpect(jsonPath("$.data.pagination.size", is(10)))
-                .andExpect(jsonPath("$.data.pagination.totalElements", is(2)))
+                .andExpect(jsonPath("$.data.pagination.totalElements", is(3)))
                 .andExpect(jsonPath("$.data.pagination.totalPages", is(1)))
                 .andExpect(jsonPath("$.data.pagination.isFirst", is(true)))
                 .andExpect(jsonPath("$.data.pagination.isLast", is(true)));
+    }
+
+    @Test
+    @DisplayName("Locked admin cannot bypass lock check on /login-history or /reset-password admin endpoints")
+    void lockedAdminCannotAccessLoginHistoryOrResetPassword() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/users/{id}/login-history", targetStaff.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + lockedAdminToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                        "/api/v1/admin/users/{id}/reset-password", targetStaff.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + lockedAdminToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")));
     }
 }

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -58,8 +59,14 @@ public class OfferService {
     private OfferMetricsService offerMetricsService;
     private RecruitmentEmailNotifier emailNotifier;
     private CandidateInternshipEligibilityService eligibilityService;
+    private JdbcTemplate jdbcTemplate;
     private TransactionTemplate txTemplate;
     private TransactionTemplate requiresNewTxTemplate;
+
+    @Autowired(required = false)
+    public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactionManager) {
@@ -324,40 +331,33 @@ public class OfferService {
                     "Đơn ứng tuyển không ở trạng thái OFFER",
                     "INVALID_APPLICATION_STATUS");
         }
+        // Prefetch JobDetails before acquiring DB locks/TX so DB transactions never wait on HTTP
+        boolean isInternship = false;
         if (precheckRecruitment.getJob_id() != null && jobServiceClient != null) {
             JobServiceClient.JobDetails job = null;
             try {
                 job = jobServiceClient.getJobInternal(precheckRecruitment.getJob_id());
             } catch (ApiException ex) {
-                if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
+                if (ex.getStatus() != HttpStatus.NOT_FOUND) {
                     throw ex;
                 }
             }
             JobServiceClient.ensureJobNotClosed(job);
-            if (eligibilityService != null && job != null && "INTERNSHIP".equalsIgnoreCase(job.type())) {
-                try {
-                    eligibilityService.getActiveInternship(candidate.id()).ifPresent(active -> {
-                        if (!precheckRecruitment.getId().equals(active.applicationId())) {
-                            String label = StringUtils.hasText(active.jobTitle())
-                                    ? active.jobTitle()
-                                    : (StringUtils.hasText(active.batchId()) ? "đợt " + active.batchId() : "hiện tại");
-                            throw new ApiException(
-                                    HttpStatus.CONFLICT,
-                                    "Bạn đang có vị trí thực tập đang hoạt động (" + label + "), không thể nhận thêm offer thực tập khác",
-                                    "ACTIVE_INTERNSHIP_EXISTS");
-                        }
-                    });
-                } catch (ApiException ex) {
-                    if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
-                        throw ex;
-                    }
-                }
+            isInternship = job != null && "INTERNSHIP".equalsIgnoreCase(job.type());
+            if (isInternship && eligibilityService != null) {
+                CandidateInternshipLockSupport.ensureNoOtherActiveInternship(
+                        eligibilityService,
+                        candidate.id(),
+                        precheckRecruitment.getId(),
+                        "không thể nhận thêm offer thực tập khác");
             }
         }
+        final boolean checkInternshipLimit = isInternship;
 
         record AcceptOutcome(Recruitment recruitment, Offer offer, OfferResponse response) {}
-        AcceptOutcome outcome = runInTx(() -> {
-            Offer offer = offerRepository.findByIdAndCandidateId(offerId, candidate.id())
+        AcceptOutcome outcome = CandidateInternshipLockSupport.withCandidateLock(candidate.id(), () -> runInTx(() -> {
+            CandidateInternshipLockSupport.acquirePgAdvisoryLock(jdbcTemplate, candidate.id());
+            Offer offer = offerRepository.findByIdAndCandidateIdForUpdate(offerId, candidate.id())
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offer not found"));
             Instant now = clock.instant();
             if (offer.getStatus() == OfferStatus.EXPIRED || !offer.getResponseDeadline().isAfter(now)) {
@@ -373,11 +373,19 @@ public class OfferService {
                         "OFFER_ALREADY_RESPONDED");
             }
             Recruitment recruitment = offer.getRecruitment();
-            if (recruitment.getStatus() != RecruitmentStatus.OFFER) {
+            if (recruitment == null || recruitment.getStatus() != RecruitmentStatus.OFFER) {
                 throw new ApiException(
                         HttpStatus.CONFLICT,
                         "Đơn ứng tuyển không ở trạng thái OFFER",
                         "INVALID_APPLICATION_STATUS");
+            }
+
+            if (checkInternshipLimit && eligibilityService != null) {
+                CandidateInternshipLockSupport.ensureNoOtherActiveInternship(
+                        eligibilityService,
+                        candidate.id(),
+                        recruitment.getId(),
+                        "không thể nhận thêm offer thực tập khác");
             }
 
             OfferStatus previousOfferStatus = offer.getStatus();
@@ -420,7 +428,7 @@ public class OfferService {
                     true));
 
             return new AcceptOutcome(savedRecruitment, savedOffer, OfferResponse.from(savedOffer));
-        });
+        }));
 
         notifyHrOfferStatusChanged(outcome.recruitment(), outcome.offer(), "ACCEPTED", null);
         return outcome.response();

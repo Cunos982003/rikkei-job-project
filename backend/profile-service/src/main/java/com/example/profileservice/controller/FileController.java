@@ -152,12 +152,12 @@ public class FileController {
         if (storedName == null || storedName.contains("..")) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
-        Path path = fileUploadService.resolve(storedName);
         boolean validSigned = signedFileUrlService != null
                 && signedFileUrlService.isValidSignature(storedName, exp, sig);
         if (!validSigned && !canAccessCertificateFile(storedName, userIdHeader, roleHeader)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
+        Path path = fileUploadService.resolve(storedName);
         var builder = ResponseEntity.ok()
                 .header("X-Content-Type-Options", "nosniff");
         if (storedName.endsWith(".pdf")) {
@@ -169,27 +169,87 @@ public class FileController {
     }
 
     private boolean canAccessCertificateFile(String storedName, Object userIdHeader, String roleHeader) {
-        if (jdbcTemplate == null) {
-            return true;
-        }
-        List<UUID> ownerIds;
-        try {
-            ownerIds = jdbcTemplate.queryForList(
-                    "SELECT user_id FROM certificates WHERE file_url LIKE ?",
-                    UUID.class,
-                    "%" + storedName);
-        } catch (Exception ignored) {
+        if (jdbcTemplate == null || storedName == null || storedName.isBlank()) {
             return false;
         }
-        if (ownerIds == null || ownerIds.isEmpty()) {
-            return true;
-        }
+        String localUrl = "/api/v1/files/" + storedName;
+        String minioUrl = "/api/v1/files/minio/" + storedName;
+        String suffixPattern = "%/" + escapeSqlLike(storedName);
+
         UUID requesterId = resolveUserId(userIdHeader);
         String role = resolveRole(roleHeader);
-        if ("ADMIN".equals(role) || "STAFF".equals(role)) {
+        boolean isPrivileged = "ADMIN".equals(role) || "STAFF".equals(role);
+
+        List<UUID> certOwners = queryOwnerIds(
+                "SELECT user_id FROM certificates WHERE file_url = ? OR file_url = ? OR file_url LIKE ? ESCAPE '\\'",
+                localUrl, minioUrl, suffixPattern);
+        if (certOwners == null) {
+            return false;
+        }
+        if (!certOwners.isEmpty()) {
+            return hasProfileAccess(certOwners, requesterId, role, isPrivileged);
+        }
+
+        List<UUID> avatarOwners = queryOwnerIds(
+                "SELECT user_id FROM candidate_profiles WHERE avatar_url = ? OR avatar_url = ? OR avatar_url LIKE ? ESCAPE '\\'",
+                localUrl, minioUrl, suffixPattern);
+        if (avatarOwners == null) {
+            return false;
+        }
+        if (!avatarOwners.isEmpty() && hasProfileAccess(avatarOwners, requesterId, role, isPrivileged)) {
+            return true;
+        }
+
+        List<UUID> visibleMediaOwners = queryOwnerIds(
+                "SELECT p.user_id FROM portfolio_media m JOIN portfolio_projects p ON m.project_id = p.id "
+                        + "WHERE p.visible = true AND (m.url = ? OR m.url = ? OR m.url LIKE ? ESCAPE '\\')",
+                localUrl, minioUrl, suffixPattern);
+        if (visibleMediaOwners == null) {
+            return false;
+        }
+        if (!visibleMediaOwners.isEmpty() && hasProfileAccess(visibleMediaOwners, requesterId, role, isPrivileged)) {
+            return true;
+        }
+
+        if (isPrivileged || requesterId != null) {
+            List<UUID> hiddenMediaOwners = queryOwnerIds(
+                    "SELECT p.user_id FROM portfolio_media m JOIN portfolio_projects p ON m.project_id = p.id "
+                            + "WHERE m.url = ? OR m.url = ? OR m.url LIKE ? ESCAPE '\\'",
+                    localUrl, minioUrl, suffixPattern);
+            if (hiddenMediaOwners != null && !hiddenMediaOwners.isEmpty()) {
+                if (isPrivileged) {
+                    return true;
+                }
+                for (UUID ownerId : hiddenMediaOwners) {
+                    if (requesterId.equals(ownerId)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private List<UUID> queryOwnerIds(String sql, String localUrl, String minioUrl, String suffixPattern) {
+        try {
+            List<UUID> ids = jdbcTemplate.queryForList(sql, UUID.class, localUrl, minioUrl, suffixPattern);
+            return ids != null ? ids : List.of();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private boolean hasProfileAccess(List<UUID> ownerIds, UUID requesterId, String role, boolean isPrivileged) {
+        if (ownerIds == null || ownerIds.isEmpty()) {
+            return false;
+        }
+        if (isPrivileged) {
             return true;
         }
         for (UUID ownerId : ownerIds) {
+            if (ownerId == null) {
+                continue;
+            }
             if (requesterId != null && requesterId.equals(ownerId)) {
                 return true;
             }
@@ -198,6 +258,13 @@ public class FileController {
             }
         }
         return false;
+    }
+
+    private static String escapeSqlLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     @Operation(summary = "Tải xuống từ minio")

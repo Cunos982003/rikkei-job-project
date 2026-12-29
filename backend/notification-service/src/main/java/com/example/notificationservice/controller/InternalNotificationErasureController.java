@@ -26,7 +26,7 @@ public class InternalNotificationErasureController {
     @DeleteMapping("/{userId}/erasure")
     @Transactional
     public ResponseEntity<ApiResponse<Void>> eraseUserNotifications(@PathVariable UUID userId) {
-        jdbcTemplate.update("DELETE FROM notifications WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM notifications WHERE user_id = ?", userId.toString());
         Runnable closeSse = () -> notificationSseService.closeUserConnections(userId.toString());
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(

@@ -1911,10 +1911,7 @@ public class InterviewScheduleService {
                             ? recruitment.getCandidate_email()
                             : "Ứng viên");
         } else if ("HR".equals(actor.role())) {
-            UUID ownerCompanyId = resolveRecruitmentCompanyId(recruitment, actor);
-            if (actor.companyId() == null || !actor.companyId().equals(ownerCompanyId)) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
-            }
+            verifyHrCanAccessInterviewRoom(recruitment, actor, "Bạn không có quyền truy cập phòng phỏng vấn này");
             roleInRoom = "HOST";
             displayName = StringUtils.hasText(actor.email())
                     ? actor.email()
@@ -1958,10 +1955,7 @@ public class InterviewScheduleService {
         InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
         Recruitment recruitment = schedule.getRound().getRecruitment();
-        UUID ownerCompanyId = resolveRecruitmentCompanyId(recruitment, actor);
-        if (!actor.companyId().equals(ownerCompanyId)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền thao tác trên phòng phỏng vấn này");
-        }
+        verifyHrCanAccessInterviewRoom(recruitment, actor, "Bạn không có quyền thao tác trên phòng phỏng vấn này");
         ensureJobNotClosed(recruitment);
         if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {
             throw new ApiException(
@@ -1977,6 +1971,25 @@ public class InterviewScheduleService {
             signalingHandler.closeRoom(scheduleId, "Buổi phỏng vấn đã kết thúc");
         }
         return InterviewScheduleResponse.from(schedule);
+    }
+
+    private void verifyHrCanAccessInterviewRoom(Recruitment recruitment, UserPrincipal actor, String forbiddenMessage) {
+        UUID ownerCompanyId = recruitment.getCompany_id();
+        if (ownerCompanyId != null && (actor.companyId() == null || !actor.companyId().equals(ownerCompanyId))) {
+            throw new ApiException(HttpStatus.FORBIDDEN, forbiddenMessage);
+        }
+        JobServiceClient.JobDetails job = (jobServiceClient != null && recruitment.getJob_id() != null)
+                ? jobServiceClient.getJobInternal(recruitment.getJob_id())
+                : null;
+        if (ownerCompanyId == null) {
+            ownerCompanyId = job != null ? job.companyId() : null;
+        }
+        if (actor.companyId() == null || !actor.companyId().equals(ownerCompanyId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, forbiddenMessage);
+        }
+        if (job != null) {
+            JobServiceClient.verifyHrCanAccessJob(job, actor);
+        }
     }
 
     private List<InterviewRoomAccessResponse.IceServerConfig> buildIceServers() {

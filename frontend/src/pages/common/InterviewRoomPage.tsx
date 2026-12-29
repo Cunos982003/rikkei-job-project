@@ -223,16 +223,18 @@ export function InterviewRoomPage() {
     }
   };
 
+  const hasPendingRecordingToFinalize = () =>
+    recorder.recorderState !== "ready" &&
+    recorder.recorderState !== "processing" &&
+    (recorder.recorderState === "recording" ||
+      recorder.recorderState === "paused" ||
+      recorder.recorderState === "uploading" ||
+      recorder.recorderState === "error" ||
+      recorder.segmentCount > 0);
+
   const handleLeave = async () => {
-    if (
-      isHost &&
-      (recorder.recorderState === "recording" ||
-        recorder.recorderState === "paused" ||
-        recorder.recorderState === "uploading" ||
-        recorder.recorderState === "error" ||
-        recorder.segmentCount > 0)
-    ) {
-      await recorder.finalizeAndMerge();
+    if (isHost && hasPendingRecordingToFinalize()) {
+      await recorder.finalizeAndMerge({ waitForProcessing: false });
     }
     if (scheduleId) {
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
@@ -245,13 +247,7 @@ export function InterviewRoomPage() {
     if (!scheduleId || !isHost) return;
     setEndingInterview(true);
     try {
-      const hasRecording =
-        recorder.recorderState === "recording" ||
-        recorder.recorderState === "paused" ||
-        recorder.recorderState === "uploading" ||
-        recorder.recorderState === "error" ||
-        recorder.segmentCount > 0;
-      if (hasRecording) {
+      if (hasPendingRecordingToFinalize()) {
         await recorder.finalizeAndMerge({ waitForProcessing: false });
       }
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);

@@ -521,6 +521,19 @@ public class ComplaintExecutionService {
     }
 
     public void validateCandidateEligibility(UUID candidateId, String batchId, UUID currentJobId, UUID allowedComplaintId) {
+        validateCandidateEligibility(candidateId, batchId, currentJobId, allowedComplaintId, true);
+    }
+
+    public void validateCandidateEligibilityLocalOnly(UUID candidateId, String batchId, UUID currentJobId, UUID allowedComplaintId) {
+        validateCandidateEligibility(candidateId, batchId, currentJobId, allowedComplaintId, false);
+    }
+
+    private void validateCandidateEligibility(
+            UUID candidateId,
+            String batchId,
+            UUID currentJobId,
+            UUID allowedComplaintId,
+            boolean checkRemoteActiveInternship) {
         if (candidateId == null) return;
 
         // Check active disciplinary restrictions
@@ -574,8 +587,8 @@ public class ComplaintExecutionService {
             }
         }
 
-        // Check global active internship placement from recruitment-service
-        if (iocSyncClient != null) {
+        // Check global active internship placement from recruitment-service (skipped when prefetched before TX)
+        if (checkRemoteActiveInternship && iocSyncClient != null) {
             Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeMap =
                     iocSyncClient.findActiveInternships(Set.of(candidateId));
             InternalIocSyncClient.ActiveInternshipMatch active = activeMap != null ? activeMap.get(candidateId) : null;

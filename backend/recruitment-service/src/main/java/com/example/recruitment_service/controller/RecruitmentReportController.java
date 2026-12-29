@@ -47,9 +47,10 @@ public class RecruitmentReportController {
         UUID effectiveCompanyId = isHr ? user.companyId() : companyId;
         boolean hrMissingCompany = isHr && effectiveCompanyId == null;
         String effectiveCourse = isHr ? null : courseName;
+        UUID actorUserId = isHr ? user.id() : null;
 
         RecruitmentReportResponse report = reportService.getReport(
-                from, to, effectiveCompanyId, jobId, effectiveCourse, isHr, hrMissingCompany);
+                from, to, effectiveCompanyId, jobId, effectiveCourse, isHr, hrMissingCompany, actorUserId);
 
         return ResponseEntity.ok(ApiResponse.success("Lấy báo cáo tuyển dụng thành công", report));
     }
@@ -68,9 +69,10 @@ public class RecruitmentReportController {
         UUID effectiveCompanyId = isHr ? user.companyId() : companyId;
         boolean hrMissingCompany = isHr && effectiveCompanyId == null;
         String effectiveCourse = isHr ? null : courseName;
+        UUID actorUserId = isHr ? user.id() : null;
 
         byte[] bytes = reportService.exportReportExcel(
-                from, to, effectiveCompanyId, jobId, effectiveCourse, isHr, hrMissingCompany);
+                from, to, effectiveCompanyId, jobId, effectiveCourse, isHr, hrMissingCompany, actorUserId);
 
         return ResponseEntity.ok()
                 .contentType(XLSX_MEDIA_TYPE)

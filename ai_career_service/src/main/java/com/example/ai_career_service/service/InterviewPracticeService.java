@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +54,7 @@ public class InterviewPracticeService {
     private static final int LOCK_STRIPE_COUNT = 256;
 
     private final Object[] lockStripes = initLockStripes();
+    private final ConcurrentHashMap<UUID, RefCountedLock> questionLocks = new ConcurrentHashMap<>();
     private final InterviewPracticeRepository practiceRepository;
     private final PracticeQuestionRepository questionRepository;
     private final AiGatewayService aiGatewayService;
@@ -71,6 +74,43 @@ public class InterviewPracticeService {
 
     private Object lockFor(UUID userId) {
         return lockStripes[Math.floorMod(userId.hashCode(), LOCK_STRIPE_COUNT)];
+    }
+
+    private static final class RefCountedLock {
+        final ReentrantLock lock = new ReentrantLock();
+        int refs;
+    }
+
+    private RefCountedLock acquireQuestionLock(UUID questionId) {
+        RefCountedLock entry = questionLocks.compute(questionId, (id, existing) -> {
+            RefCountedLock target = existing != null ? existing : new RefCountedLock();
+            target.refs++;
+            return target;
+        });
+        boolean locked = false;
+        try {
+            entry.lock.lock();
+            locked = true;
+            return entry;
+        } finally {
+            if (!locked) {
+                decrementQuestionLockRef(questionId, entry);
+            }
+        }
+    }
+
+    private void releaseQuestionLock(UUID questionId, RefCountedLock entry) {
+        entry.lock.unlock();
+        decrementQuestionLockRef(questionId, entry);
+    }
+
+    private void decrementQuestionLockRef(UUID questionId, RefCountedLock entry) {
+        questionLocks.computeIfPresent(questionId, (id, existing) -> {
+            if (existing == entry && --existing.refs <= 0) {
+                return null;
+            }
+            return existing;
+        });
     }
 
     @Autowired(required = false)
@@ -302,120 +342,125 @@ public class InterviewPracticeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Câu trả lời không được để trống");
         }
 
-        Instant now = Instant.now();
-        record QuestionSnapshot(String jobTitle, QuestionType type, String questionText, boolean expired) {}
-        QuestionSnapshot snapshot = runInTx(() -> {
-            InterviewPractice practice = practiceRepository.findByIdAndUserId(practiceId, userId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên luyện phỏng vấn"));
+        RefCountedLock lockEntry = acquireQuestionLock(questionId);
+        try {
+            Instant now = Instant.now();
+            record QuestionSnapshot(String jobTitle, QuestionType type, String questionText, boolean expired) {}
+            QuestionSnapshot snapshot = runInTx(() -> {
+                InterviewPractice practice = practiceRepository.findByIdAndUserId(practiceId, userId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên luyện phỏng vấn"));
 
-            if (practice.getStatus() == PracticeStatus.DONE) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Phiên luyện tập này đã kết thúc");
-            }
+                if (practice.getStatus() == PracticeStatus.DONE) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Phiên luyện tập này đã kết thúc");
+                }
 
-            PracticeQuestion question = questionRepository.findById(questionId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy câu hỏi"));
+                PracticeQuestion question = questionRepository.findById(questionId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy câu hỏi"));
 
-            if (!question.getPractice().getId().equals(practiceId)) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Câu hỏi không thuộc phiên luyện tập này");
-            }
+                if (!question.getPractice().getId().equals(practiceId)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Câu hỏi không thuộc phiên luyện tập này");
+                }
 
-            boolean timerNewlyStarted = ensureTimerStarted(question, now);
-            if (timerNewlyStarted) {
-                questionRepository.save(question);
-            }
-            Instant deadlineAt = question.getDeadlineAt();
-            boolean alreadyAnswered = question.getAnswer() != null && !question.getAnswer().isBlank();
+                boolean timerNewlyStarted = ensureTimerStarted(question, now);
+                if (timerNewlyStarted) {
+                    questionRepository.save(question);
+                }
+                Instant deadlineAt = question.getDeadlineAt();
+                boolean alreadyAnswered = question.getAnswer() != null && !question.getAnswer().isBlank();
 
-            if (question.isTimedOut() || (alreadyAnswered && deadlineAt != null && now.isAfter(deadlineAt))) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Câu hỏi này đã hết thời gian " + effectiveQuestionTimeLimitSeconds() + " giây và đã bị khóa.");
-            }
-            if (alreadyAnswered) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Câu hỏi này đã được trả lời.");
-            }
-
-            if (!autoSubmitted && deadlineAt != null && now.isAfter(deadlineAt)) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Đã hết thời gian " + effectiveQuestionTimeLimitSeconds()
-                                + " giây cho câu hỏi này. Câu trả lời gửi muộn không được chấp nhận.");
-            }
-
-            if (autoSubmitted && deadlineAt != null && now.isAfter(deadlineAt.plusSeconds(AUTO_SUBMIT_GRACE_SECONDS))) {
-                if (!trimmedAnswer.isBlank()) {
+                if (question.isTimedOut() || (alreadyAnswered && deadlineAt != null && now.isAfter(deadlineAt))) {
                     throw new ResponseStatusException(
                             HttpStatus.CONFLICT,
-                            "Đã quá thời gian nộp tự động cho câu hỏi này.");
+                            "Câu hỏi này đã hết thời gian " + effectiveQuestionTimeLimitSeconds() + " giây và đã bị khóa.");
                 }
-            }
+                if (alreadyAnswered) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Câu hỏi này đã được trả lời.");
+                }
 
-            boolean expired = deadlineAt != null && now.isAfter(deadlineAt);
-            return new QuestionSnapshot(practice.getJobTitle(), question.getType(), question.getQuestion(), expired);
-        });
+                if (!autoSubmitted && deadlineAt != null && now.isAfter(deadlineAt)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Đã hết thời gian " + effectiveQuestionTimeLimitSeconds()
+                                    + " giây cho câu hỏi này. Câu trả lời gửi muộn không được chấp nhận.");
+                }
 
-        final int finalScore;
-        final String finalAnswer;
-        final String finalFeedback;
-        final String finalSuggestion;
-        final boolean finalTimedOut;
-
-        if (trimmedAnswer.isBlank()) {
-            finalAnswer = "(Hết thời gian - chưa có câu trả lời)";
-            finalScore = 0;
-            finalFeedback = "Hết thời gian " + effectiveQuestionTimeLimitSeconds() + " giây nhưng ứng viên chưa kịp gửi nội dung trả lời.";
-            finalSuggestion = "Hãy phân bổ thời gian và ghi nhanh các ý chính ngay từ đầu câu hỏi.";
-            finalTimedOut = true;
-        } else {
-            // AI Chấm điểm theo 3 tiêu chí: Đúng, Đủ, Rõ ràng (thang 0-10) — ngoài DB transaction
-            String systemPrompt = """
-                    Bạn là một chuyên gia phỏng vấn tuyển dụng CNTT giàu kinh nghiệm.
-                    Hãy chấm điểm câu trả lời phỏng vấn của ứng viên theo 3 tiêu chí cốt lõi:
-                    1. ĐÚNG (Kiến thức chính xác, logic hợp lý)
-                    2. ĐỦ (Đầy đủ ý chính, có ví dụ hoặc lập luận cụ thể)
-                    3. RÕ RÀNG (Diễn đạt mạch lạc, cấu trúc câu trả lời mạch lạc)
-
-                    Cho điểm tổng hợp từ 0 đến 10 (số nguyên). Đưa ra nhận xét ngắn gọn và gợi ý cách trả lời hoàn thiện hơn.
-
-                    BẮT BUỘC trả về đúng định dạng JSON như sau, không kèm bất kỳ giải thích nào khác:
-                    {
-                      "score": 8,
-                      "feedback": "Nhận xét súc tích bằng tiếng Việt...",
-                      "suggestion": "Gợi ý câu trả lời tốt hơn..."
+                if (autoSubmitted && deadlineAt != null && now.isAfter(deadlineAt.plusSeconds(AUTO_SUBMIT_GRACE_SECONDS))) {
+                    if (!trimmedAnswer.isBlank()) {
+                        throw new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "Đã quá thời gian nộp tự động cho câu hỏi này.");
                     }
-                    """;
+                }
 
-            String userPrompt = "Vị trí tuyển dụng: " + snapshot.jobTitle()
-                    + "\nLoại câu hỏi: " + snapshot.type()
-                    + "\nCâu hỏi: " + snapshot.questionText()
-                    + "\nCâu trả lời của ứng viên: " + trimmedAnswer;
+                boolean expired = deadlineAt != null && now.isAfter(deadlineAt);
+                return new QuestionSnapshot(practice.getJobTitle(), question.getType(), question.getQuestion(), expired);
+            });
 
-            JsonNode gradingJson = callAiWithRetry(userId, systemPrompt, userPrompt, false);
+            final int finalScore;
+            final String finalAnswer;
+            final String finalFeedback;
+            final String finalSuggestion;
+            final boolean finalTimedOut;
 
-            finalScore = gradingJson.has("score") ? Math.max(0, Math.min(10, gradingJson.get("score").asInt())) : 6;
-            finalFeedback = gradingJson.has("feedback") ? gradingJson.get("feedback").asText() : "Câu trả lời đã được ghi nhận.";
-            finalSuggestion = gradingJson.has("suggestion") ? gradingJson.get("suggestion").asText() : "Nên bổ sung thêm dẫn chứng thực tế.";
-            finalAnswer = trimmedAnswer;
-            finalTimedOut = snapshot.expired();
+            if (trimmedAnswer.isBlank()) {
+                finalAnswer = "(Hết thời gian - chưa có câu trả lời)";
+                finalScore = 0;
+                finalFeedback = "Hết thời gian " + effectiveQuestionTimeLimitSeconds() + " giây nhưng ứng viên chưa kịp gửi nội dung trả lời.";
+                finalSuggestion = "Hãy phân bổ thời gian và ghi nhanh các ý chính ngay từ đầu câu hỏi.";
+                finalTimedOut = true;
+            } else {
+                // AI Chấm điểm theo 3 tiêu chí: Đúng, Đủ, Rõ ràng (thang 0-10) — ngoài DB transaction
+                String systemPrompt = """
+                        Bạn là một chuyên gia phỏng vấn tuyển dụng CNTT giàu kinh nghiệm.
+                        Hãy chấm điểm câu trả lời phỏng vấn của ứng viên theo 3 tiêu chí cốt lõi:
+                        1. ĐÚNG (Kiến thức chính xác, logic hợp lý)
+                        2. ĐỦ (Đầy đủ ý chính, có ví dụ hoặc lập luận cụ thể)
+                        3. RÕ RÀNG (Diễn đạt mạch lạc, cấu trúc câu trả lời mạch lạc)
+
+                        Cho điểm tổng hợp từ 0 đến 10 (số nguyên). Đưa ra nhận xét ngắn gọn và gợi ý cách trả lời hoàn thiện hơn.
+
+                        BẮT BUỘC trả về đúng định dạng JSON như sau, không kèm bất kỳ giải thích nào khác:
+                        {
+                          "score": 8,
+                          "feedback": "Nhận xét súc tích bằng tiếng Việt...",
+                          "suggestion": "Gợi ý câu trả lời tốt hơn..."
+                        }
+                        """;
+
+                String userPrompt = "Vị trí tuyển dụng: " + snapshot.jobTitle()
+                        + "\nLoại câu hỏi: " + snapshot.type()
+                        + "\nCâu hỏi: " + snapshot.questionText()
+                        + "\nCâu trả lời của ứng viên: " + trimmedAnswer;
+
+                JsonNode gradingJson = callAiWithRetry(userId, systemPrompt, userPrompt, false);
+
+                finalScore = gradingJson.has("score") ? Math.max(0, Math.min(10, gradingJson.get("score").asInt())) : 6;
+                finalFeedback = gradingJson.has("feedback") ? gradingJson.get("feedback").asText() : "Câu trả lời đã được ghi nhận.";
+                finalSuggestion = gradingJson.has("suggestion") ? gradingJson.get("suggestion").asText() : "Nên bổ sung thêm dẫn chứng thực tế.";
+                finalAnswer = trimmedAnswer;
+                finalTimedOut = snapshot.expired();
+            }
+
+            return runInTx(() -> {
+                PracticeQuestion question = questionRepository.findById(questionId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy câu hỏi"));
+                if (question.getAnswer() != null && !question.getAnswer().isBlank()) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Câu hỏi này đã được trả lời.");
+                }
+                question.setAnswer(finalAnswer);
+                question.setScore(finalScore);
+                question.setFeedback(finalFeedback);
+                question.setSuggestion(finalSuggestion);
+                if (finalTimedOut) {
+                    question.setTimedOut(true);
+                }
+                return PracticeQuestionResponse.from(questionRepository.save(question));
+            });
+        } finally {
+            releaseQuestionLock(questionId, lockEntry);
         }
-
-        return runInTx(() -> {
-            PracticeQuestion question = questionRepository.findById(questionId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy câu hỏi"));
-            if (question.getAnswer() != null && !question.getAnswer().isBlank()) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Câu hỏi này đã được trả lời.");
-            }
-            question.setAnswer(finalAnswer);
-            question.setScore(finalScore);
-            question.setFeedback(finalFeedback);
-            question.setSuggestion(finalSuggestion);
-            if (finalTimedOut) {
-                question.setTimedOut(true);
-            }
-            return PracticeQuestionResponse.from(questionRepository.save(question));
-        });
     }
 
     public InterviewPracticeResponse finishPractice(UUID userId, UUID practiceId) {

@@ -12,14 +12,27 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
 import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.enums.PracticeStatus;
+import com.example.ai_career_service.enums.QuestionType;
 import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.InterviewPractice;
+import com.example.ai_career_service.model.PracticeQuestion;
 import com.example.ai_career_service.provider.AiCallResult;
 import com.example.ai_career_service.repository.InterviewPracticeRepository;
 import com.example.ai_career_service.repository.PracticeQuestionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -176,5 +189,82 @@ class InterviewPracticeServiceTest {
                 });
 
         verify(aiGatewayService, times(2)).execute(eq(USER_ID), eq(AiFeature.PRACTICE), any(), any(), any(), eq(false));
+    }
+
+    @Test
+    void serializesConcurrentSubmitAnswerForSameQuestionAndInvokesAiOnce() throws Exception {
+        UUID practiceId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+
+        InterviewPractice practice = new InterviewPractice();
+        practice.setId(practiceId);
+        practice.setUserId(USER_ID);
+        practice.setJobId(JOB_ID);
+        practice.setJobTitle("Backend Engineer");
+        practice.setStatus(PracticeStatus.IN_PROGRESS);
+
+        PracticeQuestion question = new PracticeQuestion();
+        question.setId(questionId);
+        question.setPractice(practice);
+        question.setQOrder(1);
+        question.setQuestion("Explain JVM memory model");
+        question.setType(QuestionType.TECH);
+
+        when(practiceRepository.findByIdAndUserId(practiceId, USER_ID)).thenReturn(Optional.of(practice));
+        when(questionRepository.findById(questionId)).thenReturn(Optional.of(question));
+        when(questionRepository.save(any(PracticeQuestion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CountDownLatch aiEntered = new CountDownLatch(1);
+        CountDownLatch releaseAi = new CountDownLatch(1);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.PRACTICE), any(), any(), any(), eq(false)))
+                .thenAnswer(inv -> {
+                    aiEntered.countDown();
+                    releaseAi.await(2, TimeUnit.SECONDS);
+                    return new AiGatewayService.AiExecutionOutcome(
+                            new AiCallResult("{\"score\":8,\"feedback\":\"Tot\",\"suggestion\":\"Them vi du\"}", 10, 20),
+                            null);
+                });
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CompletableFuture<PracticeQuestionResponse> first = CompletableFuture.supplyAsync(
+                    () -> service.submitAnswer(USER_ID, practiceId, questionId, "answer", false), executor);
+            assertThat(aiEntered.await(2, TimeUnit.SECONDS)).isTrue();
+
+            CompletableFuture<PracticeQuestionResponse> second = CompletableFuture.supplyAsync(
+                    () -> service.submitAnswer(USER_ID, practiceId, questionId, "answer", false), executor);
+            Thread.sleep(150);
+            releaseAi.countDown();
+
+            List<PracticeQuestionResponse> successes = new ArrayList<>();
+            List<Throwable> failures = new ArrayList<>();
+            for (CompletableFuture<PracticeQuestionResponse> future : List.of(first, second)) {
+                try {
+                    successes.add(future.get(5, TimeUnit.SECONDS));
+                } catch (Exception ex) {
+                    Throwable cause = ex instanceof CompletionException && ex.getCause() != null ? ex.getCause() : ex;
+                    if (cause.getCause() != null && cause instanceof java.util.concurrent.ExecutionException) {
+                        cause = cause.getCause();
+                    }
+                    failures.add(cause);
+                }
+            }
+
+            assertThat(successes).hasSize(1);
+            assertThat(successes.get(0).answer()).isEqualTo("answer");
+            assertThat(successes.get(0).score()).isEqualTo(8);
+
+            assertThat(failures).hasSize(1);
+            assertThat(failures.get(0)).isInstanceOf(ResponseStatusException.class);
+            ResponseStatusException rse = (ResponseStatusException) failures.get(0);
+            assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(rse.getReason()).isEqualTo("Câu hỏi này đã được trả lời.");
+
+            verify(aiGatewayService, times(1))
+                    .execute(eq(USER_ID), eq(AiFeature.PRACTICE), any(), any(), any(), eq(false));
+            assertThat((java.util.Map<?, ?>) ReflectionTestUtils.getField(service, "questionLocks")).isEmpty();
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

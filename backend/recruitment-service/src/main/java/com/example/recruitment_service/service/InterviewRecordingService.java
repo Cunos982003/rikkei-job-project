@@ -1,6 +1,8 @@
 package com.example.recruitment_service.service;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -23,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
@@ -91,6 +94,13 @@ public class InterviewRecordingService {
     private JobServiceClient jobServiceClient;
     private TransactionTemplate txTemplate;
 
+    private int ffmpegThreads = 1;
+
+    @Autowired(required = false)
+    public void setFfmpegThreads(@Value("${app.recording.ffmpeg-threads:1}") int ffmpegThreads) {
+        this.ffmpegThreads = Math.max(1, ffmpegThreads);
+    }
+
     @Autowired(required = false)
     public void setJobServiceClient(JobServiceClient jobServiceClient) {
         this.jobServiceClient = jobServiceClient;
@@ -111,13 +121,13 @@ public class InterviewRecordingService {
         this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
     private final ExecutorService mergeExecutor = io.opentelemetry.context.Context.taskWrapping(
-            Executors.newFixedThreadPool(2, runnable -> {
+            Executors.newFixedThreadPool(1, runnable -> {
                 Thread t = new Thread(runnable, "interview-recording-merge");
                 t.setDaemon(true);
                 return t;
             }));
     private final ExecutorService mp4ConvertExecutor = io.opentelemetry.context.Context.taskWrapping(
-            Executors.newSingleThreadExecutor(runnable -> {
+            Executors.newFixedThreadPool(1, runnable -> {
                 Thread t = new Thread(runnable, "interview-recording-mp4-convert");
                 t.setDaemon(true);
                 return t;
@@ -214,31 +224,36 @@ public class InterviewRecordingService {
             List<InterviewSchedule> abandoned = scheduleRepository.findStaleRecordingSchedules(cutoff);
             for (InterviewSchedule schedule : abandoned) {
                 UUID scheduleId = schedule.getId();
-                if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
-                    continue;
-                }
-                LockEntry entry = scheduleLocks.get(scheduleId);
-                if (entry != null && entry.lock.isLocked()) {
-                    continue;
-                }
-                Path tmpDir = resolveScheduleTmpDir(scheduleId);
+                LockEntry lockEntry = acquireScheduleLock(scheduleId);
                 try {
-                    List<Path> segments = listSegmentFiles(tmpDir);
-                    if (segments.isEmpty()) {
-                        schedule.setRecordingStatus(
-                                resolveExistingRecordingFile(schedule.getRecordingPath()) != null
-                                        ? InterviewRecordingStatus.READY
-                                        : InterviewRecordingStatus.NONE);
-                        schedule.setRecordingActive(false);
-                        scheduleRepository.save(schedule);
+                    InterviewSchedule current = scheduleRepository.findById(scheduleId).orElse(schedule);
+                    if (current.getRecordingStatus() == InterviewRecordingStatus.PROCESSING
+                            || activeMergeSchedules.contains(scheduleId)) {
                         continue;
                     }
-                    schedule.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
-                    schedule.setRecordingActive(false);
-                    scheduleRepository.save(schedule);
-                    submitAsyncMerge(scheduleId, tmpDir, segments, schedule.getRecordingDurationSeconds());
+                    Path tmpDir = resolveScheduleTmpDir(scheduleId);
+                    List<Path> segments = listSegmentFiles(tmpDir);
+                    if (segments.isEmpty()) {
+                        runInTx(() -> {
+                            current.setRecordingStatus(
+                                    resolveExistingRecordingFile(current.getRecordingPath()) != null
+                                            ? InterviewRecordingStatus.READY
+                                            : InterviewRecordingStatus.NONE);
+                            current.setRecordingActive(false);
+                            return scheduleRepository.save(current);
+                        });
+                        continue;
+                    }
+                    runInTx(() -> {
+                        current.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
+                        current.setRecordingActive(false);
+                        return scheduleRepository.save(current);
+                    });
+                    submitAsyncMerge(scheduleId, tmpDir, segments, current.getRecordingDurationSeconds());
                 } catch (Exception ex) {
                     log.warn("Failed auto-finalizing abandoned recording {}: {}", scheduleId, ex.getMessage());
+                } finally {
+                    releaseScheduleLock(scheduleId, lockEntry);
                 }
             }
         } catch (Exception ex) {
@@ -350,22 +365,26 @@ public class InterviewRecordingService {
             int segmentIndex,
             MultipartFile file,
             UserPrincipal actor) {
-        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
         if (segmentIndex < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "segmentIndex must be non-negative");
         }
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Recording segment file is required");
         }
-        if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Bản ghi phỏng vấn đang được xử lý ghép video, không thể tải thêm đoạn mới",
-                    "RECORDING_PROCESSING");
-        }
+        InterviewSchedule authorizedSchedule = requireCompanyHrSchedule(scheduleId, actor);
 
-        Path tmpDir = resolveScheduleTmpDir(scheduleId);
+        LockEntry lockEntry = acquireScheduleLock(scheduleId);
         try {
+            InterviewSchedule schedule = scheduleRepository.findById(scheduleId).orElse(authorizedSchedule);
+            if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING
+                    || activeMergeSchedules.contains(scheduleId)) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Bản ghi phỏng vấn đang được xử lý ghép video, không thể tải thêm đoạn mới",
+                        "RECORDING_PROCESSING");
+            }
+
+            Path tmpDir = resolveScheduleTmpDir(scheduleId);
             Files.createDirectories(tmpDir);
             long usableSpace = Files.getFileStore(tmpDir).getUsableSpace();
             if (usableSpace < MIN_USABLE_DISK_BYTES) {
@@ -407,6 +426,8 @@ public class InterviewRecordingService {
                     count);
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu đoạn ghi hình");
+        } finally {
+            releaseScheduleLock(scheduleId, lockEntry);
         }
     }
 
@@ -416,8 +437,142 @@ public class InterviewRecordingService {
     }
 
     private final ConcurrentHashMap<UUID, LockEntry> scheduleLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, WebmReaderState> webmReaderStates = new ConcurrentHashMap<>();
     private final Set<UUID> activeMergeSchedules = ConcurrentHashMap.newKeySet();
     private final ThreadLocal<Map<Path, SegmentMediaInfo>> probedSegmentCache = new ThreadLocal<>();
+
+    private static final class WebmReaderState {
+        private final AtomicInteger activeReaders = new AtomicInteger(0);
+        private final Set<Path> deferredDeletePaths = ConcurrentHashMap.newKeySet();
+    }
+
+    private WebmReaderState getOrCreateWebmReaderState(UUID scheduleId) {
+        return webmReaderStates.computeIfAbsent(scheduleId, id -> new WebmReaderState());
+    }
+
+    protected Path acquireWebmReaderForPath(UUID scheduleId, Path webmPath) {
+        Path normalized = webmPath.toAbsolutePath().normalize();
+        while (true) {
+            WebmReaderState state = getOrCreateWebmReaderState(scheduleId);
+            synchronized (state) {
+                if (webmReaderStates.get(scheduleId) != state) {
+                    continue;
+                }
+                if (!Files.isRegularFile(normalized)) {
+                    webmReaderStates.computeIfPresent(scheduleId, (id, current) ->
+                            (current == state && current.activeReaders.get() <= 0 && current.deferredDeletePaths.isEmpty())
+                                    ? null
+                                    : current);
+                    return null;
+                }
+                state.activeReaders.incrementAndGet();
+                return normalized;
+            }
+        }
+    }
+
+    boolean hasWebmReaderState(UUID scheduleId) {
+        return webmReaderStates.containsKey(scheduleId);
+    }
+
+    boolean hasScheduleLock(UUID scheduleId) {
+        return scheduleLocks.containsKey(scheduleId);
+    }
+
+    private void releaseWebmReader(UUID scheduleId) {
+        WebmReaderState state = webmReaderStates.get(scheduleId);
+        if (state == null) {
+            return;
+        }
+        synchronized (state) {
+            int remaining = state.activeReaders.decrementAndGet();
+            if (remaining <= 0) {
+                if (remaining < 0) {
+                    state.activeReaders.set(0);
+                }
+                if (!state.deferredDeletePaths.isEmpty()) {
+                    for (Path pending : List.copyOf(state.deferredDeletePaths)) {
+                        try {
+                            Files.deleteIfExists(pending);
+                        } catch (IOException ex) {
+                            log.debug("Failed deleting deferred WebM {}: {}", pending, ex.getMessage());
+                        }
+                    }
+                    state.deferredDeletePaths.clear();
+                }
+                webmReaderStates.computeIfPresent(scheduleId, (id, current) ->
+                        (current == state && current.activeReaders.get() <= 0 && current.deferredDeletePaths.isEmpty())
+                                ? null
+                                : current);
+            }
+        }
+    }
+
+    private void deleteOrDeferWebm(UUID scheduleId, Path webmPath) throws IOException {
+        Path normalized = webmPath.toAbsolutePath().normalize();
+        while (true) {
+            WebmReaderState state = getOrCreateWebmReaderState(scheduleId);
+            synchronized (state) {
+                if (webmReaderStates.get(scheduleId) != state) {
+                    continue;
+                }
+                if (state.activeReaders.get() > 0) {
+                    state.deferredDeletePaths.add(normalized);
+                    return;
+                }
+                state.deferredDeletePaths.remove(normalized);
+                Files.deleteIfExists(normalized);
+                webmReaderStates.computeIfPresent(scheduleId, (id, current) ->
+                        (current == state && current.activeReaders.get() <= 0 && current.deferredDeletePaths.isEmpty())
+                                ? null
+                                : current);
+                return;
+            }
+        }
+    }
+
+    private final class WebmTrackingResource extends FileSystemResource {
+        private final UUID scheduleId;
+        private final Path webmPath;
+
+        private WebmTrackingResource(UUID scheduleId, Path webmPath) {
+            super(webmPath);
+            this.scheduleId = scheduleId;
+            this.webmPath = webmPath.toAbsolutePath().normalize();
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            Path acquired = acquireWebmReaderForPath(scheduleId, webmPath);
+            if (acquired == null) {
+                Path promotedMp4 = deriveMp4Sibling(webmPath);
+                if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
+                    return Files.newInputStream(promotedMp4);
+                }
+                return super.getInputStream();
+            }
+            try {
+                InputStream delegate = Files.newInputStream(acquired);
+                return new FilterInputStream(delegate) {
+                    private final AtomicBoolean closed = new AtomicBoolean(false);
+
+                    @Override
+                    public void close() throws IOException {
+                        try {
+                            super.close();
+                        } finally {
+                            if (closed.compareAndSet(false, true)) {
+                                releaseWebmReader(scheduleId);
+                            }
+                        }
+                    }
+                };
+            } catch (IOException | RuntimeException ex) {
+                releaseWebmReader(scheduleId);
+                throw ex;
+            }
+        }
+    }
 
     private LockEntry acquireScheduleLock(UUID scheduleId) {
         while (true) {
@@ -555,10 +710,12 @@ public class InterviewRecordingService {
             List<Path> segments,
             Integer durationSeconds) {
         LockEntry lockEntry = acquireScheduleLock(scheduleId);
-        InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
-        Path existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
+        InterviewSchedule schedule = null;
+        Path existingFile = null;
         try {
+            schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+            existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
             Files.createDirectories(recordingRoot);
             List<Path> inputsToMerge = new ArrayList<>();
             if (existingFile != null) {
@@ -568,7 +725,11 @@ public class InterviewRecordingService {
 
             Path finalOutput = mergeSegments(scheduleId, 1, tmpDir, inputsToMerge);
             if (existingFile != null && !existingFile.equals(finalOutput)) {
-                Files.deleteIfExists(existingFile);
+                if (existingFile.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".webm")) {
+                    deleteOrDeferWebm(scheduleId, existingFile);
+                } else {
+                    Files.deleteIfExists(existingFile);
+                }
             }
             long sizeBytes = Files.size(finalOutput);
             Instant now = Instant.now(clock);
@@ -649,23 +810,27 @@ public class InterviewRecordingService {
                     schedule.getRecordedAt(),
                     segments.size());
         } catch (ApiException ex) {
-            InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
-                    ? InterviewRecordingStatus.READY
-                    : InterviewRecordingStatus.FAILED;
-            schedule.setRecordingStatus(fallbackStatus);
-            scheduleRepository.save(schedule);
-            if (fallbackStatus == InterviewRecordingStatus.FAILED) {
-                notifyHrRecordingOutcome(schedule, false);
+            if (schedule != null) {
+                InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
+                        ? InterviewRecordingStatus.READY
+                        : InterviewRecordingStatus.FAILED;
+                schedule.setRecordingStatus(fallbackStatus);
+                scheduleRepository.save(schedule);
+                if (fallbackStatus == InterviewRecordingStatus.FAILED) {
+                    notifyHrRecordingOutcome(schedule, false);
+                }
             }
             throw ex;
         } catch (Exception ex) {
-            InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
-                    ? InterviewRecordingStatus.READY
-                    : InterviewRecordingStatus.FAILED;
-            schedule.setRecordingStatus(fallbackStatus);
-            scheduleRepository.save(schedule);
-            if (fallbackStatus == InterviewRecordingStatus.FAILED) {
-                notifyHrRecordingOutcome(schedule, false);
+            if (schedule != null) {
+                InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
+                        ? InterviewRecordingStatus.READY
+                        : InterviewRecordingStatus.FAILED;
+                schedule.setRecordingStatus(fallbackStatus);
+                scheduleRepository.save(schedule);
+                if (fallbackStatus == InterviewRecordingStatus.FAILED) {
+                    notifyHrRecordingOutcome(schedule, false);
+                }
             }
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
         } finally {
@@ -838,12 +1003,14 @@ public class InterviewRecordingService {
             });
         }
 
-        Resource resource = new FileSystemResource(filePath);
         String ext = filePath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".webm") ? "webm" : "mp4";
         MediaType mediaType = "webm".equals(ext)
                 ? MediaType.parseMediaType("video/webm")
                 : MediaType.parseMediaType("video/mp4");
         String downloadFilename = "rikkei-meet-" + scheduleId + "." + ext;
+        Resource resource = "webm".equals(ext)
+                ? new WebmTrackingResource(scheduleId, filePath)
+                : new FileSystemResource(filePath);
 
         if (download) {
             return ResponseEntity.ok()
@@ -854,10 +1021,28 @@ public class InterviewRecordingService {
                     .body(resource);
         }
 
+        boolean readerHeld = false;
         try {
-            long contentLength = resource.contentLength();
             List<HttpRange> ranges = requestHeaders != null ? requestHeaders.getRange() : List.of();
             if (ranges.isEmpty()) {
+                long contentLength;
+                try {
+                    contentLength = resource.contentLength();
+                } catch (IOException ex) {
+                    if ("webm".equals(ext)) {
+                        Path promotedMp4 = deriveMp4Sibling(filePath);
+                        if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
+                            filePath = promotedMp4;
+                            mediaType = MediaType.parseMediaType("video/mp4");
+                            resource = new FileSystemResource(promotedMp4);
+                            contentLength = resource.contentLength();
+                        } else {
+                            throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+                        }
+                    } else {
+                        throw ex;
+                    }
+                }
                 return ResponseEntity.ok()
                         .contentType(mediaType)
                         .header(HttpHeaders.ACCEPT_RANGES, "bytes")
@@ -866,6 +1051,24 @@ public class InterviewRecordingService {
                         .contentLength(contentLength)
                         .body(resource);
             }
+            Path targetReadPath = filePath;
+            if ("webm".equals(ext)) {
+                Path acquiredPath = acquireWebmReaderForPath(scheduleId, filePath);
+                if (acquiredPath != null) {
+                    readerHeld = true;
+                    targetReadPath = acquiredPath;
+                } else {
+                    Path promotedMp4 = deriveMp4Sibling(filePath);
+                    if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
+                        targetReadPath = promotedMp4;
+                        filePath = promotedMp4;
+                        mediaType = MediaType.parseMediaType("video/mp4");
+                    } else {
+                        throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+                    }
+                }
+            }
+            long contentLength = Files.size(targetReadPath);
             HttpRange range = ranges.get(0);
             long start = range.getRangeStart(contentLength);
             long end = range.getRangeEnd(contentLength);
@@ -877,7 +1080,7 @@ public class InterviewRecordingService {
             int regionLength = (int) Math.min(CHUNK_SIZE, end - start + 1);
             long rangeEnd = start + regionLength - 1;
             byte[] chunk = new byte[regionLength];
-            try (RandomAccessFile raf = new RandomAccessFile(filePath.toFile(), "r")) {
+            try (RandomAccessFile raf = new RandomAccessFile(targetReadPath.toFile(), "r")) {
                 raf.seek(start);
                 raf.readFully(chunk);
             }
@@ -893,6 +1096,10 @@ public class InterviewRecordingService {
             return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc luồng video ghi hình");
+        } finally {
+            if (readerHeld) {
+                releaseWebmReader(scheduleId);
+            }
         }
     }
 
@@ -965,7 +1172,7 @@ public class InterviewRecordingService {
                                 boolean replaced = promoteRecordingPathToMp4(
                                         scheduleId, versionId, normalizedWebm, mp4Target, mp4Size);
                                 if (replaced) {
-                                    Files.deleteIfExists(normalizedWebm);
+                                    deleteOrDeferWebm(scheduleId, normalizedWebm);
                                 }
                                 future.complete(mp4Target);
                                 return;
@@ -1658,7 +1865,7 @@ public class InterviewRecordingService {
                 "-preset", "ultrafast",
                 "-tune", "zerolatency",
                 "-crf", "28",
-                "-threads", "0",
+                "-threads", String.valueOf(Math.max(1, ffmpegThreads)),
                 "-c:a", "aac",
                 "-ac", "2",
                 "-ar", "48000",
@@ -1686,7 +1893,7 @@ public class InterviewRecordingService {
         Files.move(tempFaststart, mp4File, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private void executeFfmpegCommand(List<String> command, Path logFile, Path expectedOutput)
+    protected void executeFfmpegCommand(List<String> command, Path logFile, Path expectedOutput)
             throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
