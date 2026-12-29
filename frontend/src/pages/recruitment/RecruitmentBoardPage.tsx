@@ -1369,7 +1369,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             Thư mời nhận việc (Offer) &amp; Xác nhận đi làm
           </DialogTitle>
         </DialogHeader>
-        {selectedCard && (
+        {sendOfferDialogOpen && selectedCard && (
           <SendOfferForm
             key={selectedCard.applicationId}
             applicationId={selectedCard.applicationId}

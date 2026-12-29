@@ -90,7 +90,7 @@ export function InterviewDetailModal({
 
   if (!item) return null;
 
-  const closedJob = Boolean(isJobClosed || job?.status === "CLOSED");
+  const closedJob = Boolean(isJobClosed || (item.jobStatus ?? job?.status) === "CLOSED");
   const scoreMeta = getRoundScoreMeta({
     result: item.roundResult,
     score: item.roundScore,

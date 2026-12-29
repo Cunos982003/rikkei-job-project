@@ -461,15 +461,9 @@ public class OfferService {
                     "Đơn ứng tuyển không ở trạng thái OFFER",
                     "INVALID_APPLICATION_STATUS");
         }
-        if (precheckRecruitment.getJob_id() != null && jobServiceClient != null) {
-            JobServiceClient.JobDetails job = null;
-            try {
-                job = jobServiceClient.getJobInternal(precheckRecruitment.getJob_id());
-            } catch (ApiException ex) {
-                if (ex.getStatus() != HttpStatus.NOT_FOUND && ex.getStatus() != HttpStatus.SERVICE_UNAVAILABLE) {
-                    throw ex;
-                }
-            }
+        if (precheckRecruitment.getJob_id() != null) {
+            JobServiceClient.JobDetails job = JobServiceClient.getJobInternalFailOpen(
+                    jobServiceClient, precheckRecruitment.getJob_id());
             JobServiceClient.ensureJobNotClosed(job);
         }
 
@@ -589,8 +583,21 @@ public class OfferService {
     public int expireOverdueOffers() {
         Instant now = clock.instant();
         List<Offer> overdueOffers = offerRepository.findOverdueOffers(OfferStatus.SENT, now);
+        if (overdueOffers.isEmpty()) {
+            return 0;
+        }
+        java.util.Set<UUID> closedJobIds = JobServiceClient.findClosedJobIds(
+                jobServiceClient,
+                overdueOffers.stream()
+                        .map(o -> o.getRecruitment() != null ? o.getRecruitment().getJob_id() : null)
+                        .filter(java.util.Objects::nonNull)
+                        .toList());
         int expiredCount = 0;
         for (Offer overdue : overdueOffers) {
+            UUID jobId = overdue.getRecruitment() != null ? overdue.getRecruitment().getJob_id() : null;
+            if (jobId != null && closedJobIds.contains(jobId)) {
+                continue;
+            }
             try {
                 boolean processed = expireSingleOfferInNewTx(overdue);
                 if (processed) {

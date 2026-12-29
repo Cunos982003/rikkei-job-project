@@ -651,7 +651,11 @@ export function StaffJobsPage() {
                 currentRole={chatRole}
                 currentUserId={currentUser?.id}
                 title="Trao đổi Staff ↔ HR & Mentor"
-                canSend={chatProposal?.status !== "REJECTED" && chatProposal?.status !== "CANCELLED"}
+                canSend={
+                  chatProposal?.status !== "REJECTED" &&
+                  chatProposal?.status !== "CANCELLED" &&
+                  chatJob.status !== "CLOSED"
+                }
                 isSending={sendChatMutation.isPending}
                 isLiveSyncing={syncingChatProposal}
                 placeholder="Nhắn tin cho HR về thông tin JD (lương, phúc lợi, yêu cầu, ứng viên)... Nhấn Enter để gửi"

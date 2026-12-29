@@ -367,20 +367,35 @@ export function CandidateJobDetailPage() {
               Phân tích so với JD này
             </Button>
 
-            <button
-              type="button"
-              disabled={toggleSaveMutation.isPending}
-              onClick={() => toggleSaveMutation.mutate(isSaved)}
-              className={cn(
-                "p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-center md:w-48 gap-2 text-xs font-semibold",
-                isSaved
-                  ? "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100"
-                  : "bg-surface text-slate-600 border-border hover:bg-slate-50 hover:text-rose-600"
-              )}
-            >
-              <Heart className={cn("h-4 w-4", isSaved ? "fill-rose-600" : "")} />
-              <span>{isSaved ? "Đã lưu việc làm" : "Lưu việc làm"}</span>
-            </button>
+            {(() => {
+              const isSaveBlocked =
+                !isSaved && (job.status === "CLOSED" || job.status === "EXPIRED");
+              return (
+                <button
+                  type="button"
+                  disabled={toggleSaveMutation.isPending || isSaveBlocked}
+                  title={
+                    isSaveBlocked
+                      ? job.status === "CLOSED"
+                        ? "Tin tuyển dụng đã đóng, không thể lưu mới"
+                        : "Tin tuyển dụng đã hết hạn, không thể lưu mới"
+                      : undefined
+                  }
+                  onClick={() => toggleSaveMutation.mutate(isSaved)}
+                  className={cn(
+                    "p-2.5 rounded-xl border transition-all flex items-center justify-center md:w-48 gap-2 text-xs font-semibold",
+                    isSaveBlocked
+                      ? "bg-surface text-muted border-border opacity-60 cursor-not-allowed"
+                      : isSaved
+                      ? "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100 cursor-pointer"
+                      : "bg-surface text-slate-600 border-border hover:bg-slate-50 hover:text-rose-600 cursor-pointer"
+                  )}
+                >
+                  <Heart className={cn("h-4 w-4", isSaved ? "fill-rose-600" : "")} />
+                  <span>{isSaved ? "Đã lưu việc làm" : "Lưu việc làm"}</span>
+                </button>
+              );
+            })()}
 
             <div className="flex items-center md:w-48 gap-2">
               <button

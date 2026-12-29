@@ -408,8 +408,15 @@ describe("RecruitmentBoardPage JD & company filter", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Gửi Offer" }));
     expect(await screen.findByText(/Thư mời nhận việc \(Offer\) & Xác nhận đi làm/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Ví dụ: Java Backend Developer (Junior)")).toBeInTheDocument();
+    const posInput = screen.getByPlaceholderText("Ví dụ: Java Backend Developer (Junior)");
+    fireEvent.change(posInput, { target: { value: "Senior Draft Title" } });
+    expect(posInput).toHaveValue("Senior Draft Title");
     expect(screen.getByRole("button", { name: /Gửi thư mời nhận việc \(Offer\)/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
+
+    // Reopening Offer modal for the same candidate must start with a clean form
+    fireEvent.click(await screen.findByRole("button", { name: "Gửi Offer" }));
+    expect(await screen.findByPlaceholderText("Ví dụ: Java Backend Developer (Junior)")).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
 
     unmount();

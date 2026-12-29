@@ -427,11 +427,11 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.FORBIDDEN, JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
         }
         PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
-        return runInTx(() -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable)
-                .map(RecruitmentStaffSummary::from));
+        Page<Recruitment> rawPage = runInTx(
+                () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable));
+        return mapAndEnrichSummaryPage(rawPage);
     }
 
-    @Transactional(readOnly = true)
     public Page<RecruitmentStaffSummary> listForStaff(
             UUID companyId,
             UUID jobId,
@@ -441,11 +441,10 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Page must be zero or greater", "INVALID_PAGE");
         }
         PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
-        return recruitmentRepository.findForStaff(companyId, jobId, status, pageable)
-                .map(RecruitmentStaffSummary::from);
+        Page<Recruitment> rawPage = runInTx(() -> recruitmentRepository.findForStaff(companyId, jobId, status, pageable));
+        return mapAndEnrichSummaryPage(rawPage);
     }
 
-    @Transactional(readOnly = true)
     public Page<RecruitmentStaffSummary> listForStaff(
             String companyQuery,
             String jobQuery,
@@ -460,12 +459,23 @@ public class RecruitmentService {
         UUID parsedJobId = tryParseUuid(jobQuery);
         boolean companyIsUuidOrBlank = companyQuery == null || companyQuery.isBlank() || parsedCompanyId != null;
         boolean jobIsUuidOrBlank = jobQuery == null || jobQuery.isBlank() || parsedJobId != null;
-        if (companyIsUuidOrBlank && jobIsUuidOrBlank) {
-            return recruitmentRepository.findForStaff(parsedCompanyId, parsedJobId, status, pageable)
-                    .map(RecruitmentStaffSummary::from);
+        Page<Recruitment> rawPage = (companyIsUuidOrBlank && jobIsUuidOrBlank)
+                ? runInTx(() -> recruitmentRepository.findForStaff(parsedCompanyId, parsedJobId, status, pageable))
+                : runInTx(() -> recruitmentRepository.findForStaffByQuery(companyQuery, jobQuery, status, pageable));
+        return mapAndEnrichSummaryPage(rawPage);
+    }
+
+    private Page<RecruitmentStaffSummary> mapAndEnrichSummaryPage(Page<Recruitment> rawPage) {
+        if (rawPage == null || rawPage.isEmpty()) {
+            return rawPage == null ? Page.empty() : rawPage.map(RecruitmentStaffSummary::from);
         }
-        return recruitmentRepository.findForStaffByQuery(companyQuery, jobQuery, status, pageable)
-                .map(RecruitmentStaffSummary::from);
+        List<UUID> jobIds = rawPage.getContent().stream()
+                .map(Recruitment::getJob_id)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, String> statuses = fetchJobStatusesMap(jobIds);
+        return rawPage.map(r -> RecruitmentStaffSummary.from(r, statuses.get(r.getJob_id())));
     }
 
     private static UUID tryParseUuid(String raw) {
@@ -1104,19 +1114,7 @@ public class RecruitmentService {
     }
 
     private JobServiceClient.JobDetails fetchJobSafely(UUID jobId) {
-        if (jobId == null || jobServiceClient == null) {
-            return null;
-        }
-        try {
-            return jobServiceClient.getJobInternal(jobId);
-        } catch (ApiException ex) {
-            if (ex.getStatus() == HttpStatus.NOT_FOUND || ex.getStatus() == HttpStatus.SERVICE_UNAVAILABLE) {
-                return null;
-            }
-            throw ex;
-        } catch (Exception ex) {
-            return null;
-        }
+        return JobServiceClient.getJobInternalFailOpen(jobServiceClient, jobId);
     }
 
     private Map<UUID, String> fetchJobStatusesMap(List<UUID> jobIds) {

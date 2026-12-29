@@ -33,13 +33,46 @@ public record CompanyInterviewInvitationResponse(
         int totalSlotsCount,
         int openSlotsCount,
         List<InterviewSlotResponse> slots,
-        InterviewScheduleResponse schedule) {
+        InterviewScheduleResponse schedule,
+        String jobStatus) {
+
+    public CompanyInterviewInvitationResponse(
+            UUID roundId,
+            UUID recruitmentId,
+            UUID jobId,
+            UUID candidateId,
+            String candidateEmail,
+            RecruitmentStatus applicationStatus,
+            Integer roundNo,
+            String roundName,
+            String interviewerEmail,
+            InterviewInvitationStatus invitationStatus,
+            Instant sentAt,
+            Instant slotsResponseDeadline,
+            int interviewExpiredCount,
+            int totalSlotsCount,
+            int openSlotsCount,
+            List<InterviewSlotResponse> slots,
+            InterviewScheduleResponse schedule) {
+        this(roundId, recruitmentId, jobId, candidateId, candidateEmail, applicationStatus,
+                roundNo, roundName, interviewerEmail, invitationStatus, sentAt, slotsResponseDeadline,
+                interviewExpiredCount, totalSlotsCount, openSlotsCount, slots, schedule, null);
+    }
 
     public static CompanyInterviewInvitationResponse from(
             InterviewRound round,
             List<InterviewSlot> roundSlots,
             InterviewSchedule bestSchedule,
             Instant now) {
+        return from(round, roundSlots, bestSchedule, now, null);
+    }
+
+    public static CompanyInterviewInvitationResponse from(
+            InterviewRound round,
+            List<InterviewSlot> roundSlots,
+            InterviewSchedule bestSchedule,
+            Instant now,
+            String jobStatus) {
         Recruitment recruitment = round.getRecruitment();
         Instant responseDeadline = round.getSlotsResponseDeadline();
         InterviewInvitationStatus status = resolveStatus(roundSlots, responseDeadline, bestSchedule, now);
@@ -79,7 +112,8 @@ public record CompanyInterviewInvitationResponse(
                 roundSlots.size(),
                 openCount,
                 roundSlots.stream().map(InterviewSlotResponse::from).toList(),
-                scheduleResponse);
+                scheduleResponse,
+                jobStatus);
     }
 
     public static boolean isSlotValidOpen(

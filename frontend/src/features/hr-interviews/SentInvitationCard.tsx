@@ -137,7 +137,7 @@ export function SentInvitationCard({
   const displayCompany = companyName?.trim() || "DOANH NGHIỆP";
   const jobTitle =
     job?.title || `Đơn ứng tuyển #${item.recruitmentId.substring(0, 8)}`;
-  const isJobClosed = job?.status === "CLOSED";
+  const isJobClosed = (item.jobStatus ?? job?.status) === "CLOSED";
   const canModifyRound = item.applicationStatus === "INTERVIEW" && !isJobClosed;
   const canAddSlots =
     canModifyRound && item.invitationStatus === "PENDING_CANDIDATE";

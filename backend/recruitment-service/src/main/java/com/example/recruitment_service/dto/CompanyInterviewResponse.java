@@ -36,9 +36,48 @@ public record CompanyInterviewResponse(
         int roundScoreEditCount,
         int maxRoundScoreEdits,
         boolean roundScoreLocked,
-        String recruitmentStatus) {
+        String recruitmentStatus,
+        String jobStatus) {
+
+    public CompanyInterviewResponse(
+            UUID scheduleId,
+            UUID roundId,
+            UUID recruitmentId,
+            UUID jobId,
+            UUID candidateId,
+            String candidateEmail,
+            Integer roundNo,
+            String roundName,
+            String interviewerEmail,
+            Instant startAt,
+            Instant endAt,
+            String meetUrl,
+            InterviewScheduleStatus status,
+            Instant reminded24hAt,
+            Instant reminded1hAt,
+            InterviewRoundResult roundResult,
+            Integer roundScore,
+            String roundNote,
+            InterviewRecordingStatus recordingStatus,
+            Integer recordingDurationSeconds,
+            Long recordingSizeBytes,
+            Instant recordedAt,
+            int roundScoreEditCount,
+            int maxRoundScoreEdits,
+            boolean roundScoreLocked,
+            String recruitmentStatus) {
+        this(scheduleId, roundId, recruitmentId, jobId, candidateId, candidateEmail,
+                roundNo, roundName, interviewerEmail, startAt, endAt, meetUrl, status,
+                reminded24hAt, reminded1hAt, roundResult, roundScore, roundNote,
+                recordingStatus, recordingDurationSeconds, recordingSizeBytes, recordedAt,
+                roundScoreEditCount, maxRoundScoreEdits, roundScoreLocked, recruitmentStatus, null);
+    }
 
     public static CompanyInterviewResponse from(InterviewSchedule schedule) {
+        return from(schedule, null);
+    }
+
+    public static CompanyInterviewResponse from(InterviewSchedule schedule, String jobStatus) {
         var round = schedule.getRound();
         var recruitment = round.getRecruitment();
         var slot = schedule.getSlot();
@@ -72,6 +111,7 @@ public record CompanyInterviewResponse(
                 editCount,
                 RecruitmentService.MAX_SCORE_EDITS,
                 locked,
-                recStatus);
+                recStatus,
+                jobStatus);
     }
 }

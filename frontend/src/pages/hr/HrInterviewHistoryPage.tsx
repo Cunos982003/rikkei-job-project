@@ -511,7 +511,7 @@ export function HrInterviewHistoryPage() {
 
                   {/* Right Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {jobsById.get(item.jobId)?.status === "CLOSED" ? (
+                    {(item.jobStatus ?? jobsById.get(item.jobId)?.status) === "CLOSED" ? (
                       <Badge variant="outline" size="sm">
                         <Lock className="h-3 w-3 mr-1" />
                         Tin đã đóng
@@ -550,7 +550,7 @@ export function HrInterviewHistoryPage() {
                       </Button>
                     )}
 
-                    {recStatus === "FAILED" && jobsById.get(item.jobId)?.status !== "CLOSED" && (
+                    {recStatus === "FAILED" && (item.jobStatus ?? jobsById.get(item.jobId)?.status) !== "CLOSED" && (
                       <Button
                         size="sm"
                         variant="outline"

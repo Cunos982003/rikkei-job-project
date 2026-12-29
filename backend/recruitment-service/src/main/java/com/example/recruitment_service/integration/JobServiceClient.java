@@ -67,6 +67,7 @@ public class JobServiceClient {
 
     /**
      * Fetch job metadata via internal endpoint without incrementing job_views and with hrEmails populated (X2-02).
+     * Fail-closed: propagates 503 SERVICE_UNAVAILABLE for positive forward state transitions.
      */
     public JobDetails getJobInternal(UUID jobId) {
         if (!StringUtils.hasText(internalServiceToken)) {
@@ -79,6 +80,27 @@ public class JobServiceClient {
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
                         "SERVICE_UNAVAILABLE"));
+    }
+
+    /**
+     * Fail-open variant for read-adjacent or defensive/cancellation checks (e.g. withdraw, declineOffer,
+     * room access, confirmation checks): invokes {@link #getJobInternal(UUID)} and returns null on
+     * 404/503 or connectivity failures. Implemented static so Mockito stubs on getJobInternal work cleanly.
+     */
+    public static JobDetails getJobInternalFailOpen(JobServiceClient client, UUID jobId) {
+        if (client == null || jobId == null) {
+            return null;
+        }
+        try {
+            return client.getJobInternal(jobId);
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.NOT_FOUND || ex.getStatus() == HttpStatus.SERVICE_UNAVAILABLE) {
+                return null;
+            }
+            throw ex;
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private JobDetails fetchJobInternal(UUID jobId) {
@@ -221,6 +243,23 @@ public class JobServiceClient {
                     "Tin tuyển dụng đã đóng, chỉ được phép xem thông tin và tải tệp",
                     "JOB_CLOSED");
         }
+    }
+
+    public static Set<UUID> findClosedJobIds(JobServiceClient client, java.util.Collection<UUID> jobIds) {
+        if (client == null || jobIds == null || jobIds.isEmpty()) {
+            return Set.of();
+        }
+        java.util.Map<UUID, String> statuses = client.getJobStatusesBatch(jobIds);
+        if (statuses == null || statuses.isEmpty()) {
+            return Set.of();
+        }
+        Set<UUID> closedIds = new HashSet<>();
+        for (java.util.Map.Entry<UUID, String> entry : statuses.entrySet()) {
+            if (entry.getKey() != null && "CLOSED".equalsIgnoreCase(entry.getValue())) {
+                closedIds.add(entry.getKey());
+            }
+        }
+        return closedIds;
     }
 
     public java.util.Map<UUID, String> getJobStatusesBatch(java.util.Collection<UUID> jobIds) {

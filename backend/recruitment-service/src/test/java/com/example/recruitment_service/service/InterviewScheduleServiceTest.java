@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -1236,6 +1237,65 @@ class InterviewScheduleServiceTest {
                 () -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.CONFLICT, pickEx.getStatus());
         assertEquals("JOB_CLOSED", pickEx.getCode());
+    }
+
+    @Test
+    void closedJobBlocksConfirmAttendanceAndRoomAccessAndSkipsSchedulers() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(90, ChronoUnit.MINUTES), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
+        schedule.setMeetUrl("/interviews/room/" + schedule.getId());
+
+        when(scheduleRepository.findByConfirmationTokenHash(anyString())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(jobServiceClient.getJobInternal(JOB_ID))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW.plus(48, ChronoUnit.HOURS), COMPANY_ID, List.of()));
+        when(jobServiceClient.getJobStatusesBatch(anyCollection())).thenReturn(java.util.Map.of(JOB_ID, "CLOSED"));
+
+        ApiException confirmEx = assertThrows(
+                ApiException.class,
+                () -> service.confirmAttendance("sample-raw-token", "CONFIRM"));
+        assertEquals(HttpStatus.CONFLICT, confirmEx.getStatus());
+        assertEquals("JOB_CLOSED", confirmEx.getCode());
+
+        ApiException candidateRoomEx = assertThrows(
+                ApiException.class,
+                () -> service.getRoomAccess(schedule.getId(), candidateActor));
+        assertEquals(HttpStatus.CONFLICT, candidateRoomEx.getStatus());
+        assertEquals("JOB_CLOSED", candidateRoomEx.getCode());
+
+        ApiException hrRoomEx = assertThrows(
+                ApiException.class,
+                () -> service.getRoomAccess(schedule.getId(), hrActor));
+        assertEquals(HttpStatus.CONFLICT, hrRoomEx.getStatus());
+        assertEquals("JOB_CLOSED", hrRoomEx.getCode());
+
+        round.setPendingInvitation(true);
+        when(roundRepository.findPendingInvitationRounds()).thenReturn(List.of(round));
+        when(scheduleRepository.findUnconfirmedSchedulesStartingBefore(any())).thenReturn(List.of(schedule));
+        var expirationResult = service.expireOverdueInterviewInvitations();
+        assertEquals(0, expirationResult.expiredSlotsCount());
+        assertEquals(0, expirationResult.expiredInvitationsCount());
+        assertEquals(0, expirationResult.autoRejectedCount());
+        verify(roundRepository, never()).claimPendingInvitationExpiration(any());
+
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.NOT_REQUIRED);
+        when(scheduleRepository.findDueFor24hReminder(any(), any())).thenReturn(List.of(schedule));
+        when(scheduleRepository.findDueFor1hReminder(any(), any())).thenReturn(List.of(schedule));
+        var reminderResult = service.sendDueReminders();
+        assertEquals(0, reminderResult.sent24hCount());
+        assertEquals(0, reminderResult.sent1hCount());
+        verify(scheduleRepository, never()).save(any());
+
+        when(scheduleRepository.findCompanyHistoryByCompanyId(COMPANY_ID)).thenReturn(List.of(schedule));
+        var history = service.listCompanyInterviewHistory(hrActor, null, null);
+        assertEquals(1, history.size());
+        assertEquals("CLOSED", history.get(0).jobStatus());
     }
 
     private InterviewSlotInput slotInput(long plusStartHours, long plusEndHours) {

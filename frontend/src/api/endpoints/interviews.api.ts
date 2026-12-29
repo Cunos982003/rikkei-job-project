@@ -83,6 +83,7 @@ export interface CompanyInterviewItem {
   recordingDurationSeconds?: number | null;
   recordingSizeBytes?: number | null;
   recordedAt?: string | null;
+  jobStatus?: string | null;
 }
 
 export interface InterviewRecordingResult {

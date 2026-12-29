@@ -3,6 +3,7 @@ package com.example.recruitment_service.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -372,6 +373,22 @@ class OfferServiceTest {
         assertThat(rec.getStatus()).isEqualTo(RecruitmentStatus.REJECTED);
         verify(historyRepository).save(any(RecruitmentStatusHistory.class));
         verify(eventPublisher).publishEvent(any(RecruitmentStatusChangedEvent.class));
+    }
+
+    @Test
+    void expireOverdueOffersSkipsClosedJobs() {
+        Recruitment rec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(rec, FIXED_NOW.minus(1, ChronoUnit.HOURS));
+        when(offerRepository.findOverdueOffers(OfferStatus.SENT, FIXED_NOW)).thenReturn(List.of(offer));
+        when(jobServiceClient.getJobStatusesBatch(anyCollection())).thenReturn(java.util.Map.of(JOB_ID, "CLOSED"));
+
+        int count = offerService.expireOverdueOffers();
+
+        assertThat(count).isZero();
+        assertThat(offer.getStatus()).isEqualTo(OfferStatus.SENT);
+        assertThat(rec.getStatus()).isEqualTo(RecruitmentStatus.OFFER);
+        verify(historyRepository, never()).save(any(RecruitmentStatusHistory.class));
+        verify(eventPublisher, never()).publishEvent(any(RecruitmentStatusChangedEvent.class));
     }
 
     private Recruitment recruitment(RecruitmentStatus status) {
