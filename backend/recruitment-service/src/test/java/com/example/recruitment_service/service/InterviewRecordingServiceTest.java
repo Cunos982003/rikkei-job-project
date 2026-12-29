@@ -334,9 +334,12 @@ class InterviewRecordingServiceTest {
             @Override
             protected void runFfmpegMerge(Path dir, List<Path> segments, Path outputMp4) throws IOException {
                 try {
-                    mergeFinish.await(15, TimeUnit.SECONDS);
+                    if (!mergeFinish.await(15, TimeUnit.SECONDS)) {
+                        return;
+                    }
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
+                    return;
                 }
                 Files.writeString(outputMp4, "MERGED", StandardCharsets.UTF_8);
             }
@@ -372,8 +375,9 @@ class InterviewRecordingServiceTest {
         } finally {
             allowAutoFinalizeFinish.countDown();
             mergeFinish.countDown();
-            raceService.shutdownExecutor();
+            raceService.shutdownAndAwaitExecutorsForTest();
             pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
 
