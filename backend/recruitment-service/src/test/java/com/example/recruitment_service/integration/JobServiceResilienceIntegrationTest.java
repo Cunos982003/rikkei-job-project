@@ -96,6 +96,7 @@ class JobServiceResilienceIntegrationTest {
                 .claim("role", "HR")
                 .claim("companyId", companyId.toString())
                 .claim("email", "hr@example.test")
+                .expiration(new java.util.Date(System.currentTimeMillis() + 300_000L))
                 .signWith(Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
                 .compact();
         return "Bearer " + token;

@@ -1,8 +1,12 @@
 package com.example.recruitment_service.security;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.util.StringUtils;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -33,10 +37,20 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/actuator/health/**",
                                 "/actuator/info",
-                                "/actuator/prometheus",
                                 "/ws/interviews",
                                 "/ws/interviews/**")
                         .permitAll()
+                        .requestMatchers("/actuator/prometheus")
+                        .access((authenticationSupplier, context) -> {
+                            boolean directInternalIp = !StringUtils.hasText(context.getRequest().getHeader("X-Forwarded-For"))
+                                    && isInternalNetworkIp(context.getRequest().getRemoteAddr());
+                            boolean isAdmin = authenticationSupplier.get() != null
+                                    && authenticationSupplier.get().isAuthenticated()
+                                    && authenticationSupplier.get().getAuthorities().stream()
+                                            .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                            return new AuthorizationDecision(directInternalIp || isAdmin);
+                        })
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/applications/check").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/applications/check-batch").permitAll()
@@ -49,8 +63,8 @@ public class SecurityConfig {
                         // --- BẮT ĐẦU PHẦN THÊM MỚI CHO TT-04 ---
                         // Cho phép API lms-pm gọi sang (X-Service-Key sẽ được check ở Controller)
                         .requestMatchers(HttpMethod.POST, "/integrations/pm/evaluation-links").permitAll()
-                        // Cho phép mở link đánh giá (token tự xác thực, không cần JWT)
-                        .requestMatchers(HttpMethod.GET, "/evaluate/**").permitAll()
+                        // Quy đổi liên kết đánh giá qua POST (tránh lộ token trên URL/GET và prefetch)
+                        .requestMatchers(HttpMethod.POST, "/evaluate/exchange").permitAll()
                         // --- KẾT THÚC PHẦN THÊM MỚI CHO TT-04 ---
 
                         .requestMatchers(
@@ -163,5 +177,17 @@ public class SecurityConfig {
             throw new UsernameNotFoundException(
                     "User details service not implemented in recruitment-service. Use auth-service for authentication.");
         };
+    }
+
+    static boolean isInternalNetworkIp(String remoteAddr) {
+        if (!StringUtils.hasText(remoteAddr)) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remoteAddr.trim());
+            return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 }

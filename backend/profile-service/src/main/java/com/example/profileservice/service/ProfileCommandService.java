@@ -49,6 +49,9 @@ public class ProfileCommandService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private FileOwnershipService fileOwnershipService;
+
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
 
@@ -102,7 +105,12 @@ public class ProfileCommandService {
         if (update.getGender() != null) existing.setGender(update.getGender());
         if (update.getPhone() != null) existing.setPhone(update.getPhone());
         if (update.getAddress() != null) existing.setAddress(update.getAddress());
-        if (update.getAvatarUrl() != null) existing.setAvatarUrl(update.getAvatarUrl());
+        if (update.getAvatarUrl() != null) {
+            if (fileOwnershipService != null) {
+                fileOwnershipService.assertCanReferenceFileUrl(userId, update.getAvatarUrl());
+            }
+            existing.setAvatarUrl(update.getAvatarUrl());
+        }
         if (update.getHeadline() != null) existing.setHeadline(update.getHeadline());
         if (update.getSummary() != null) existing.setSummary(update.getSummary());
 
@@ -209,6 +217,9 @@ public class ProfileCommandService {
                 continue;
             }
             String trimmed = url.trim();
+            if (fileOwnershipService != null && fileOwnershipService.isStillReferencedAfterErasure(trimmed)) {
+                continue;
+            }
             try {
                 if (trimmed.startsWith("/api/v1/files/minio/")) {
                     String storedName = trimmed.substring("/api/v1/files/minio/".length());

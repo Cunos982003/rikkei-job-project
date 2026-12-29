@@ -161,6 +161,8 @@ class CourseSuggestionServiceImplTest {
                 .build();
 
         when(enrollmentRepository.existsByUserIdAndLmsCourseId(USER_ID, "CRS-ERROR")).thenReturn(false);
+        when(skillCourseMappingRepository.findBySkillIdAndLmsCourseId("JAVA_CORE", "CRS-ERROR"))
+                .thenReturn(Optional.of(mappingJava));
         when(lmsClient.enrollCourse(USER_ID.toString(), "CRS-ERROR"))
                 .thenThrow(new BusinessException("LMS Server Error", HttpStatus.BAD_GATEWAY));
 
@@ -281,6 +283,58 @@ class CourseSuggestionServiceImplTest {
         verify(lmsClient).getStudentEnrollments("std-002");
         verify(lmsClient).getStudentEnrollments(USER_ID.toString());
         verify(lmsClient, never()).getStudentEnrollments("std-001");
+        verify(profileServiceClient, never()).syncLmsSkillEvidence(any(), any(), any(), any(), any(Short.class));
+    }
+
+    @Test
+    @DisplayName("M2-01: Từ chối ghi danh khi cặp (skillId, lmsCourseId) không có trong skill_course_mappings")
+    void enrollCourse_unmappedCourseSkillPair_throwsBadRequestWithoutCallingLms() {
+        EnrollmentRequest request = EnrollmentRequest.builder()
+                .lmsCourseId("CRS-999")
+                .skillId("SYSTEM_DESIGN")
+                .build();
+
+        when(enrollmentRepository.existsByUserIdAndLmsCourseId(USER_ID, "CRS-999")).thenReturn(false);
+        when(skillCourseMappingRepository.findBySkillIdAndLmsCourseId("SYSTEM_DESIGN", "CRS-999"))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> courseSuggestionService.enrollCourse(USER_ID, request))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                });
+
+        verify(lmsClient, never()).enrollCourse(any(), any());
+        verify(enrollmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("M2-01: Không tự tạo điểm 85 giả khi LMS COMPLETED nhưng không trả về điểm")
+    void refreshEnrollments_missingScore_doesNotFabricate85ScoreOrSyncSkills() {
+        Enrollment inProgressEnr = Enrollment.builder()
+                .id(UUID.randomUUID())
+                .userId(USER_ID)
+                .lmsCourseId("CRS-01")
+                .skillId("JAVA_CORE")
+                .status(EnrollmentStatus.IN_PROGRESS)
+                .progress(BigDecimal.valueOf(50.0))
+                .enrolledAt(Instant.now().minusSeconds(86400))
+                .build();
+
+        when(enrollmentRepository.findByUserId(USER_ID)).thenReturn(List.of(inProgressEnr));
+        when(lmsClient.getStudentEnrollments(USER_ID.toString())).thenReturn(List.of(
+                LmsEnrollmentDto.builder()
+                        .courseId("CRS-01")
+                        .status("COMPLETED")
+                        .progress(BigDecimal.valueOf(100.0))
+                        .score(null)
+                        .build()
+        ));
+
+        var response = courseSuggestionService.refreshEnrollments(USER_ID, "Bearer token");
+
+        assertThat(response.getCompletedCoursesCount()).isEqualTo(1);
         verify(profileServiceClient, never()).syncLmsSkillEvidence(any(), any(), any(), any(), any(Short.class));
     }
 }

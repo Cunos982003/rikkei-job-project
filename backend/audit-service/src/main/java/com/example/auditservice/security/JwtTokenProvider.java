@@ -46,13 +46,19 @@ public class JwtTokenProvider {
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
+            if (claims.getExpiration() == null) {
+                return false;
+            }
             String tokenUse = claims.get("tokenUse", String.class);
             String type = claims.get("type", String.class);
-            if ("refresh".equalsIgnoreCase(tokenUse)
-                    || "refresh".equalsIgnoreCase(type)
-                    || "grafana-sso".equalsIgnoreCase(tokenUse)
-                    || "grafana-sso".equalsIgnoreCase(type)) {
+            if ((tokenUse != null && !tokenUse.isBlank() && !"access".equalsIgnoreCase(tokenUse.trim()))
+                    || (type != null && !type.isBlank() && !"access".equalsIgnoreCase(type.trim()))) {
                 log.debug("Rejected non-access JWT token in audit-service");
+                return false;
+            }
+            Object mustChangeObj = claims.get("mustChangePassword");
+            if ((mustChangeObj instanceof Boolean b && b)
+                    || (mustChangeObj instanceof String s && Boolean.parseBoolean(s.trim()))) {
                 return false;
             }
             return true;

@@ -33,12 +33,36 @@ public class InterviewRoomTokenService {
     private record ParticipantKey(UUID scheduleId, UUID userId) {
     }
 
+    public InterviewRoomTokenService(String secret, Clock clock) {
+        this(secret, "", clock);
+    }
+
     @Autowired
     public InterviewRoomTokenService(
-            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.secret}") String jwtSecret,
+            @Value("${app.interview.room-jwt-secret:}") String roomSecret,
             Clock clock) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.key = deriveRoomKey(jwtSecret, roomSecret);
         this.clock = clock;
+    }
+
+    private static SecretKey deriveRoomKey(String jwtSecret, String roomSecret) {
+        try {
+            if (StringUtils.hasText(roomSecret)) {
+                byte[] explicitBytes = roomSecret.trim().getBytes(StandardCharsets.UTF_8);
+                if (explicitBytes.length >= 32) {
+                    return Keys.hmacShaKeyFor(explicitBytes);
+                }
+                return Keys.hmacShaKeyFor(java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(explicitBytes));
+            }
+            byte[] derived = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("rikkei-interview-room-v1:" + (jwtSecret == null ? "" : jwtSecret))
+                            .getBytes(StandardCharsets.UTF_8));
+            return Keys.hmacShaKeyFor(derived);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
     }
 
     public void revokeParticipantToken(UUID scheduleId, UUID userId) {

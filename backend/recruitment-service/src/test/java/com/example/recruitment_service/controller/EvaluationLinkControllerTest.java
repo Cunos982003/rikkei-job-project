@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -97,5 +98,21 @@ class EvaluationLinkControllerTest {
         EvaluationFormResponse res = new EvaluationFormResponse(evalId, "SUBMITTED", true, "Nguyen Van A", "IOC-2026-Q2");
         assertThat(res.evaluationId()).isEqualTo(evalId);
         assertThat(res.readOnly()).isTrue();
+    }
+
+    @Test
+    void exchangeEvaluationLink_acceptsPostBodyAndDelegatesToService() {
+        EvaluationLinkService mockService = mock(EvaluationLinkService.class);
+        EvaluationLinkController controller = new EvaluationLinkController(mockService);
+        UUID evalId = UUID.randomUUID();
+        EvaluationFormResponse expected = new EvaluationFormResponse(evalId, "DRAFT", false, "Le Van B", "IOC-2026-Q2");
+        when(mockService.resolveAndBuildForm("raw-token-abc")).thenReturn(expected);
+
+        var response = controller.exchangeEvaluationLink(
+                new EvaluationLinkController.ExchangeEvaluationLinkRequest("raw-token-abc"));
+
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().data()).isEqualTo(expected);
+        verify(mockService).resolveAndBuildForm("raw-token-abc");
     }
 }

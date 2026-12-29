@@ -11,6 +11,7 @@ import { useAuthStore } from "./store/useAuthStore";
 
 function shouldSkipInitialRefresh(): boolean {
   if (typeof window === "undefined") return true;
+  if (window.location.pathname.startsWith("/evaluate/")) return true;
   const params = new URLSearchParams(window.location.search);
   return params.has("ticket") && params.get("auto") === "true";
 }

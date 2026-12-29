@@ -5,6 +5,7 @@ import com.example.recruitment_service.entity.InternshipPlacement;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.PmBatchClient;
 import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.InternshipBatchRepository;
@@ -136,5 +137,53 @@ class InternshipBatchAndUnenrollTest {
         assertEquals(RecruitmentStatus.WITHDRAWN, r.getStatus());
         verify(placementRepository).save(p);
         verify(recruitmentRepository).save(r);
+    }
+
+    @Test
+    void updateStatus_toClosed_notifiesMentorWithEvaluationReminderAndReleasesPlacements() {
+        NotificationClient notificationClient = mock(NotificationClient.class);
+        batchService.setPlacementRepository(placementRepository);
+        batchService.setPlacementService(placementService);
+        batchService.setNotificationClient(notificationClient);
+
+        UUID batchId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        InternshipBatch batch = new InternshipBatch();
+        batch.setId(batchId);
+        batch.setBatchCode("IOC-2026-Q4");
+        batch.setName("Đợt IOC Quý 4");
+        batch.setStartDate(LocalDate.of(2026, 9, 1));
+        batch.setEndDate(LocalDate.of(2026, 12, 1));
+        batch.setStatus(InternshipBatch.Status.IN_PROGRESS);
+
+        InternshipPlacement placed = new InternshipPlacement();
+        placed.setId(UUID.randomUUID());
+        placed.setBatchId("IOC-2026-Q4");
+        placed.setUserId(candidateId);
+        placed.setMentorId(mentorId);
+        placed.setStatus(InternshipPlacement.Status.PLACED);
+
+        when(batchRepository.findById(batchId)).thenReturn(Optional.of(batch));
+        when(batchRepository.save(any(InternshipBatch.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(placementRepository.findByBatchIdAndStatus("IOC-2026-Q4", InternshipPlacement.Status.PLACED))
+                .thenReturn(List.of(placed));
+        when(placementRepository.findByBatchIdAndStatus("IOC-2026-Q4", InternshipPlacement.Status.COMPLETED))
+                .thenReturn(List.of());
+
+        var res = batchService.updateStatus(batchId, "CLOSED");
+
+        assertEquals("CLOSED", res.status());
+        assertEquals(InternshipPlacement.Status.COMPLETED, placed.getStatus());
+        verify(notificationClient).sendNotification(
+                eq(mentorId),
+                eq("MENTOR"),
+                eq("INTERNSHIP_PLACEMENT"),
+                contains("chấm điểm"),
+                contains("phiếu đánh giá"),
+                eq("/mentor/evaluations"),
+                any(),
+                contains(":mentor:" + mentorId)
+        );
     }
 }

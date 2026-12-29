@@ -1895,11 +1895,47 @@ public class InternalProposalService {
                 .toList();
     }
 
+    private static boolean isHrOnlyCaller(UserPrincipal principal) {
+        if (principal == null || !StringUtils.hasText(principal.getRole())) {
+            return false;
+        }
+        String normalized = principal.getRole().trim().toUpperCase(Locale.ROOT);
+        if (normalized.startsWith("ROLE_")) {
+            normalized = normalized.substring("ROLE_".length());
+        }
+        return "HR".equals(normalized);
+    }
+
     public List<CandidateLookupDto> searchCandidates(String keyword) {
+        return searchCandidates(null, keyword);
+    }
+
+    public List<CandidateLookupDto> searchCandidates(UserPrincipal principal, String keyword) {
+        boolean hrOnly = isHrOnlyCaller(principal);
+        List<CandidateLookupDto> raw = searchCandidatesRaw(keyword, hrOnly);
+        if (!hrOnly) {
+            return raw;
+        }
+        return raw.stream()
+                .map(c -> new CandidateLookupDto(c.userId(), c.fullName(), null, c.classCode()))
+                .toList();
+    }
+
+    private List<CandidateLookupDto> searchCandidatesRaw(String keyword, boolean hrOnly) {
         List<CandidateLookupDto> raw = iocSyncClient.searchCandidates(keyword);
+        String trimmedKeyword = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : null;
         Map<String, CandidateLookupDto> deduped = new LinkedHashMap<>();
         for (CandidateLookupDto c : raw) {
             if (c == null || c.userId() == null) continue;
+            if (hrOnly && trimmedKeyword != null) {
+                boolean matchesName = c.fullName() != null
+                        && c.fullName().toLowerCase(Locale.ROOT).contains(trimmedKeyword);
+                boolean matchesClass = c.classCode() != null
+                        && c.classCode().toLowerCase(Locale.ROOT).contains(trimmedKeyword);
+                if (!matchesName && !matchesClass) {
+                    continue;
+                }
+            }
             String key = StringUtils.hasText(c.email())
                     ? "email:" + c.email().trim().toLowerCase(Locale.ROOT)
                     : "id:" + c.userId();
@@ -1909,7 +1945,13 @@ public class InternalProposalService {
     }
 
     public List<CandidateEligibilityDto> listCandidatesWithEligibility(String batchId, UUID excludeJobId, String keyword) {
-        List<CandidateLookupDto> candidates = searchCandidates(keyword);
+        return listCandidatesWithEligibility(null, batchId, excludeJobId, keyword);
+    }
+
+    public List<CandidateEligibilityDto> listCandidatesWithEligibility(
+            UserPrincipal principal, String batchId, UUID excludeJobId, String keyword) {
+        boolean hrOnly = isHrOnlyCaller(principal);
+        List<CandidateLookupDto> candidates = searchCandidatesRaw(keyword, hrOnly);
         if (candidates.isEmpty()) {
             return List.of();
         }
@@ -1999,19 +2041,36 @@ public class InternalProposalService {
             } else if (enrolledBatch != null) {
                 reason = "Đang tham gia 1 JD thực tập nội bộ trong đợt " + enrolledBatch;
             }
-            result.add(new CandidateEligibilityDto(
-                    c.userId(),
-                    c.fullName(),
-                    c.email(),
-                    c.classCode(),
-                    reason == null,
-                    alreadyActive,
-                    batchSuspended,
-                    globalRevoked,
-                    reason,
-                    hasActiveInternship,
-                    activeLabel
-            ));
+            boolean eligible = (reason == null);
+            if (hrOnly) {
+                result.add(new CandidateEligibilityDto(
+                        c.userId(),
+                        c.fullName(),
+                        null,
+                        c.classCode(),
+                        eligible,
+                        false,
+                        false,
+                        false,
+                        null,
+                        false,
+                        null
+                ));
+            } else {
+                result.add(new CandidateEligibilityDto(
+                        c.userId(),
+                        c.fullName(),
+                        c.email(),
+                        c.classCode(),
+                        eligible,
+                        alreadyActive,
+                        batchSuspended,
+                        globalRevoked,
+                        reason,
+                        hasActiveInternship,
+                        activeLabel
+                ));
+            }
         }
         return result;
     }

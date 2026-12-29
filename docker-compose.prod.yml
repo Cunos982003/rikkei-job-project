@@ -259,7 +259,7 @@ services:
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
-      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}}
+      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-}
       MAIL_HOST: ${SMTP_HOST:-mailpit}
       MAIL_PORT: ${SMTP_PORT:-1025}
       MAIL_USERNAME: ${SMTP_USERNAME:-}
@@ -333,8 +333,9 @@ services:
       INTERVIEW_TURN_USERNAME: ${INTERVIEW_TURN_USERNAME:-}
       INTERVIEW_TURN_CREDENTIAL: ${INTERVIEW_TURN_CREDENTIAL:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      INTERVIEW_ROOM_JWT_SECRET: ${INTERVIEW_ROOM_JWT_SECRET:-}
       PM_BASE_URL: ${PM_BASE_URL:-${INTEGRATIONS_PM_BASE_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}}
-      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}}
+      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-}
       MOCK_SERVER_URL: ${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}
       MEET_SERVICE_URL: ${MEET_SERVICE_URL:-${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
@@ -852,14 +853,21 @@ services:
       - --log-file=stdout
       - --lt-cred-mech
       - --realm=${TURN_REALM:-rikkei-meet}
-      - --user=${INTERVIEW_TURN_USERNAME:-rikkei}:${INTERVIEW_TURN_CREDENTIAL:-rikkei_turn_secret}
+      - --user=${INTERVIEW_TURN_USERNAME:-rikkei}:${INTERVIEW_TURN_CREDENTIAL:?Set INTERVIEW_TURN_CREDENTIAL in .env.prod}
       - --listening-port=${TURN_PORT:-3478}
       - --min-port=${TURN_MIN_PORT:-49152}
       - --max-port=${TURN_MAX_PORT:-49252}
+      - --no-loopback-peers
+      - --no-multicast-peers
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
       - --denied-peer-ip=10.0.0.0-10.255.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --no-cli
     restart: unless-stopped
     deploy:

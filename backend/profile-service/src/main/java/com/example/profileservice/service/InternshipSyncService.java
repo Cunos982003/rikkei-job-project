@@ -166,7 +166,6 @@ public class InternshipSyncService {
                 jdbc.update(
                         "UPDATE internships SET status = 'COMPLETED', removed_at = NULL WHERE id = ? AND COALESCE(status, 'ACTIVE') = 'ACTIVE'",
                         iid);
-                deactivateMentorAssignments(userId, rowJobId, rowBatch);
             }
         }
     }
@@ -884,7 +883,7 @@ public class InternshipSyncService {
                         normalizedStatus, iid);
             }
 
-            if (uid != null && (isRemoved || "CLOSED".equals(normalizedStatus) || "COMPLETED".equals(normalizedStatus))) {
+            if (uid != null && isRemoved) {
                 deactivateMentorAssignments(uid, cmd.jobId(), rowBatch);
             }
         }

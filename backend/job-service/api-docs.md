@@ -76,11 +76,11 @@
 | `GET` | `/api/v1/internal-proposals/discussions` | `JWT: MENTOR, HR, STAFF, ADMIN` | query: `status` | Danh sách luồng trao đổi JD Nội bộ theo tài khoản hiện tại (Zalo-style hub) |
 | `GET` | `/api/v1/staff/internal-proposals` | `JWT: ADMIN, STAFF` | query: `status`, `source` | Danh sách toàn bộ JD / đề xuất thực tập nội bộ để Staff quản lý và phê duyệt |
 | `GET` | `/api/v1/internal-proposals/companies/{companyId}/hr-accounts` | `JWT: ADMIN, STAFF` | — | Danh sách tài khoản HR thuộc công ty để Staff chọn gửi đề xuất JD Nội bộ |
-| `GET` | `/api/v1/hr/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | Danh sách tài khoản HR thuộc công ty để Staff chọn gửi đề xuất JD Nội bộ |
-| `GET` | `/api/v1/internal-proposals/candidates/lookup` | `X-Internal-Service-Token` (Internal) | query: `keyword` | Danh sách Mentor hoạt động để HR assign vào JD nội bộ |
-| `GET` | `/api/v1/internal-proposals/candidates/eligibility` | `X-Internal-Service-Token` (Internal) | query: `batchId`, `jobId`, `keyword` | Tra cứu ứng viên để thêm vào đề xuất hoặc JD nội bộ |
-| `GET` | `/api/v1/internal-proposals/companies/active` | `X-Internal-Service-Token` (Internal) | — | Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất |
-| `GET` | `/api/v1/internal-proposals/ioc-batches` | `X-Internal-Service-Token` (Internal) | — | Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất |
+| `GET` | `/api/v1/hr/mentors` | JWT: HR, STAFF, ADMIN | query: `q` | Danh sách Mentor hoạt động để HR gán vào JD nội bộ |
+| `GET` | `/api/v1/internal-proposals/candidates/lookup` | JWT: MENTOR, HR, STAFF, ADMIN | query: `keyword` | Tra cứu ứng viên để thêm vào đề xuất / JD nội bộ (`ROLE_HR` bị ẩn email và không tra cứu qua email) |
+| `GET` | `/api/v1/internal-proposals/candidates/eligibility` | JWT: MENTOR, HR, STAFF, ADMIN | query: `batchId`, `jobId`, `keyword` | Tra cứu điều kiện tham gia IOC (`ROLE_HR` chỉ nhận tên, lớp và cờ `eligible = true/false`; ẩn email, lý do kỷ luật và công ty thực tập khác) |
+| `GET` | `/api/v1/internal-proposals/companies/active` | JWT: MENTOR, HR, STAFF, ADMIN | — | Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất |
+| `GET` | `/api/v1/internal-proposals/ioc-batches` | JWT: MENTOR, HR, STAFF, ADMIN | — | Danh sách đợt thực tập IOC hiện hành |
 
 ### 6. `CandidateInvitationController`
 

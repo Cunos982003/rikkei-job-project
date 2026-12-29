@@ -21,7 +21,13 @@ public interface JobEnrolledCandidateRepository extends JpaRepository<JobEnrolle
 
     List<JobEnrolledCandidate> findByJobIdInAndStatus(Collection<UUID> jobIds, String status);
 
+    List<JobEnrolledCandidate> findByJobIdInAndStatusIn(Collection<UUID> jobIds, Collection<String> statuses);
+
+    List<JobEnrolledCandidate> findByJobIdAndStatusInOrderByEnrolledAtAsc(UUID jobId, Collection<String> statuses);
+
     List<JobEnrolledCandidate> findByUserIdAndStatus(UUID userId, String status);
+
+    List<JobEnrolledCandidate> findByUserIdAndStatusIn(UUID userId, Collection<String> statuses);
 
     List<JobEnrolledCandidate> findByUserIdInAndStatus(Collection<UUID> userIds, String status);
 

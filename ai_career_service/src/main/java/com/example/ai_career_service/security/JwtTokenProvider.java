@@ -46,9 +46,22 @@ public class JwtTokenProvider {
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
+            if (claims.getExpiration() == null) {
+                return false;
+            }
             String tokenUse = claims.get("tokenUse", String.class);
+            if (StringUtils.hasText(tokenUse) && !"access".equalsIgnoreCase(tokenUse.trim())) {
+                return false;
+            }
             String tokenType = claims.get("type", String.class);
-            if ("refresh".equalsIgnoreCase(tokenUse) || "grafana-sso".equalsIgnoreCase(tokenType)) {
+            if (StringUtils.hasText(tokenType) && !"access".equalsIgnoreCase(tokenType.trim())) {
+                return false;
+            }
+            Object mustChangeObj = claims.get("mustChangePassword");
+            if (mustChangeObj instanceof Boolean b && b) {
+                return false;
+            }
+            if (mustChangeObj instanceof String s && Boolean.parseBoolean(s.trim())) {
                 return false;
             }
             return true;

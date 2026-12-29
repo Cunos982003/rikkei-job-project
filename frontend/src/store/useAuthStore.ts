@@ -175,6 +175,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       accessToken: token,
       isAuthenticated: true,
       isLoading: false,
+      skipNextRedirectFrom: false,
     });
   },
 

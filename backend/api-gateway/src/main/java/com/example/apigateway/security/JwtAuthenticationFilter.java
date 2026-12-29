@@ -76,12 +76,16 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                     throw new IllegalArgumentException("JWT expiration is missing");
                 }
                 String tokenType = claims.get("type", String.class);
-                if (MonitoringAuthController.GRAFANA_SSO_TOKEN_TYPE.equals(tokenType)
-                        && !isMonitoringEndpoint(request)) {
-                    throw new IllegalArgumentException("Grafana SSO token cannot be used outside monitoring endpoints");
+                if (tokenType != null && !tokenType.isBlank()) {
+                    boolean allowedGrafanaSso = MonitoringAuthController.GRAFANA_SSO_TOKEN_TYPE.equals(tokenType)
+                            && isMonitoringEndpoint(request);
+                    if (!allowedGrafanaSso && !"access".equalsIgnoreCase(tokenType.trim())) {
+                        throw new IllegalArgumentException("Scoped token type is not allowed for general API access");
+                    }
                 }
-                if ("refresh".equals(claims.get("tokenUse", String.class))) {
-                    throw new IllegalArgumentException("Refresh token cannot be used as Bearer access token");
+                String tokenUse = claims.get("tokenUse", String.class);
+                if (tokenUse != null && !tokenUse.isBlank() && !"access".equalsIgnoreCase(tokenUse.trim())) {
+                    throw new IllegalArgumentException("Non-access tokenUse cannot be used as Bearer access token");
                 }
                 String userId = claims.get("userId", String.class);
                 if (userId == null || userId.isBlank()) {

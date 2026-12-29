@@ -167,7 +167,9 @@ export function AppRoutes() {
                 )}
 
                 <Route element={<ProtectedRoute />}>
-                    <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
+                    <Route element={<RoleGuard allowedRoles={["CANDIDATE", "HR"]} />}>
+                        <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
+                    </Route>
                     <Route element={<MainLayout />}>
                         <Route path="/" element={<RootRedirect />} />
                         <Route path="/profile" element={<RootRedirect />} />

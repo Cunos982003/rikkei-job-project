@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,8 +25,12 @@ function LoginPageSpy() {
 }
 
 function renderWithRouter(initialEntry = "/admin/skills") {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/login" element={<LoginPageSpy />} />
         <Route
@@ -38,6 +43,7 @@ function renderWithRouter(initialEntry = "/admin/skills") {
         />
       </Routes>
     </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -132,5 +138,18 @@ describe("ProtectedRoute", () => {
     renderWithRouter();
 
     expect(screen.getByText("Protected Content")).toBeInTheDocument();
+  });
+
+  it("blocks protected children and shows ForceChangePasswordModal when mustChangePassword is true", () => {
+    useAuthStore.setState({
+      isAuthenticated: true,
+      accessToken: "jwt-token-123",
+      user: { ...sampleUser, mustChangePassword: true },
+    });
+
+    renderWithRouter();
+
+    expect(screen.getByText("Thiết lập mật khẩu lần đầu")).toBeInTheDocument();
+    expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
   });
 });
