@@ -51,6 +51,7 @@
 | `GET` | `/api/v1/recruitments/internal/ioc-batches` | `X-Internal-Service-Token` (Internal) | query: `includeClosed` | Lấy IOC đợt thực tập IOC (nội bộ) |
 | `GET` | `/api/v1/recruitments/internal/candidates/{userId}/active-internship` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên đang hoạt động thực tập IOC (nội bộ) |
 | `POST` | `/api/v1/recruitments/internal/candidates/active-internships/check` | `X-Internal-Service-Token` (Internal) | JSON body | Kiểm tra ứng viên đang hoạt động thực tập IOC (nội bộ) |
+| `POST` | `/api/v1/recruitments/internal/jobs/{jobId}/notify-closed` | `X-Internal-Service-Token` (Internal) | JSON body (`jobTitle`, `reason`) | Thông báo in-app tới toàn bộ ứng viên đang có đơn chưa kết thúc khi JD đóng (`CLOSED`) |
 
 ### 6. `InternalMentorRoundController`
 

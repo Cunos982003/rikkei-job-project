@@ -160,6 +160,7 @@
 | `POST` | `/` | `X-Internal-Service-Token` (Internal) | JSON body | Đóng tin tuyển dụng nội bộ (Internal) |
 | `POST` | `/` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa doanh nghiệp nội bộ (Internal) |
 | `GET` | `/api/v1/jobs/internal/{id}` / `/jobs/internal/{id}` | `X-Internal-Service-Token` (Internal) | — | Lấy chi tiết tin tuyển dụng nội bộ (không ghi `job_views`, trả đủ `hrEmails`) |
+| `POST` | `/api/v1/jobs/internal/statuses` / `/jobs/internal/statuses` | `X-Internal-Service-Token` (Internal) | JSON body (`List<UUID>`) | Lấy map trạng thái (`APPROVED`/`EXPIRED`/`CLOSED`...) theo danh sách Job ID (nội bộ) |
 | `POST` | `/api/v1/jobs/internal/companies/names` / `/jobs/internal/companies/names` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy tên doanh nghiệp theo danh sách ID (nội bộ) |
 | `GET` | `/api/v1/jobs/internal/companies/{id}/status` / `/jobs/internal/companies/{id}/status` | `X-Internal-Service-Token` (Internal) | — | Kiểm tra trạng thái hoạt động/khóa của doanh nghiệp (nội bộ) |
 | `GET` | `/api/v1/companies/me/jobs` / `/companies/me/jobs` | JWT: HR | query: `status`, `visibility`, `level`, `type`, `q`, `sort`, `page`, `size` | Danh sách tin tuyển dụng của công ty tôi (tìm kiếm, lọc, sắp xếp) |

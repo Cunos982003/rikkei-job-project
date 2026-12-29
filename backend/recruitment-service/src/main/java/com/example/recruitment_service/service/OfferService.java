@@ -434,78 +434,104 @@ public class OfferService {
         return outcome.response();
     }
 
-    @Transactional
     public OfferResponse declineOffer(UUID offerId, DeclineOfferRequest request, UserPrincipal candidate) {
         if (request == null || !StringUtils.hasText(request.reason())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Lý do từ chối offer là bắt buộc", "REASON_REQUIRED");
         }
-        Offer offer = offerRepository.findByIdAndCandidateId(offerId, candidate.id())
+        Offer precheckOffer = offerRepository.findByIdAndCandidateId(offerId, candidate.id())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offer not found"));
 
-        Instant now = clock.instant();
-        if (offer.getStatus() == OfferStatus.EXPIRED || !offer.getResponseDeadline().isAfter(now)) {
+        Instant precheckNow = clock.instant();
+        if (precheckOffer.getStatus() == OfferStatus.EXPIRED || !precheckOffer.getResponseDeadline().isAfter(precheckNow)) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "Offer đã quá hạn phản hồi",
                     "OFFER_EXPIRED");
         }
-        if (offer.getStatus() != OfferStatus.SENT) {
+        if (precheckOffer.getStatus() != OfferStatus.SENT) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "Offer không còn ở trạng thái chờ phản hồi (SENT)",
                     "OFFER_ALREADY_RESPONDED");
         }
-
-        Recruitment recruitment = offer.getRecruitment();
-        if (recruitment == null || recruitment.getStatus() != RecruitmentStatus.OFFER) {
+        Recruitment precheckRecruitment = precheckOffer.getRecruitment();
+        if (precheckRecruitment == null || precheckRecruitment.getStatus() != RecruitmentStatus.OFFER) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "Đơn ứng tuyển không ở trạng thái OFFER",
                     "INVALID_APPLICATION_STATUS");
         }
-        if (recruitment.getJob_id() != null && jobServiceClient != null) {
+        if (precheckRecruitment.getJob_id() != null && jobServiceClient != null) {
+            JobServiceClient.JobDetails job = null;
             try {
-                JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(recruitment.getJob_id());
-                JobServiceClient.ensureJobNotClosed(job);
+                job = jobServiceClient.getJobInternal(precheckRecruitment.getJob_id());
             } catch (ApiException ex) {
-                if ("JOB_CLOSED".equals(ex.getCode())) {
+                if (ex.getStatus() != HttpStatus.NOT_FOUND && ex.getStatus() != HttpStatus.SERVICE_UNAVAILABLE) {
                     throw ex;
                 }
             }
+            JobServiceClient.ensureJobNotClosed(job);
         }
 
         String trimmedReason = request.reason().trim();
-        OfferStatus previousOfferStatus = offer.getStatus();
-        offer.setStatus(OfferStatus.DECLINED);
-        offer.setRespondedAt(now);
-        offer.setDeclineReason(trimmedReason);
-        Offer savedOffer = offerRepository.save(offer);
-        if (offerMetricsService != null) {
-            offerMetricsService.recordStatusTransition(
-                    savedOffer.getId(),
-                    recruitment.getId(),
-                    previousOfferStatus,
-                    OfferStatus.DECLINED);
-        }
+        record DeclineOutcome(Recruitment recruitment, Offer offer, OfferResponse response) {}
+        DeclineOutcome outcome = runInTx(() -> {
+            Offer offer = offerRepository.findByIdAndCandidateId(offerId, candidate.id())
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offer not found"));
+            Instant now = clock.instant();
+            if (offer.getStatus() == OfferStatus.EXPIRED || !offer.getResponseDeadline().isAfter(now)) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Offer đã quá hạn phản hồi",
+                        "OFFER_EXPIRED");
+            }
+            if (offer.getStatus() != OfferStatus.SENT) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Offer không còn ở trạng thái chờ phản hồi (SENT)",
+                        "OFFER_ALREADY_RESPONDED");
+            }
+            Recruitment recruitment = offer.getRecruitment();
+            if (recruitment == null || recruitment.getStatus() != RecruitmentStatus.OFFER) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Đơn ứng tuyển không ở trạng thái OFFER",
+                        "INVALID_APPLICATION_STATUS");
+            }
 
-        RecruitmentStatus previousStatus = recruitment.getStatus();
-        recruitment.setStatus(RecruitmentStatus.REJECTED);
-        Recruitment savedRecruitment = recruitmentRepository.save(recruitment);
-        recordStatus(savedRecruitment, candidate.id(), previousStatus, "Ứng viên từ chối offer: " + trimmedReason);
+            OfferStatus previousOfferStatus = offer.getStatus();
+            offer.setStatus(OfferStatus.DECLINED);
+            offer.setRespondedAt(now);
+            offer.setDeclineReason(trimmedReason);
+            Offer savedOffer = offerRepository.save(offer);
+            if (offerMetricsService != null) {
+                offerMetricsService.recordStatusTransition(
+                        savedOffer.getId(),
+                        recruitment.getId(),
+                        previousOfferStatus,
+                        OfferStatus.DECLINED);
+            }
 
-        eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
-                savedRecruitment.getId(),
-                savedRecruitment.getCompany_id(),
-                savedRecruitment.getUser_id(),
-                savedRecruitment.getCandidate_email(),
-                previousStatus,
-                RecruitmentStatus.REJECTED,
-                true,
-                true));
+            RecruitmentStatus previousStatus = recruitment.getStatus();
+            recruitment.setStatus(RecruitmentStatus.REJECTED);
+            Recruitment savedRecruitment = recruitmentRepository.save(recruitment);
+            recordStatus(savedRecruitment, candidate.id(), previousStatus, "Ứng viên từ chối offer: " + trimmedReason);
 
-        runAfterCommit(() -> notifyHrOfferStatusChanged(savedRecruitment, savedOffer, "DECLINED", trimmedReason));
+            eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
+                    savedRecruitment.getId(),
+                    savedRecruitment.getCompany_id(),
+                    savedRecruitment.getUser_id(),
+                    savedRecruitment.getCandidate_email(),
+                    previousStatus,
+                    RecruitmentStatus.REJECTED,
+                    true,
+                    true));
 
-        return OfferResponse.from(savedOffer);
+            return new DeclineOutcome(savedRecruitment, savedOffer, OfferResponse.from(savedOffer));
+        });
+
+        notifyHrOfferStatusChanged(outcome.recruitment(), outcome.offer(), "DECLINED", trimmedReason);
+        return outcome.response();
     }
 
     public EmploymentRecordResponse confirmOnboard(

@@ -666,7 +666,6 @@ class RecruitmentServiceTest {
     }
 
     @Test
-    @Test
     void transition_offerToHired_blocksInternshipWhenCandidateHasActiveInternship() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.OFFER);
         recruitment.setCompany_id(COMPANY_ID);

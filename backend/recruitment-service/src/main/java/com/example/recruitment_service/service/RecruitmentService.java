@@ -479,26 +479,38 @@ public class RecruitmentService {
         }
     }
 
-    @Transactional
     public RecruitmentSummary withdraw(
             UUID recruitmentId,
             String reason,
             UserPrincipal candidate) {
-        Recruitment recruitment = getOwnedRecruitment(recruitmentId, candidate.id());
-        if (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
-                || recruitment.getStatus() == RecruitmentStatus.REJECTED
-                || recruitment.getStatus() == RecruitmentStatus.HIRED
-                || recruitment.getStatus() == RecruitmentStatus.OFFER) {
+        Recruitment precheck = getOwnedRecruitment(recruitmentId, candidate.id());
+        if (precheck.getStatus() == RecruitmentStatus.WITHDRAWN
+                || precheck.getStatus() == RecruitmentStatus.REJECTED
+                || precheck.getStatus() == RecruitmentStatus.HIRED
+                || precheck.getStatus() == RecruitmentStatus.OFFER) {
             throw new ApiException(HttpStatus.CONFLICT, "This recruitment can no longer be withdrawn");
         }
-        if (!StringUtils.hasText(recruitment.getCandidate_email())) {
+        if (!StringUtils.hasText(precheck.getCandidate_email())) {
             throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before withdrawing");
         }
-        JobServiceClient.ensureJobNotClosed(fetchJobSafely(recruitment.getJob_id()));
+        JobServiceClient.ensureJobNotClosed(fetchJobSafely(precheck.getJob_id()));
 
-        Recruitment saved = transitionStatus(
-                recruitment, candidate.id(), RecruitmentStatus.WITHDRAWN, reason.trim());
-        cancelOpenInterviewsForRecruitment(saved.getId(), "Ứng viên đã rút đơn ứng tuyển");
+        Recruitment saved = runInTx(() -> {
+            Recruitment recruitment = getOwnedRecruitment(recruitmentId, candidate.id());
+            if (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
+                    || recruitment.getStatus() == RecruitmentStatus.REJECTED
+                    || recruitment.getStatus() == RecruitmentStatus.HIRED
+                    || recruitment.getStatus() == RecruitmentStatus.OFFER) {
+                throw new ApiException(HttpStatus.CONFLICT, "This recruitment can no longer be withdrawn");
+            }
+            if (!StringUtils.hasText(recruitment.getCandidate_email())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before withdrawing");
+            }
+            Recruitment updated = transitionStatus(
+                    recruitment, candidate.id(), RecruitmentStatus.WITHDRAWN, reason.trim());
+            cancelOpenInterviewsForRecruitment(updated.getId(), "Ứng viên đã rút đơn ứng tuyển");
+            return updated;
+        });
         return RecruitmentSummary.from(saved);
     }
 
