@@ -26,6 +26,7 @@ import org.springframework.web.client.RestClient;
 public class CandidateContextService {
 
     private static final long NAME_CACHE_TTL_NANOS = TimeUnit.SECONDS.toNanos(60);
+    private static final int NAME_CACHE_MAX_SIZE = 2000;
 
     private final RestClient profileClient;
     private final RestClient assessmentClient;
@@ -90,7 +91,7 @@ public class CandidateContextService {
                 if (rawName != null) {
                     String name = String.valueOf(rawName).trim();
                     if (!name.isBlank() && !"null".equalsIgnoreCase(name)) {
-                        fullNameCache.put(userId, new CachedName(name, now + NAME_CACHE_TTL_NANOS));
+                        cacheFullName(userId, name, now + NAME_CACHE_TTL_NANOS);
                         return Optional.of(name);
                     }
                 }
@@ -121,10 +122,10 @@ public class CandidateContextService {
                 if (rawName != null) {
                     String name = String.valueOf(rawName).trim();
                     if (!name.isBlank() && !"null".equalsIgnoreCase(name)) {
-                        fullNameCache.put(userId, new CachedName(name, System.nanoTime() + NAME_CACHE_TTL_NANOS));
+                        cacheFullName(userId, name, System.nanoTime() + NAME_CACHE_TTL_NANOS);
                     }
                 }
-                appendIfPresent(summary, "Họ tên", data.get("fullName"));
+                // F-05: Không chèn Họ tên thật vào profile summary gửi tới LLM
                 appendIfPresent(summary, "Chức danh / Mục tiêu", data.get("headline"));
                 appendIfPresent(summary, "Tóm tắt", data.get("summary"));
                 appendIfPresent(summary, "Chương trình đào tạo", data.get("program"));
@@ -176,6 +177,23 @@ public class CandidateContextService {
             return "Chưa có dữ liệu hồ sơ năng lực chi tiết (ứng viên mới hoặc đang cập nhật kỹ năng).";
         }
         return summary.toString().trim();
+    }
+
+    public void evictFullNameCache(UUID userId) {
+        if (userId != null) {
+            fullNameCache.remove(userId);
+        }
+    }
+
+    private void cacheFullName(UUID userId, String name, long expiresAtNanos) {
+        if (fullNameCache.size() >= NAME_CACHE_MAX_SIZE) {
+            long now = System.nanoTime();
+            fullNameCache.entrySet().removeIf(entry -> entry.getValue().expiresAtNanos() <= now);
+            if (fullNameCache.size() >= NAME_CACHE_MAX_SIZE) {
+                fullNameCache.clear();
+            }
+        }
+        fullNameCache.put(userId, new CachedName(name, expiresAtNanos));
     }
 
     private void appendIfPresent(StringBuilder sb, String label, Object value) {

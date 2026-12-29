@@ -1427,7 +1427,7 @@ Ref: learning_db.course_skill_map.course_id > learning_db.courses.id
 Ref: learning_db.learning_path_steps.path_id > learning_db.learning_paths.id
 
 // -----------------------------------------------------------------------------
-// ai_db (ai_career_service :8090) — 10 tables, 3 FKs
+// ai_db (ai_career_service :8090) — 11 tables, 3 FKs
 // -----------------------------------------------------------------------------
 TableGroup ai_db [color: #9333EA] {
   ai_db.job_recommendations
@@ -1438,6 +1438,7 @@ TableGroup ai_db [color: #9333EA] {
   ai_db.ai_usage
   ai_db.ai_drafts
   ai_db.ai_draft_usage
+  ai_db.ai_practice_usage
   ai_db.ai_config
   ai_db.ai_logs
 }
@@ -1518,6 +1519,12 @@ Table ai_db.ai_drafts {
 }
 
 Table ai_db.ai_draft_usage {
+  user_id uuid [pk]
+  date date [pk]
+  count int [not null]
+}
+
+Table ai_db.ai_practice_usage {
   user_id uuid [pk]
   date date [pk]
   count int [not null]

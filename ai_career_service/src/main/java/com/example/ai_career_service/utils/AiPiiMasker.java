@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import java.text.Normalizer;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -142,18 +144,24 @@ public final class AiPiiMasker {
         if (key == null) {
             return null;
         }
-        String normalized = key.replaceAll("[_-]", "").toLowerCase(java.util.Locale.ROOT);
+        String deaccented = Normalizer.normalize(key, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D');
+        String normalized = deaccented.replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT);
         return switch (normalized) {
             case "dob", "dateofbirth", "birthday", "ngaysinh" -> "[DOB]";
             case "gender", "sex", "gioitinh" -> "[GENDER]";
             case "studentid", "lmsuserid", "mssv", "mahocvien", "masinhvien" -> "[STUDENT_ID]";
             case "bankaccount", "accountnumber", "accountno", "stk", "sotaikhoan" -> "[BANK_ACCOUNT]";
-            case "email" -> "[EMAIL]";
-            case "phone", "phonenumber", "sdt", "sodienthoai" -> "[PHONE]";
-            case "cccd", "cmnd", "nationalid" -> "[ID]";
-            case "passport", "hochieu" -> "[PASSPORT]";
+            case "email", "mail" -> "[EMAIL]";
+            case "phone", "phonenumber", "sdt", "sodienthoai", "mobile", "tel" -> "[PHONE]";
+            case "cccd", "cmnd", "nationalid", "socccd", "socmnd" -> "[ID]";
+            case "passport", "hochieu", "sohochieu" -> "[PASSPORT]";
             case "taxid", "mst", "masothue" -> "[TAX_ID]";
-            case "password", "passwd", "pwd" -> "[PASSWORD]";
+            case "password", "passwd", "pwd", "matkhau" -> "[PASSWORD]";
+            case "fullname", "hoten", "candidatename" -> CANDIDATE_NAME_PLACEHOLDER;
+            case "address", "diachi", "streetaddress" -> "[ADDRESS_DETAIL]";
             default -> null;
         };
     }
@@ -173,7 +181,24 @@ public final class AiPiiMasker {
                 ? CANDIDATE_NAME_PLACEHOLDER
                 : placeholder;
         Pattern namePattern = Pattern.compile(Pattern.quote(trimmedName), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-        return namePattern.matcher(input).replaceAll(Matcher.quoteReplacement(effectivePlaceholder));
+        String replaced = namePattern.matcher(input).replaceAll(Matcher.quoteReplacement(effectivePlaceholder));
+
+        // Also match accent-stripped form (e.g., "Nguyen Van An" when fullName is "Nguyễn Văn An")
+        String unaccentedName = stripAccents(trimmedName);
+        if (!unaccentedName.equalsIgnoreCase(trimmedName) && unaccentedName.length() >= 3) {
+            Pattern unaccentedPattern = Pattern.compile(
+                    "(?<!\\p{L})" + Pattern.quote(unaccentedName) + "(?!\\p{L})",
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            replaced = unaccentedPattern.matcher(replaced).replaceAll(Matcher.quoteReplacement(effectivePlaceholder));
+        }
+        return replaced;
+    }
+
+    private static String stripAccents(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D');
     }
 
     /**

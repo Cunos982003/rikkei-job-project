@@ -27,16 +27,17 @@ Mọi tính năng AI (gợi ý việc làm, viết/review CV, luyện phỏng v�
 
 ```mermaid
 flowchart LR
-    A["1. Xác thực JWT\n(đúng user đang đăng nhập)"] --> B["2. Kiểm tra Quota ngày\n(ai_usage / ai_draft_usage)"]
+    A["1. Xác thực JWT\n(đúng user đang đăng nhập)"] --> B["2. Kiểm tra Quota ngày\n(ai_usage / ai_draft_usage / ai_practice_usage)"]
     B --> C["3. Tải dữ liệu nội bộ\n(profile, assessment, job)"]
     C --> D["4. Che PII\n(AiPiiMasker)"]
     D --> E["5. Gọi AIProvider\n(timeout + metric ai.request)"]
     E --> F["6. Lưu kết quả & ai_logs\n(đã che PII, TTL 90 ngày)"]
 ```
 
-1. **Phạm vi dữ liệu người dùng**: Chỉ truy vấn hồ sơ/CV/kỹ năng của **chính `userId` trong JWT** (`HttpRecommendationDataSource`, `HttpAIDraftDataSource`); tuyệt đối không truy xuất chéo dữ liệu ứng viên khác.
-2. **Che PII (`AiPiiMasker`)**: Loại bỏ/ẩn Email, Số điện thoại, mã định danh trước khi đưa vào prompt gửi ra LLM ngoài và trước khi lưu vào `ai_logs`.
-3. **Đo lường độ trễ & lỗi**: Gắn Micrometer timer `ai.request` với histogram percentiles (`p50`, `p95`, `p99`) đẩy về Prometheus/Grafana.
+1. **Phạm vi dữ liệu & Tách biệt ngữ cảnh**: Chỉ truy vấn hồ sơ/CV/kỹ năng của **chính `userId` trong JWT** (`HttpRecommendationDataSource`, `HttpAIDraftDataSource`); tuyệt đối không truy xuất chéo dữ liệu ứng viên khác. Hội thoại nhiều lượt gửi theo cấu trúc `ChatTurn` (`executeMessages`), dữ liệu không tin cậy từ hồ sơ/JD/bài trả lời được bọc delimiter (`<UNTRUSTED_PROFILE_DATA>`, `<UNTRUSTED_JD_DATA>`, `<CANDIDATE_ANSWER>`), và `AIDraftService` tách riêng `candidateEvidenceSnapshot` (loại bỏ `targetJobTitle`/`jobSkills`) làm nguồn đối chiếu chống bịa đặt.
+2. **Che PII (`AiPiiMasker`) & Khóa model**: `CandidateContextService.buildProfileSummary` không đưa `Họ tên` thật vào prompt; `AiPiiMasker` chuẩn hóa Unicode NFD (che tên có dấu/không dấu, các khóa JSON tiếng Việt nhạy cảm, email, SĐT, mã định danh) trước khi gửi LLM, trước khi lưu `ai_logs` và trước khi ghi log lỗi retry. Tên model Gemini chỉ chấp nhận `^[a-zA-Z0-9._-]+$` (chặn path traversal), và `JwtTokenProvider` bắt buộc `JWT_SECRET >= 32 bytes`.
+3. **Quota nguyên tử & Cô lập Executor**: Các bảng đếm quota ngày (`ai_usage`, `ai_draft_usage`, `ai_practice_usage` bất biến ngay cả khi xóa phiên luyện PV) dùng `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < :limit` trên PostgreSQL; SSE chat dùng pool `aiChatExecutor` (giới hạn luồng đồng thời theo `userId`), tách biệt khỏi `aiRecommendationExecutor` của gợi ý việc làm.
+4. **Đo lường độ trễ & lỗi**: Gắn Micrometer timer `ai.request` với histogram percentiles (`p50`, `p95`, `p99`) đẩy về Prometheus/Grafana.
 
 ---
 
