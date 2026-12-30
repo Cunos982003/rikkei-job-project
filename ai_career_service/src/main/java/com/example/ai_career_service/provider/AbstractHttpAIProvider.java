@@ -90,6 +90,11 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             HttpRequest request = requestSupplier.get();
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 503) {
+                LOG.warn("AI provider returned HTTP 503 (high demand); retrying once after brief backoff");
+                Thread.sleep(300L);
+                response = httpClient.send(requestSupplier.get(), HttpResponse.BodyHandlers.ofString());
+            }
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("AI provider returned HTTP " + response.statusCode() + ": " + response.body());
             }
