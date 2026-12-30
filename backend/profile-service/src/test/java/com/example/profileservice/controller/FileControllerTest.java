@@ -112,6 +112,14 @@ class FileControllerTest {
                     url VARCHAR(500) NOT NULL
                 )
                 """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS cvs (
+                    id UUID PRIMARY KEY,
+                    user_id UUID NOT NULL,
+                    is_public BOOLEAN NOT NULL DEFAULT FALSE,
+                    header_json VARCHAR(4000)
+                )
+                """);
         return jdbc;
     }
 
@@ -168,7 +176,9 @@ class FileControllerTest {
         String body = mockMvc.perform(multipart("/api/v1/files").file(file))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        String storedName = body.replaceAll(".*\"/api/v1/files/([^\"]+)\".*", "$1");
+        String rawUrl = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(body).path("data").path("url").asText();
+        String storedName = rawUrl.replaceFirst("^/api/v1/files/", "");
         String signedUrl = signedFileUrlService.createSignedUrl(storedName, 300);
 
         mockMvc.perform(get(signedUrl))
@@ -207,7 +217,9 @@ class FileControllerTest {
         String body = mockMvc.perform(multipart("/api/v1/files").file(file))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        String storedName = body.replaceAll(".*\"/api/v1/files/([^\"]+)\".*", "$1");
+        String rawUrl = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(body).path("data").path("url").asText();
+        String storedName = rawUrl.replaceFirst("^/api/v1/files/", "");
 
         mockMvc.perform(get("/api/v1/files/" + storedName))
                 .andExpect(status().isForbidden());
@@ -373,5 +385,85 @@ class FileControllerTest {
                         .header("X-User-Role", "CANDIDATE"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.url").value(org.hamcrest.Matchers.containsString("sig=")));
+    }
+
+    @Test
+    void post_files_returns_signed_url_alongside_clean_url_for_immediate_preview() throws Exception {
+        String storedName = "preview-" + UUID.randomUUID() + ".png";
+        when(minioFileUploadService.store(any(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn("/api/v1/files/minio/" + storedName);
+        when(minioFileUploadService.getObject("/files/" + storedName))
+                .thenReturn(new ByteArrayInputStream(pngBytes()));
+
+        MockMultipartFile file = new MockMultipartFile("file", "avatar.png", "image/png", pngBytes());
+        String responseJson = mockMvc.perform(multipart("/api/v1/files").file(file).param("category", "avatar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value("/api/v1/files/minio/" + storedName))
+                .andExpect(jsonPath("$.data.signedUrl").value(org.hamcrest.Matchers.containsString("sig=")))
+                .andReturn().getResponse().getContentAsString();
+
+        String signedUrl = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(responseJson).path("data").path("signedUrl").asText();
+
+        JdbcTemplate jdbc = createH2ProfileJdbcTemplate();
+        CandidateProfileRepository profileRepo = mock(CandidateProfileRepository.class);
+        MockMvc securedMvc = buildMvcWithDb(jdbc, profileRepo);
+        securedMvc.perform(get(signedUrl))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG));
+    }
+
+    @Test
+    void cv_custom_avatar_in_header_json_allows_owner_sign_and_public_cv_but_blocks_strangers() throws Exception {
+        JdbcTemplate jdbc = createH2ProfileJdbcTemplate();
+        CandidateProfileRepository profileRepo = mock(CandidateProfileRepository.class);
+        UUID privateOwnerId = UUID.randomUUID();
+        UUID publicOwnerId = UUID.randomUUID();
+        UUID strangerId = UUID.randomUUID();
+        String privateCvAvatar = "cv-priv-" + UUID.randomUUID() + ".png";
+        String publicCvAvatar = "cv-pub-" + UUID.randomUUID() + ".png";
+        String publicProfileAvatar = "prof-pub-" + UUID.randomUUID() + ".png";
+
+        when(profileRepo.findByUserId(privateOwnerId)).thenReturn(Optional.of(
+                CandidateProfile.builder().userId(privateOwnerId).visibility(Visibility.PRIVATE).build()));
+        when(profileRepo.findByUserId(publicOwnerId)).thenReturn(Optional.of(
+                CandidateProfile.builder().userId(publicOwnerId).visibility(Visibility.PUBLIC).build()));
+
+        jdbc.update("INSERT INTO candidate_profiles (user_id, avatar_url, visibility) VALUES (?, ?, ?)",
+                privateOwnerId, null, "PRIVATE");
+        jdbc.update("INSERT INTO candidate_profiles (user_id, avatar_url, visibility) VALUES (?, ?, ?)",
+                publicOwnerId, "/api/v1/files/minio/" + publicProfileAvatar, "PUBLIC");
+        jdbc.update("INSERT INTO cvs (id, user_id, is_public, header_json) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), privateOwnerId, false, "{\"avatarUrl\":\"/api/v1/files/minio/" + privateCvAvatar + "\"}");
+        jdbc.update("INSERT INTO cvs (id, user_id, is_public, header_json) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), publicOwnerId, true, "{\"avatarUrl\":\"/api/v1/files/minio/" + publicCvAvatar + "\"}");
+
+        when(minioFileUploadService.getObject("/files/" + privateCvAvatar)).thenReturn(new ByteArrayInputStream(pngBytes()));
+        when(minioFileUploadService.getObject("/files/" + publicCvAvatar)).thenReturn(new ByteArrayInputStream(pngBytes()));
+        when(minioFileUploadService.getObject("/files/" + publicProfileAvatar)).thenReturn(new ByteArrayInputStream(pngBytes()));
+
+        MockMvc securedMvc = buildMvcWithDb(jdbc, profileRepo);
+
+        // Private CV custom avatar: anonymous and stranger -> 403; owner -> sign + 200
+        securedMvc.perform(get("/api/v1/files/minio/" + privateCvAvatar)).andExpect(status().isForbidden());
+        securedMvc.perform(get("/api/v1/files/minio/" + privateCvAvatar)
+                        .header("X-User-Id", strangerId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isForbidden());
+
+        String signJson = securedMvc.perform(get("/api/v1/files/sign")
+                        .param("path", "/api/v1/files/minio/" + privateCvAvatar)
+                        .header("X-User-Id", privateOwnerId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value(org.hamcrest.Matchers.containsString("sig=")))
+                .andReturn().getResponse().getContentAsString();
+        String signedCvAvatarUrl = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(signJson).path("data").path("url").asText();
+        securedMvc.perform(get(signedCvAvatarUrl)).andExpect(status().isOk());
+
+        // PUBLIC profile avatar & PUBLIC CV avatar: anonymous <img> GET -> 200
+        securedMvc.perform(get("/api/v1/files/minio/" + publicProfileAvatar)).andExpect(status().isOk());
+        securedMvc.perform(get("/api/v1/files/minio/" + publicCvAvatar)).andExpect(status().isOk());
     }
 }

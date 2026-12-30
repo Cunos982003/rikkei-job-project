@@ -1,8 +1,8 @@
 import { useState, useCallback, useEffect } from "react";
 import { Upload, X, Check, Loader2 } from "lucide-react";
 import { cn } from "../../utils/cn";
-import { resolveAssetUrl } from "../../api/client";
 import { profileApi, updateCV } from "../../api/endpoints/profile.api";
+import { registerSignedFileUrl, useSignedFileUrl } from "../../hooks/useSignedFileUrl";
 import { toast } from "sonner";
 import { shouldToastInCatch } from "@/utils/jobSafety";
 
@@ -105,7 +105,7 @@ export function CVAvatarEditor({
   }, [cvId, isUsingCustomAvatar, currentAvatarUrl]);
 
   const isProfileAvatarActive = !isUsingCustomAvatar && Boolean(currentAvatarUrl);
-  const currentAvatarSrc = currentAvatarUrl ? resolveAssetUrl(currentAvatarUrl) : "";
+  const currentAvatarSrc = useSignedFileUrl(currentAvatarUrl);
   const initials = getInitials(fullName);
 
   const handleUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -158,6 +158,7 @@ export function CVAvatarEditor({
       const res = await profileApi.uploadFile(uploadTarget, "avatar");
       const uploadedUrl = res.data?.url;
       if (uploadedUrl) {
+        registerSignedFileUrl(uploadedUrl, res.data?.signedUrl);
         if (cvId) {
           // Save avatar override on this CV only so Thông tin cá nhân avatar stays intact
           await updateCV(cvId, { headerOverride: { avatarUrl: uploadedUrl } });
