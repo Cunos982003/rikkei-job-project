@@ -78,7 +78,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
         } else if (hasValidInternalToken) {
             String headerUserId = request.getHeader("X-User-Id");
-            resolvedUserId = StringUtils.hasText(headerUserId) ? headerUserId.trim() : "internal-service";
+            resolvedUserId = StringUtils.hasText(headerUserId) ? headerUserId.trim() : null;
             String headerRole = request.getHeader("X-User-Role");
             if (StringUtils.hasText(headerRole)) {
                 String upper = headerRole.trim().toUpperCase(Locale.ROOT);
@@ -96,7 +96,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authorities.add(new SimpleGrantedAuthority(resolvedRole));
             }
             authorities.add(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"));
-            var authentication = new UsernamePasswordAuthenticationToken(resolvedUserId, null, authorities);
+            String principalUserId = resolvedUserId != null ? resolvedUserId : "internal-service";
+            var authentication = new UsernamePasswordAuthenticationToken(principalUserId, null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 

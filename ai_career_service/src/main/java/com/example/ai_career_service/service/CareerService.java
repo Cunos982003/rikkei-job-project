@@ -160,9 +160,10 @@ public class CareerService {
                                         aiMetrics.recordFallback(activeProvider);
                                     }
                                     log.warn(
-                                            "AI explanation unavailable for job {}; using data-based fallback",
+                                            "AI explanation unavailable for job {}; using data-based fallback ({})",
                                             job.jobId(),
-                                            error);
+                                            cause != null ? cause.getMessage() : "blank response");
+                                    log.debug("AI explanation fallback stacktrace for job {}", job.jobId(), error);
                                     return new ExplanationOutcome(fallback, false);
                                 }
                                 return new ExplanationOutcome(text, true);
