@@ -194,10 +194,12 @@ jobs:
             PREV_FE_HASH=""
             PREV_MON_HASH=""
             PREV_TEMPO_HASH=""
+            PREV_MOCK_HASH=""
             if [ -f "$PREV_HASH_FILE" ]; then
               PREV_FE_HASH="$(grep '^fe=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
               PREV_MON_HASH="$(grep '^mon=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
               PREV_TEMPO_HASH="$(grep '^tempo=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
+              PREV_MOCK_HASH="$(grep '^mock=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
             fi
 
             RECREATE_SERVICES=""
@@ -219,7 +221,7 @@ jobs:
               echo "No mounted config changes detected, skipping force-recreate."
             fi
 
-            printf 'fe=%s\nmon=%s\ntempo=%s\n' "$FE_CONF_HASH" "$MON_CONF_HASH" "$TEMPO_CONF_HASH" > "$PREV_HASH_FILE"
+            SAVED_MOCK_HASH="$PREV_MOCK_HASH"
 
             echo "=== Restart mock server (PM2) ==="
 
@@ -231,19 +233,40 @@ jobs:
                 echo "ERROR: LMS_SERVICE_KEY is missing in .env.prod"
                 exit 1
               fi
-              export HOST="127.0.0.1"
-              export NODE_ENV="production"
-              export MOCK_ALLOW_PUBLIC_SSO_TICKET="false"
-              export LMS_SERVICE_KEY="$LMS_SERVICE_KEY_VAL"
-              if [ -n "$PM_SERVICE_KEY_VAL" ]; then
-                export PM_SERVICE_KEY="$PM_SERVICE_KEY_VAL"
+              RESOLVED_FRONTEND_URL="${FRONTEND_BASE_URL_VAL:-https://rikkei-job.duckdns.org}"
+              MOCK_FILES_HASH="$(calc_hash mock)"
+              MOCK_HASH="$(printf 'files=%s\nhost=%s\nenv=%s\nsso=%s\nlms=%s\npm=%s\nfe=%s\n' \
+                "$MOCK_FILES_HASH" "127.0.0.1" "production" "false" \
+                "$LMS_SERVICE_KEY_VAL" "$PM_SERVICE_KEY_VAL" "$RESOLVED_FRONTEND_URL" \
+                | sha256sum | awk '{print $1}')"
+
+              pm2 delete mock-api >/dev/null 2>&1 || true
+              MOCK_PID="$(pm2 pid rikkei-mock 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+
+              if [ "$MOCK_HASH" != "$PREV_MOCK_HASH" ] || [ -z "$MOCK_PID" ] || [ "$MOCK_PID" = "0" ]; then
+                echo "Mock code/env changed or rikkei-mock is not running; starting/restarting rikkei-mock..."
+                export HOST="127.0.0.1"
+                export NODE_ENV="production"
+                export MOCK_ALLOW_PUBLIC_SSO_TICKET="false"
+                export LMS_SERVICE_KEY="$LMS_SERVICE_KEY_VAL"
+                if [ -n "$PM_SERVICE_KEY_VAL" ]; then
+                  export PM_SERVICE_KEY="$PM_SERVICE_KEY_VAL"
+                else
+                  unset PM_SERVICE_KEY || true
+                fi
+                export FRONTEND_URL="$RESOLVED_FRONTEND_URL"
+                pm2 restart rikkei-mock --update-env || pm2 start mock/server.js --name rikkei-mock --update-env
+                pm2 save || true
+              else
+                echo "No mock code/env changes detected and rikkei-mock is online (PID: $MOCK_PID), skipping restart."
               fi
-              export FRONTEND_URL="${FRONTEND_BASE_URL_VAL:-https://rikkei-job.duckdns.org}"
-              pm2 restart rikkei-mock --update-env || pm2 start mock/server.js --name rikkei-mock --update-env
-              pm2 save || true
+              SAVED_MOCK_HASH="$MOCK_HASH"
             else
               echo "pm2 not found, skipping mock restart"
             fi
+
+            printf 'fe=%s\nmon=%s\ntempo=%s\nmock=%s\n' \
+              "$FE_CONF_HASH" "$MON_CONF_HASH" "$TEMPO_CONF_HASH" "$SAVED_MOCK_HASH" > "$PREV_HASH_FILE"
 
             echo "=== Cleanup ==="
 
