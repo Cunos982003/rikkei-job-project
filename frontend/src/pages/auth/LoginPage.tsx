@@ -11,6 +11,7 @@ import { Input } from "../../components/common/Input";
 import { ForgotPasswordModal } from "../../components/auth/ForgotPasswordModal";
 import { getLmsPortalUrl, getMockTicketUrl } from "../../utils/lms";
 import { getRoleDefaultHomePath } from "../../utils/roleRoutes";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const loginSchema = z.object({
   email: z.string().min(1, "Vui lòng nhập địa chỉ email").email("Email không đúng định dạng"),
@@ -169,8 +170,10 @@ export function LoginPage() {
       } else {
         toast.error("Không lấy được mã vé từ Mock Server");
       }
-    } catch {
-      toast.error("Không thể kết nối đến Mock Server. Vui lòng đảm bảo Mock Server đang chạy");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể kết nối đến Mock Server. Vui lòng đảm bảo Mock Server đang chạy");
+      }
     } finally {
       setIsFetchingMockTicket(false);
     }

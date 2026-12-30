@@ -24,6 +24,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type ActiveTab = "evidence" | "violations";
 
@@ -145,7 +146,9 @@ export const AdminOverridesPage: React.FC = () => {
         return;
       }
       const message = err instanceof Error ? err.message : "Không thể xử lý yêu cầu lúc này";
-      toast.error(message);
+      if (shouldToastInCatch(err)) {
+        toast.error(message);
+      }
     },
   });
 

@@ -18,6 +18,7 @@ import {
 } from "./recordingStorage";
 import { saveBlobWithFilePicker } from "./fileDownload";
 import type { RoomChatMessage, RoomPeerInfo } from "./useInterviewWebRtcRoom";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export type RecorderUiState =
   | "idle"
@@ -660,7 +661,9 @@ export function useInterviewRecorder({
         const msg = err instanceof Error ? err.message : "Không thể khởi động trình ghi hình";
         setErrorMessage(msg);
         setRecorderState("error");
-        toast.error(msg);
+        if (shouldToastInCatch(err)) {
+          toast.error(msg);
+        }
       }
     },
     [
@@ -872,7 +875,9 @@ export function useInterviewRecorder({
               "Không thể tải đoạn ghi hình lên máy chủ trước khi tổng hợp";
             setErrorMessage(msg);
             setRecorderState("error");
-            toast.error(msg);
+            if (shouldToastInCatch(err)) {
+              toast.error(msg);
+            }
             return null;
           }
         }
@@ -939,7 +944,9 @@ export function useInterviewRecorder({
           "Không thể tổng hợp video trên máy chủ";
         setErrorMessage(msg);
         setRecorderState("error");
-        toast.error(msg);
+        if (shouldToastInCatch(err)) {
+          toast.error(msg);
+        }
         return null;
       }
     },
@@ -994,7 +1001,7 @@ export function useInterviewRecorder({
       if (saved) {
         toast.success("Đã tải video buổi phỏng vấn về máy");
       }
-    } catch {
+    } catch (_catchErr) {
       const localSegments = await listRecordingSegments(scheduleId);
       if (localSegments.length > 0) {
         const fallbackBlob = new Blob(
@@ -1006,7 +1013,9 @@ export function useInterviewRecorder({
           toast.info("Đã tải video từ bộ nhớ tạm cục bộ");
         }
       } else {
-        toast.error("Không tìm thấy tệp video để tải xuống");
+        if (shouldToastInCatch(_catchErr)) {
+          toast.error("Không tìm thấy tệp video để tải xuống");
+        }
       }
     }
   }, [scheduleId]);

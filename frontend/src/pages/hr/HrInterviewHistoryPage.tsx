@@ -41,6 +41,7 @@ import {
   formatRecordingSize,
   formatTime,
 } from "@/features/hr-interviews/interviewCalendarUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type HistoryResultFilter = InterviewRoundResult | "ALL";
 
@@ -116,7 +117,9 @@ export function HrInterviewHistoryPage() {
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể ghép lại video phỏng vấn (có thể chưa có đoạn ghi hình hợp lệ trên máy chủ)";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
     onSettled: () => setRetryingMergeId(null),
   });
@@ -227,9 +230,11 @@ export function HrInterviewHistoryPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success("Đang tải video buổi phỏng vấn về máy");
     } catch (err) {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err instanceof Error ? err.message : "Không thể tải video buổi phỏng vấn"
       );
+      }
     } finally {
       setDownloadingId(null);
     }

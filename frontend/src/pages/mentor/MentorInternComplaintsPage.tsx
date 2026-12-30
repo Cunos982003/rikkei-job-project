@@ -36,6 +36,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { cn } from "../../utils/cn";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type MentorTab = "ACTION_REQUIRED" | "PENDING_STAFF_APPROVAL" | "COMPLETED" | "ALL";
 
@@ -238,7 +239,9 @@ export function MentorInternComplaintsPage() {
       queryClient.invalidateQueries({ queryKey: ["mentor", "intern-complaints"] });
     },
     onError: (err) => {
-      toast.error(extractErrorMessage(err, "Không thể gửi phương án xử lý"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể gửi phương án xử lý"));
+      }
     },
   });
 

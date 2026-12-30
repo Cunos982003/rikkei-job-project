@@ -36,6 +36,7 @@ import {
 import { candidateKeys } from "@/api/queryKeys";
 import { isSlotSelectable } from "@/features/hr-interviews/interviewCalendarUtils";
 import { useAuthStore } from "@/store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 function formatRange(startIso: string, endIso: string): string {
   const start = new Date(startIso);
@@ -109,11 +110,13 @@ export function CandidateInterviewsPage() {
     },
     onError: (err: any) => {
       queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể xác nhận khung giờ phỏng vấn"
       );
+      }
     },
   });
 

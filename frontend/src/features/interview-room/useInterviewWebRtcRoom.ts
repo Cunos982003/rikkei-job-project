@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { InterviewRoomAccess } from "@/api/endpoints/interviews.api";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export type RoomPhase =
   | "lobby"
@@ -1011,13 +1012,19 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       } catch (err) {
         const errName = err instanceof DOMException ? err.name : "";
         if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
-          toast.error(`Trình duyệt đang chặn quyền ${label}. Vui lòng cấp quyền trong thanh địa chỉ.`);
+          if (shouldToastInCatch(err)) {
+            toast.error(`Trình duyệt đang chặn quyền ${label}. Vui lòng cấp quyền trong thanh địa chỉ.`);
+          }
         } else if (errName === "NotReadableError" || errName === "TrackStartError") {
-          toast.error(`${label} đang được sử dụng bởi ứng dụng hoặc tab khác.`);
+          if (shouldToastInCatch(err)) {
+            toast.error(`${label} đang được sử dụng bởi ứng dụng hoặc tab khác.`);
+          }
         } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
           toast.info(`Không tìm thấy thiết bị ${label} khả dụng.`);
         } else {
-          toast.error(`Không thể bật ${label}.`);
+          if (shouldToastInCatch(err)) {
+            toast.error(`Không thể bật ${label}.`);
+          }
         }
         return false;
       }

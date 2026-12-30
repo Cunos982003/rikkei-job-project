@@ -67,6 +67,7 @@ import { offersApi, type OfferStatus } from "@/api/endpoints/offers.api";
 import { SendOfferForm } from "@/components/recruitment/SendOfferForm";
 import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
 import { MatchScorePanel } from "@/components/match/MatchScorePanel";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const OFFER_STATUS_BADGE: Record<
   OfferStatus,
@@ -279,7 +280,7 @@ export function RecruitmentDetailPage() {
     }
     void recruitmentApi
       .openCvSnapshot(recruitmentId)
-      .catch(() => toast.error("Không thể mở CV trong tab mới"));
+      .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở CV trong tab mới"); });
   };
 
   // Mutation: Transition status
@@ -293,7 +294,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Không thể chuyển trạng thái");
+      if (shouldToastInCatch(err)) {
+        toast.error(err.response?.data?.message || "Không thể chuyển trạng thái");
+      }
     },
   });
 
@@ -325,7 +328,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
+      if (shouldToastInCatch(err)) {
+        toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
+      }
     },
   });
 
@@ -339,7 +344,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Không thể cập nhật vòng phỏng vấn");
+      if (shouldToastInCatch(err)) {
+        toast.error(err.response?.data?.message || "Không thể cập nhật vòng phỏng vấn");
+      }
     },
   });
 
@@ -355,11 +362,13 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể xóa vòng phỏng vấn"
       );
+      }
     },
   });
 
@@ -386,11 +395,13 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể lưu khung giờ phỏng vấn"
       );
+      }
     },
   });
 
@@ -432,7 +443,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || err?.message || "Không thể xác nhận đi làm");
+      if (shouldToastInCatch(err)) {
+        toast.error(err?.response?.data?.message || err?.message || "Không thể xác nhận đi làm");
+      }
     },
   });
 

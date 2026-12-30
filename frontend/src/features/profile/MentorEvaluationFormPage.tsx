@@ -38,6 +38,7 @@ import {
 import { toast } from 'sonner';
 import { confirmAction } from '@/store/useConfirmStore';
 import { useSmartBack } from '../../hooks/useSmartBack';
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -277,7 +278,9 @@ export default function MentorEvaluationFormPage() {
         },
         onError: (error: unknown) => {
             const err = error as { response?: { data?: { message?: string } }; message?: string };
-            toast.error('Lỗi khi lưu nháp: ' + (err?.response?.data?.message || err?.message || 'Vui lòng thử lại'));
+            if (shouldToastInCatch(error)) {
+              toast.error('Lỗi khi lưu nháp: ' + (err?.response?.data?.message || err?.message || 'Vui lòng thử lại'));
+            }
         },
     });
 
@@ -300,7 +303,9 @@ export default function MentorEvaluationFormPage() {
         },
         onError: (error: unknown) => {
             const err = error as { response?: { data?: { message?: string } }; message?: string };
-            toast.error('Không thể gửi phiếu: ' + (err?.response?.data?.message || err?.message || 'Vui lòng kiểm tra đủ điểm tất cả tiêu chí'));
+            if (shouldToastInCatch(error)) {
+              toast.error('Không thể gửi phiếu: ' + (err?.response?.data?.message || err?.message || 'Vui lòng kiểm tra đủ điểm tất cả tiêu chí'));
+            }
         },
     });
 

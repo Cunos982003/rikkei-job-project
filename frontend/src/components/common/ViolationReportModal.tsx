@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { evidenceApi, type ViolationTargetType } from "../../api/endpoints/evidence.api";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -49,8 +50,10 @@ export const ViolationReportModal: React.FC<ViolationReportModalProps> = ({
       toast.success("Đã gửi báo cáo vi phạm tới quản trị viên. Cảm ơn phản hồi của bạn!");
       setReason("");
       onClose();
-    } catch {
-      toast.error("Không thể gửi báo cáo vi phạm lúc này.");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể gửi báo cáo vi phạm lúc này.");
+      }
     } finally {
       setSubmitting(false);
     }

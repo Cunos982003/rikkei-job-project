@@ -9,6 +9,7 @@ import { Input } from "../common/Input";
 import { Button } from "../common/Button";
 import { authApi } from "../../api/endpoints/auth.api";
 import { useAuthStore } from "../../store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const changePasswordSchema = z
   .object({
@@ -90,9 +91,13 @@ export function ChangePasswordModal({ isOpen, onClose }: ChangePasswordModalProp
           message: "Mật khẩu hiện tại không chính xác",
         });
       } else if (serverMessage) {
-        toast.error(serverMessage);
+        if (shouldToastInCatch(error)) {
+          toast.error(serverMessage);
+        }
       } else {
-        toast.error("Không thể đổi mật khẩu. Vui lòng kiểm tra lại thông tin");
+        if (shouldToastInCatch(error)) {
+          toast.error("Không thể đổi mật khẩu. Vui lòng kiểm tra lại thông tin");
+        }
       }
     } finally {
       setIsSubmitting(false);

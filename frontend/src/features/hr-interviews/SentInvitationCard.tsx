@@ -21,6 +21,7 @@ import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import { buildShareableMeetUrl } from "@/features/interview-room/meetLinkUtils";
 import { formatTime, isSlotSelectable } from "./interviewCalendarUtils";
 import type { InviteSlotsActionMode } from "./InviteRoundSlotsModal";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const INVITATION_STATUS_META: Record<
   InterviewInvitationStatus,
@@ -148,8 +149,10 @@ export function SentInvitationCard({
     try {
       await navigator.clipboard.writeText(meetUrl);
       toast.success("Đã sao chép đường dẫn Rikkei Meet");
-    } catch {
-      toast.error("Không thể sao chép liên kết");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể sao chép liên kết");
+      }
     }
   };
 

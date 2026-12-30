@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { getRoundScoreMeta } from "./roundScoreUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface RoundEvaluationModalProps {
   isOpen: boolean;
@@ -200,7 +201,9 @@ function RoundEvaluationForm({
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         (err as { message?: string })?.message ||
         "Không thể lưu kết quả chấm điểm";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 

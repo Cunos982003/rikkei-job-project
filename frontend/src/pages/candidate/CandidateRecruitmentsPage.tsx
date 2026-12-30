@@ -29,6 +29,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { Modal } from "../../components/common/Modal";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 // ─────────────────────────── Status config ──────────────────────────────────
 
@@ -318,7 +319,7 @@ function DetailModal({
                 onClick={() =>
                   void recruitmentApi
                     .openCvSnapshot(detail.id)
-                    .catch(() => toast.error("Không thể mở bản CV đã nộp"))
+                    .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở bản CV đã nộp"); })
                 }
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline cursor-pointer"
               >
@@ -559,7 +560,9 @@ export function CandidateRecruitmentsPage() {
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể rút đơn ứng tuyển lúc này.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 

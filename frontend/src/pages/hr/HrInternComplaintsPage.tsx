@@ -34,6 +34,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { cn } from "../../utils/cn";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type FilterTab =
   | "ALL"
@@ -223,7 +224,9 @@ export function HrInternComplaintsPage() {
       queryClient.invalidateQueries({ queryKey: ["hr", "intern-complaints"] });
     },
     onError: (err) => {
-      toast.error(extractErrorMessage(err, "Không thể gửi đơn khiếu nại"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể gửi đơn khiếu nại"));
+      }
     },
   });
 
@@ -242,7 +245,9 @@ export function HrInternComplaintsPage() {
       queryClient.invalidateQueries({ queryKey: ["hr", "intern-complaints"] });
     },
     onError: (err) => {
-      toast.error(extractErrorMessage(err, "Không thể hủy đơn khiếu nại"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể hủy đơn khiếu nại"));
+      }
     },
   });
 

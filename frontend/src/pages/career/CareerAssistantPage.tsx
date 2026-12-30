@@ -29,6 +29,7 @@ import { Button } from "../../components/common/Button";
 import { Modal } from "../../components/common/Modal";
 import { MarkdownRenderer } from "../../components/common/MarkdownRenderer";
 import { InterviewCountdownBar } from "../../features/interview-practice/components/InterviewCountdownBar";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const SAMPLE_QUESTIONS = [
   "Mình nên học gì để làm Java Backend?",
@@ -231,8 +232,10 @@ export const CareerAssistantPage: React.FC = () => {
           setSidebarTab(list[0].mode);
         }
       })
-      .catch(() => {
-        if (!cancelled) toast.error("Không thể tải danh sách hội thoại AI.");
+      .catch((_catchErr) => {
+        if (!cancelled) if (shouldToastInCatch(_catchErr)) {
+          toast.error("Không thể tải danh sách hội thoại AI.");
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoadingConvs(false);
@@ -256,9 +259,11 @@ export const CareerAssistantPage: React.FC = () => {
           setMessages(res.data ?? []);
         }
       })
-      .catch(() => {
+      .catch((_catchErr) => {
         if (!cancelled) {
-          toast.error("Không thể tải lịch sử tin nhắn.");
+          if (shouldToastInCatch(_catchErr)) {
+            toast.error("Không thể tải lịch sử tin nhắn.");
+          }
         }
       })
       .finally(() => {
@@ -286,8 +291,10 @@ export const CareerAssistantPage: React.FC = () => {
         setSidebarTab("CAREER");
         setMessages([]);
       }
-    } catch {
-      toast.error("Không thể tạo cuộc trò chuyện mới.");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể tạo cuộc trò chuyện mới.");
+      }
     } finally {
       setIsCreating(false);
     }
@@ -310,8 +317,10 @@ export const CareerAssistantPage: React.FC = () => {
         setActiveConvId(res.data.id);
         setSidebarTab("INTERVIEW");
       }
-    } catch {
-      toast.error("Không thể khởi tạo buổi luyện phỏng vấn.");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể khởi tạo buổi luyện phỏng vấn.");
+      }
     } finally {
       setIsCreating(false);
     }
@@ -349,7 +358,9 @@ export const CareerAssistantPage: React.FC = () => {
       setConversationToDelete(null);
     } catch (err: any) {
       const msg = err.response?.data?.message || "Không thể xóa đoạn chat. Vui lòng thử lại.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     } finally {
       setIsDeletingConv(false);
     }
@@ -404,8 +415,10 @@ export const CareerAssistantPage: React.FC = () => {
         targetConvId = res.data.id;
         setConversations((prev) => [res.data, ...prev]);
         setActiveConvId(res.data.id);
-      } catch {
-        toast.error("Không thể tạo cuộc trò chuyện mới.");
+      } catch (_catchErr) {
+        if (shouldToastInCatch(_catchErr)) {
+          toast.error("Không thể tạo cuộc trò chuyện mới.");
+        }
         return;
       } finally {
         setIsCreating(false);
@@ -491,7 +504,9 @@ export const CareerAssistantPage: React.FC = () => {
             setIsStreaming(false);
             setStreamingContent("");
             abortControllerRef.current = null;
-            toast.error(message);
+            if (shouldToastInCatch(message)) {
+              toast.error(message);
+            }
             void careerChatApi.getMessages(targetConvId).then((res) => {
               if (res.data) setMessages(res.data);
             }).catch(() => {});
@@ -508,7 +523,9 @@ export const CareerAssistantPage: React.FC = () => {
       setIsStreaming(false);
       setStreamingContent("");
       abortControllerRef.current = null;
-      toast.error("Mất kết nối khi nhận phản hồi từ AI.");
+      if (shouldToastInCatch(err)) {
+        toast.error("Mất kết nối khi nhận phản hồi từ AI.");
+      }
     }
   }, [activeConvId, activePracticeId, isInterviewDone, isInterviewMode, isInterviewWaitingStart, isStreaming, quota, refreshActivePractice]);
 

@@ -55,6 +55,7 @@ import {
     getActionLabel,
     getEntityMeta,
 } from "./utils/changeLogFormatter";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -161,7 +162,9 @@ export function AdminManagementPage() {
             setSkills(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Load skills error:", error);
-            toast.error("Không thể tải danh sách kỹ năng");
+            if (shouldToastInCatch(error)) {
+              toast.error("Không thể tải danh sách kỹ năng");
+            }
         } finally {
             setSkillsLoading(false);
         }
@@ -193,7 +196,9 @@ export function AdminManagementPage() {
             await loadSkills(true);
         } catch (error: any) {
             const msg = error.response?.data?.message || "Thao tác thất bại";
-            toast.error(msg);
+            if (shouldToastInCatch(error)) {
+              toast.error(msg);
+            }
         } finally {
             setLoading(false);
         }
@@ -221,7 +226,9 @@ export function AdminManagementPage() {
             await loadSkills(true);
         } catch (error: any) {
             const msg = error.response?.data?.message || "Thao tác thất bại";
-            toast.error(msg);
+            if (shouldToastInCatch(error)) {
+              toast.error(msg);
+            }
         }
     };
 
@@ -254,7 +261,9 @@ export function AdminManagementPage() {
             applyWeightsData(data);
         } catch (error) {
             console.error("Load weights error:", error);
-            toast.error("Không thể tải trọng số");
+            if (shouldToastInCatch(error)) {
+              toast.error("Không thể tải trọng số");
+            }
         } finally {
             setWeightsLoading(false);
         }
@@ -336,7 +345,9 @@ export function AdminManagementPage() {
             await loadWeights();
         } catch (error: any) {
             const msg = error.response?.data?.message || "Cập nhật thất bại";
-            toast.error(msg);
+            if (shouldToastInCatch(error)) {
+              toast.error(msg);
+            }
         } finally {
             setWeightsSaving(false);
         }
@@ -366,7 +377,9 @@ export function AdminManagementPage() {
             setLogsPage(currentPage);
         } catch (error) {
             console.error("Load logs error:", error);
-            toast.error("Không thể tải nhật ký thay đổi");
+            if (shouldToastInCatch(error)) {
+              toast.error("Không thể tải nhật ký thay đổi");
+            }
         } finally {
             setLogsLoading(false);
         }
@@ -397,8 +410,10 @@ export function AdminManagementPage() {
         try {
             await navigator.clipboard.writeText(text);
             toast.success(`Đã sao chép ${label}`);
-        } catch {
-            toast.error("Không thể sao chép vào bộ nhớ tạm");
+        } catch (_catchErr) {
+            if (shouldToastInCatch(_catchErr)) {
+              toast.error("Không thể sao chép vào bộ nhớ tạm");
+            }
         }
     }, []);
 
@@ -417,7 +432,9 @@ export function AdminManagementPage() {
             .catch((error) => {
                 if (!active) return;
                 console.error("Load skills error:", error);
-                toast.error("Không thể tải danh sách kỹ năng");
+                if (shouldToastInCatch(error)) {
+                  toast.error("Không thể tải danh sách kỹ năng");
+                }
             })
             .finally(() => {
                 if (active) setSkillsLoading(false);
@@ -431,7 +448,9 @@ export function AdminManagementPage() {
             .catch((error) => {
                 if (!active) return;
                 console.error("Load weights error:", error);
-                toast.error("Không thể tải trọng số");
+                if (shouldToastInCatch(error)) {
+                  toast.error("Không thể tải trọng số");
+                }
             })
             .finally(() => {
                 if (active) setWeightsLoading(false);

@@ -64,6 +64,7 @@ import { CandidateContactAccessLogs } from "../../components/candidate/Candidate
 import { OverallCompetencyBlock } from "../../features/profile/components/OverallCompetencyBlock";
 // BỔ SUNG: Import component TT-03
 import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const VN_PHONE_REGEX = /^(03|05|07|08|09)[0-9]{8}$/;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -271,7 +272,9 @@ export function CandidateProfilePage() {
       setEvidenceReportReason("");
     } catch (error: any) {
       const msg = error?.response?.data?.message || "Không thể gửi báo sai bằng chứng lúc này.";
-      toast.error(msg);
+      if (shouldToastInCatch(error)) {
+        toast.error(msg);
+      }
     } finally {
       setIsSubmittingEvidenceReport(false);
     }
@@ -402,7 +405,9 @@ export function CandidateProfilePage() {
         apiErr?.response?.data?.error ||
         apiErr?.message ||
         "Lưu thay đổi thất bại. Vui lòng thử lại.";
-      toast.error(msg);
+      if (shouldToastInCatch(error)) {
+        toast.error(msg);
+      }
     },
   });
 
@@ -1149,7 +1154,9 @@ export function CandidateProfilePage() {
                                   }
                                 } catch (err: any) {
                                   const msg = err?.response?.data?.message || "Không thể tải ảnh đại diện lên (chỉ hỗ trợ JPG, PNG).";
-                                  toast.error(msg);
+                                  if (shouldToastInCatch(err)) {
+                                    toast.error(msg);
+                                  }
                                 }
                               }}
                             />

@@ -40,6 +40,7 @@ import { BOARD_COLUMNS, BOARD_COLUMN_LABELS } from "../../api/endpoints/board.ap
 import { localizeErrorMessage } from "../../utils/viErrorMessages";
 import { escapeCsvCell } from "../../utils/jobSafety";
 import { toast } from "sonner";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 function toLocalDateTimeInput(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -294,8 +295,10 @@ export const RecruitmentBoardPage: React.FC = () => {
   const handleOpenCvSnapshot = useCallback(async (applicationId: string) => {
     try {
       await recruitmentApi.openCvSnapshot(applicationId);
-    } catch {
-      toast.error("Không thể mở CV đính kèm hoặc ứng viên chưa có CV");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể mở CV đính kèm hoặc ứng viên chưa có CV");
+      }
     }
   }, []);
 
@@ -328,7 +331,9 @@ export const RecruitmentBoardPage: React.FC = () => {
       const errorMessage = rawMessage
         ? localizeErrorMessage(rawMessage)
         : `Không thể chuyển sang "${fallbackLabel}"`;
-      toast.error(errorMessage);
+      if (shouldToastInCatch(error)) {
+        toast.error(errorMessage);
+      }
     },
   });
 
@@ -531,7 +536,9 @@ export const RecruitmentBoardPage: React.FC = () => {
     },
     onError: (error: unknown) => {
       const err = error as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(err.response?.data?.message || err.message || "Không thể đề xuất khung giờ phỏng vấn");
+      if (shouldToastInCatch(error)) {
+        toast.error(err.response?.data?.message || err.message || "Không thể đề xuất khung giờ phỏng vấn");
+      }
     },
   });
 
@@ -559,7 +566,9 @@ export const RecruitmentBoardPage: React.FC = () => {
     },
     onError: (error: unknown) => {
       const err = error as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
+      if (shouldToastInCatch(error)) {
+        toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
+      }
     },
   });
 
@@ -575,7 +584,9 @@ export const RecruitmentBoardPage: React.FC = () => {
     },
     onError: (error: unknown) => {
       const err = error as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(err.response?.data?.message || err.message || "Không thể lưu kết quả phỏng vấn");
+      if (shouldToastInCatch(error)) {
+        toast.error(err.response?.data?.message || err.message || "Không thể lưu kết quả phỏng vấn");
+      }
     },
   });
 

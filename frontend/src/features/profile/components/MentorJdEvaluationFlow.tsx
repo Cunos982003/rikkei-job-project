@@ -37,6 +37,7 @@ import {
   scoreToFiveLevel,
   scoreToFiveScale,
 } from "../utils/evaluationUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface Props {
   initialUserId?: string;
@@ -312,7 +313,9 @@ export function MentorJdEvaluationFlow({
     onError: (err: unknown, silent: boolean) => {
       if (!silent) {
         const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-        toast.error(msg || "Không thể lưu bản nháp đánh giá");
+        if (shouldToastInCatch(err)) {
+          toast.error(msg || "Không thể lưu bản nháp đánh giá");
+        }
       }
     },
   });
@@ -375,7 +378,9 @@ export function MentorJdEvaluationFlow({
     onError: (err: unknown) => {
       setIsSubmitConfirmOpen(false);
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(msg || "Không thể gửi phiếu đánh giá, vui lòng kiểm tra lại điểm từng kỹ năng");
+      if (shouldToastInCatch(err)) {
+        toast.error(msg || "Không thể gửi phiếu đánh giá, vui lòng kiểm tra lại điểm từng kỹ năng");
+      }
     },
   });
 

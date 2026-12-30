@@ -27,6 +27,7 @@ import {
   formatTime,
 } from "./interviewCalendarUtils";
 import { saveBlobWithFilePicker } from "../interview-room/fileDownload";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const RESULT_BADGE: Record<
   string,
@@ -203,9 +204,11 @@ export function InterviewRecordingPlayerModal({
         toast.success("Đã tải video buổi phỏng vấn về máy");
       }
     } catch (err) {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err instanceof Error ? err.message : "Không thể tải video về máy"
       );
+      }
     } finally {
       setDownloading(false);
     }

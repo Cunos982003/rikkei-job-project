@@ -19,6 +19,7 @@ import {
   toLocalDateTimeInput,
   validateAndBuildSlotInputs,
 } from "./interviewCalendarUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export type InviteSlotsActionMode = "ADD_SLOTS" | "RESCHEDULE";
 
@@ -103,11 +104,13 @@ function InviteRoundSlotsModalBody({
       onClose();
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể cập nhật khung giờ phỏng vấn"
       );
+      }
     },
   });
 

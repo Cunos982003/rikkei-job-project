@@ -26,6 +26,7 @@ import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { offersApi, type OfferItem, type OfferStatus } from "@/api/endpoints/offers.api";
 import { candidateKeys } from "@/api/queryKeys";
 import { useAuthStore } from "@/store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const OFFER_STATUS_CONFIG: Record<
   OfferStatus,
@@ -93,7 +94,9 @@ export function CandidateOffersPage() {
       queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.all() });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || "Không thể chấp nhận Offer. Vui lòng thử lại sau.");
+      if (shouldToastInCatch(err)) {
+        toast.error(err?.response?.data?.message || "Không thể chấp nhận Offer. Vui lòng thử lại sau.");
+      }
     },
   });
 
@@ -110,7 +113,9 @@ export function CandidateOffersPage() {
       queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.all() });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || "Không thể từ chối Offer. Vui lòng thử lại sau.");
+      if (shouldToastInCatch(err)) {
+        toast.error(err?.response?.data?.message || "Không thể từ chối Offer. Vui lòng thử lại sau.");
+      }
     },
   });
 
