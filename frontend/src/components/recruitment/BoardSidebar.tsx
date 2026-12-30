@@ -7,7 +7,7 @@ import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
 import { Button } from "../common/Button";
 import { Badge } from "../common/Badge";
-import { resolveAssetUrl } from "../../api/client";
+import { useSignedFileUrl } from "../../hooks/useSignedFileUrl";
 import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api";
 import type { InterviewRoundSummary, RecruitmentReviewDetails } from "../../api/endpoints/recruitment.api";
 import type { CandidateSearchItem } from "../../api/endpoints/candidates.api";
@@ -63,6 +63,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   onRecordResult,
   onSendOffer,
 }) {
+  const displayAvatar = useSignedFileUrl(isOpen && card ? candidateProfile?.avatarUrl : null);
   if (!isOpen || !card) return null;
 
   const formatDate = (dateString: string | null | undefined): string => {
@@ -141,7 +142,6 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   const displayHeadline = candidateProfile?.headline || candidateProfile?.title || "";
   const displayProgram = candidateProfile?.program || "";
   const displayLevel = candidateProfile?.level || "";
-  const displayAvatar = candidateProfile?.avatarUrl ? resolveAssetUrl(candidateProfile.avatarUrl) : "";
   const displayPosition = jobTitle || (card as any).appliedPosition || "Tin tuyển dụng";
   const effectiveMatchScore = card.matchScore ?? (reviewDetails?.score !== undefined && reviewDetails?.score !== null ? reviewDetails.score : null);
   const candidateSkills = candidateProfile?.skills || [];

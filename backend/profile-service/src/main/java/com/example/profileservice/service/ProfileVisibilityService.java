@@ -46,6 +46,13 @@ public class ProfileVisibilityService {
         if (candidateProfileRepository == null) {
             return false;
         }
+        return isPublicProfile(targetUserId);
+    }
+
+    public boolean isPublicProfile(UUID targetUserId) {
+        if (targetUserId == null || candidateProfileRepository == null) {
+            return false;
+        }
         return candidateProfileRepository.findByUserId(targetUserId)
                 .map(profile -> profile.getVisibility() == Visibility.PUBLIC)
                 .orElse(false);

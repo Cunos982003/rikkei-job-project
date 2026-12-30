@@ -538,14 +538,27 @@ export const profileApi = {
 
   /**
    * Tải tệp lên (PDF, JPG, PNG — tối đa 5MB; riêng avatar tối đa 2MB).
-   * @returns URL tương đối của tệp đã lưu
+   * @returns URL tương đối của tệp đã lưu kèm signedUrl để preview ngay nếu cần
    */
-  uploadFile(file: File, category?: "avatar" | "certificate" | "portfolio"): Promise<ApiResponse<{ url: string }>> {
+  uploadFile(
+    file: File,
+    category?: "avatar" | "certificate" | "portfolio"
+  ): Promise<ApiResponse<{ url: string; signedUrl?: string }>> {
     const formData = new FormData();
     formData.append("file", file);
     const url = category ? `/files?category=${encodeURIComponent(category)}` : "/files";
 
-    return api.post<{ url: string }>(url, formData);
+    return api.post<{ url: string; signedUrl?: string }>(url, formData);
+  },
+
+  /**
+   * Xin chữ ký URL tạm thời (15 phút) để trình duyệt tải ảnh/tệp riêng tư qua <img> hoặc mở tab mới.
+   */
+  signFileUrl(path: string): Promise<ApiResponse<{ url: string }>> {
+    return api.get<{ url: string }>("/files/sign", {
+      params: { path },
+      silentError: true,
+    });
   },
 
   /**

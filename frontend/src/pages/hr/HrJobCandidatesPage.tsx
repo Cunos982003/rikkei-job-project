@@ -24,6 +24,7 @@ import {
 } from "../../api/endpoints/jobCandidates.api";
 import { jobCandidateKeys } from "../../api/queryKeys";
 import { useDebounce } from "../../hooks/useDebounce";
+import { SignedFileImage } from "../../components/common/SignedFileImage";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -626,11 +627,12 @@ function CandidateCard({
       <CardContent className="space-y-4 p-5">
         <div className="flex items-start gap-4">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-light text-lg font-bold text-primary">
-            {candidate.avatarUrl ? (
-              <img src={candidate.avatarUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              initials
-            )}
+            <SignedFileImage
+              rawSrc={candidate.avatarUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              fallback={initials}
+            />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -771,11 +773,12 @@ function ShortlistCard({
     <Card>
       <CardContent className="flex items-center gap-4 p-5">
         <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-primary-light font-bold text-primary">
-          {item.avatarUrl ? (
-            <img src={item.avatarUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initials
-          )}
+          <SignedFileImage
+            rawSrc={item.avatarUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            fallback={initials}
+          />
         </div>
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-semibold">{item.fullName}</h3>
