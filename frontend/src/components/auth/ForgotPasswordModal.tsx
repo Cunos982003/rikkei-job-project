@@ -8,6 +8,7 @@ import { Modal } from "../common/Modal";
 import { Input } from "../common/Input";
 import { Button } from "../common/Button";
 import { authApi } from "../../api/endpoints/auth.api";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const forgotPasswordSchema = z.object({
   email: z
@@ -59,10 +60,12 @@ export function ForgotPasswordModal({
       setIsSuccess(true);
       toast.success("Yêu cầu đặt lại mật khẩu đã được xử lý!");
     } catch (err: any) {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           "Không thể gửi yêu cầu đặt lại mật khẩu. Vui lòng thử lại sau."
       );
+      }
     } finally {
       setIsSubmitting(false);
     }

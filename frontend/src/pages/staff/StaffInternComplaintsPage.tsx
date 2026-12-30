@@ -36,6 +36,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { cn } from "../../utils/cn";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type StaffTab = "ALL" | "STEP1" | "STEP2" | "IN_PROGRESS" | "COMPLETED" | "RESTRICTIONS";
 
@@ -129,7 +130,9 @@ export function StaffInternComplaintsPage() {
       void queryClient.invalidateQueries({ queryKey: ["staff", "intern-restrictions"] });
     },
     onError: (err: unknown) => {
-      toast.error(extractError(err, "Không thể gỡ bỏ hạn chế thực tập.").message);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractError(err, "Không thể gỡ bỏ hạn chế thực tập.").message);
+      }
     },
   });
 
@@ -270,7 +273,9 @@ export function StaffInternComplaintsPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
     },
     onError: (err) => {
-      toast.error(extractError(err, "Không thể xử lý bước duyệt đơn").message);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractError(err, "Không thể xử lý bước duyệt đơn").message);
+      }
     },
   });
 
@@ -303,7 +308,9 @@ export function StaffInternComplaintsPage() {
       if (info.status === 409 && step2Decision === "APPROVE_AND_EXECUTE") {
         setStep2ConflictError(info.message);
       }
-      toast.error(info.message);
+      if (shouldToastInCatch(err)) {
+        toast.error(info.message);
+      }
     },
   });
 
@@ -318,7 +325,9 @@ export function StaffInternComplaintsPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
     },
     onError: (err) => {
-      toast.error(extractError(err, "Không thể thử thực thi lại").message);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractError(err, "Không thể thử thực thi lại").message);
+      }
     },
   });
 
@@ -337,7 +346,9 @@ export function StaffInternComplaintsPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
     },
     onError: (err) => {
-      toast.error(extractError(err, "Không thể hủy đơn khiếu nại").message);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractError(err, "Không thể hủy đơn khiếu nại").message);
+      }
     },
   });
 

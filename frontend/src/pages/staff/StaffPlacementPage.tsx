@@ -27,6 +27,7 @@ import { internshipsApi, type InternshipBatch } from "@/api/endpoints/internship
 import { calcInclusiveWeeks } from "@/api/endpoints/internComplaints.api";
 import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/common/Button";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export default function StaffPlacementPage() {
   const navigate = useNavigate();
@@ -107,7 +108,9 @@ export default function StaffPlacementPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể lưu đợt thực tập IOC");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể lưu đợt thực tập IOC");
+      }
     },
   });
 
@@ -121,7 +124,9 @@ export default function StaffPlacementPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || "Không thể đổi trạng thái đợt thực tập");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || "Không thể đổi trạng thái đợt thực tập");
+      }
     },
   });
 
@@ -202,7 +207,9 @@ export default function StaffPlacementPage() {
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
       const msg = e?.response?.data?.message || e?.message || "Không thể ghép đợt thực tập cho ứng viên";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 
@@ -215,7 +222,9 @@ export default function StaffPlacementPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể hủy ghép đợt");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể hủy ghép đợt");
+      }
     },
   });
 
@@ -228,7 +237,9 @@ export default function StaffPlacementPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể đánh dấu hoàn thành");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể đánh dấu hoàn thành");
+      }
     },
   });
 

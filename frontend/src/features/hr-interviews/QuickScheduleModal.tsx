@@ -24,6 +24,7 @@ import {
   toLocalDateTimeInput,
   validateAndBuildSlotInputs,
 } from "./interviewCalendarUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface QuickScheduleModalProps {
   isOpen: boolean;
@@ -207,11 +208,13 @@ function QuickScheduleModalBody({
       onClose();
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể tạo lịch phỏng vấn"
       );
+      }
     },
   });
 

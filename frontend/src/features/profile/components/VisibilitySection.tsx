@@ -23,6 +23,7 @@ import {
   useReviewHistory,
   useWithdrawProfile,
 } from "../hooks/useProfileVisibility";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const STATUS_META: Record<
   Visibility,
@@ -100,8 +101,10 @@ export function VisibilitySection({ visibility, userId }: VisibilitySectionProps
       setErasureConfirmText("");
       await queryClient.invalidateQueries();
     },
-    onError: () => {
-      toast.error("Không thể xóa dữ liệu hồ sơ lúc này. Vui lòng thử lại.");
+    onError: (_catchErr) => {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể xóa dữ liệu hồ sơ lúc này. Vui lòng thử lại.");
+      }
     },
   });
 

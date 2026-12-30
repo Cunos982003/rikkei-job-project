@@ -42,6 +42,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { format } from "date-fns";
 import { vi } from "date-fns/locale";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const ROLE_LABELS: Record<string, string> = {
   CANDIDATE: "Ứng viên",
@@ -145,7 +146,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-announcements"] });
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể tạo thông báo");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể tạo thông báo");
+      }
     },
   });
 
@@ -163,7 +166,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-announcements"] });
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể gửi thông báo");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể gửi thông báo");
+      }
     },
   });
 
@@ -179,7 +184,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
       }
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể gửi thông báo");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể gửi thông báo");
+      }
     },
   });
 
@@ -191,7 +198,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-announcements"] });
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể gửi lại thông báo");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể gửi lại thông báo");
+      }
     },
   });
 
@@ -204,7 +213,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
       setPreviewDialogOpen(true);
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể xem trước người nhận");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể xem trước người nhận");
+      }
     },
   });
 

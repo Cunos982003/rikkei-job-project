@@ -19,6 +19,7 @@ import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { authApi } from "../../api/endpoints/auth.api";
 import { stripSensitiveQueryParam } from "../../utils/jobSafety";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const resetPasswordSchema = z
   .object({
@@ -112,7 +113,9 @@ export function ResetPasswordPage() {
             : "Liên kết đặt lại mật khẩu không hợp lệ hoặc không tồn tại trên hệ thống."
         );
       } else {
-        toast.error(errorMsg);
+        if (shouldToastInCatch(err)) {
+          toast.error(errorMsg);
+        }
       }
     } finally {
       setIsSubmitting(false);

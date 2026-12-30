@@ -8,6 +8,7 @@ import { jobCandidateKeys } from "../../api/queryKeys";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 function statusLabel(status: JobInvitationItem["status"]) {
   if (status === "PENDING") return "Chờ phản hồi";
@@ -42,7 +43,9 @@ export function CandidateInvitationsPage() {
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể từ chối lời mời lúc này";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 

@@ -8,6 +8,7 @@ import { boardKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { BOARD_COLUMN_LABELS } from "../../api/endpoints/board.api";
 import { localizeErrorMessage } from "../../utils/viErrorMessages";
+import { shouldToastInCatch } from "../../utils/jobSafety";
 
 interface UseKanbanDragDropOptions {
   jobId: string;
@@ -94,6 +95,9 @@ export function useKanbanDragDrop({ jobId, isReadOnly = false, onRequestSendOffe
       // Rollback to previous state on error
       if (context?.previousBoard) {
         queryClient.setQueryData(boardKeys.detail(jobId), context.previousBoard);
+      }
+      if (!shouldToastInCatch(_error)) {
+        return;
       }
       // Use server's error message if available (translated to Vietnamese), fallback to generic
       const rawMessage = _error && typeof _error === 'object' && 'response' in _error

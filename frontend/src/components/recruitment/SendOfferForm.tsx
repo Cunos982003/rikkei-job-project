@@ -8,6 +8,7 @@ import { Button } from "@/components/common/Button";
 import { Input } from "@/components/common/Input";
 import { toLocalDateTimeInput } from "@/features/hr-interviews/interviewCalendarUtils";
 import { localizeErrorMessage } from "@/utils/viErrorMessages";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface SendOfferFormProps {
   applicationId: string;
@@ -54,6 +55,7 @@ export function SendOfferForm({
       onSuccess?.();
     },
     onError: (err: unknown) => {
+      if (!shouldToastInCatch(err)) return;
       const e = err as { response?: { data?: { message?: string } }; message?: string };
       const rawMessage = e?.response?.data?.message || e?.message;
       toast.error(

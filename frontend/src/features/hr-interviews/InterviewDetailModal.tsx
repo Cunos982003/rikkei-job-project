@@ -32,6 +32,7 @@ import { RoundEvaluationModal } from "./RoundEvaluationModal";
 import { getRoundScoreMeta, formatScoreLockLabel } from "./roundScoreUtils";
 import { retryInterviewRecordingMerge } from "./recordingRetryUtils";
 import { formatTime } from "./interviewCalendarUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const SCHEDULE_STATUS_META: Record<
   InterviewScheduleStatus,
@@ -84,7 +85,9 @@ export function InterviewDetailModal({
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể ghép lại video phỏng vấn";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 
@@ -127,8 +130,10 @@ export function InterviewDetailModal({
     try {
       await navigator.clipboard.writeText(shareableMeetUrl);
       toast.success("Đã sao chép liên kết phòng họp");
-    } catch {
-      toast.error("Không thể sao chép liên kết, vui lòng copy thủ công");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể sao chép liên kết, vui lòng copy thủ công");
+      }
     }
   };
 

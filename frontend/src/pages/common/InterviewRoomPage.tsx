@@ -42,6 +42,7 @@ import { closeMeetRoomOrNavigate } from "@/features/interview-room/meetLinkUtils
 import { VideoTile } from "@/features/interview-room/VideoTile";
 import { useInterviewRecorder } from "@/features/interview-room/useInterviewRecorder";
 import { useInterviewWebRtcRoom } from "@/features/interview-room/useInterviewWebRtcRoom";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type SidebarTab = "participants" | "chat" | "evaluation";
 
@@ -264,8 +265,10 @@ export function InterviewRoomPage() {
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
       room.endRoomForAll();
       toast.success("Đã kết thúc buổi phỏng vấn");
-    } catch {
-      toast.error("Không thể cập nhật trạng thái kết thúc buổi phỏng vấn");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể cập nhật trạng thái kết thúc buổi phỏng vấn");
+      }
     } finally {
       setEndingInterview(false);
     }
@@ -320,7 +323,9 @@ export function InterviewRoomPage() {
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể lưu đánh giá vòng phỏng vấn";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     } finally {
       setSavingEval(false);
     }
@@ -778,7 +783,7 @@ export function InterviewRoomPage() {
                               onClick={() =>
                                 void recruitmentApi
                                   .openCvSnapshot(access.recruitmentId)
-                                  .catch(() => toast.error("Không thể mở snapshot CV"))
+                                  .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở snapshot CV"); })
                               }
                               className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                             >
@@ -1301,7 +1306,7 @@ export function InterviewRoomPage() {
                         onClick={() =>
                           void recruitmentApi
                             .openCvSnapshot(access.recruitmentId)
-                            .catch(() => toast.error("Không thể mở snapshot CV"))
+                            .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở snapshot CV"); })
                         }
                         className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                       >

@@ -37,6 +37,7 @@ import { evaluationApi, type SkillCatalogOption } from "../../api/endpoints/eval
 import { internshipsApi, type InternshipBatch } from "../../api/endpoints/internships.api";
 import { EVALUATION_CATEGORY_ORDER, groupCriteriaByCategory } from "../profile/utils/evaluationUtils";
 import { useAuthStore } from "../../store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface EvaluationTemplateManagerProps {
   mode: "ADMIN" | "STAFF";
@@ -176,7 +177,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
         return prev;
       });
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể tải danh sách mẫu đánh giá"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể tải danh sách mẫu đánh giá"));
+      }
     } finally {
       setLoading(false);
     }
@@ -352,7 +355,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       await loadData(cloned.id);
       onDataChanged?.();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể sao chép mẫu đánh giá"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể sao chép mẫu đánh giá"));
+      }
     } finally {
       setSaving(false);
     }
@@ -417,7 +422,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       await loadData(savedId);
       onDataChanged?.();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể lưu mẫu đánh giá"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể lưu mẫu đánh giá"));
+      }
     } finally {
       setSaving(false);
     }
@@ -432,7 +439,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       await loadData(tpl.id);
       onDataChanged?.();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể đổi trạng thái mẫu đánh giá"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể đổi trạng thái mẫu đánh giá"));
+      }
     } finally {
       setSaving(false);
     }
@@ -459,7 +468,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       await loadData();
       onDataChanged?.();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể xóa mẫu đánh giá"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể xóa mẫu đánh giá"));
+      }
     } finally {
       setSaving(false);
     }
@@ -536,7 +547,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       await loadData(selectedTemplate.id);
       onDataChanged?.();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể lưu tiêu chí"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể lưu tiêu chí"));
+      }
     } finally {
       setSaving(false);
     }
@@ -560,7 +573,9 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       await loadData(selectedTemplate.id);
       onDataChanged?.();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Không thể xóa tiêu chí"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractErrorMessage(err, "Không thể xóa tiêu chí"));
+      }
     } finally {
       setSaving(false);
     }

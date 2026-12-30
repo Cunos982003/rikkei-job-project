@@ -41,6 +41,7 @@ import {
   getServiceLabel,
   getTargetTypeLabel,
 } from "./utils/auditLogFormatter";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type TimePreset = "ALL" | "TODAY" | "7D" | "30D" | "CUSTOM";
 
@@ -182,8 +183,10 @@ export const AdminAuditLogsPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(text);
       toast.success(`Đã sao chép ${label}`);
-    } catch {
-      toast.error("Không thể sao chép vào bộ nhớ tạm");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể sao chép vào bộ nhớ tạm");
+      }
     }
   };
 
@@ -212,8 +215,10 @@ export const AdminAuditLogsPage: React.FC = () => {
       a.click();
       URL.revokeObjectURL(url);
       toast.success(`Đã xuất nhật ký kiểm toán (${format.toUpperCase()})`);
-    } catch {
-      toast.error("Không thể xuất nhật ký kiểm toán");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể xuất nhật ký kiểm toán");
+      }
     } finally {
       setExportingFormat(null);
     }

@@ -25,6 +25,7 @@ import { SkillGapTable } from "../../features/learning/components/SkillGapTable"
 import { CourseSuggestionsSection } from "../../features/learning/components/CourseSuggestionsSection";
 import { TargetSelectorCard } from "../../features/learning/components/TargetSelectorCard";
 import { JobAnalysisBanner } from "../../features/learning/components/JobAnalysisBanner";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export const CandidateLearningPage: React.FC = () => {
   const { isCandidate } = useAuthStore();
@@ -119,7 +120,9 @@ export const CandidateLearningPage: React.FC = () => {
       const msg =
         err?.response?.data?.message ||
         "Không thể sinh lộ trình học tập. Vui lòng thiết lập mục tiêu trước.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 
@@ -142,7 +145,9 @@ export const CandidateLearningPage: React.FC = () => {
     },
     onError: (err: any) => {
       const msg = err?.response?.data?.message || "Không thể cập nhật mục tiêu. Vui lòng thử lại sau";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 
@@ -161,7 +166,9 @@ export const CandidateLearningPage: React.FC = () => {
       const msg =
         err?.response?.data?.message ||
         "Không thể ghi danh khóa học. Vui lòng thử lại sau";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
     onSettled: () => {
       setEnrollingCourseId(null);
@@ -187,7 +194,9 @@ export const CandidateLearningPage: React.FC = () => {
       const msg =
         err?.response?.data?.message ||
         "Không thể đồng bộ tiến độ LMS. Vui lòng thử lại sau";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 

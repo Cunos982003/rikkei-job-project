@@ -317,11 +317,13 @@ export function HrInternalProposalsPage() {
     },
     onError: (err: unknown) => {
       const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         apiErr?.response?.data?.detail ||
           apiErr?.response?.data?.message ||
           "Không thể gửi lại JD cho Staff duyệt"
       );
+      }
     },
     onSettled: () => {
       setResubmittingJobId(null);

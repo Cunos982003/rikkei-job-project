@@ -30,6 +30,7 @@ import {
   type JobCandidateItem,
 } from "@/api/endpoints/jobCandidates.api";
 import { useSmartBack } from "@/hooks/useSmartBack";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface LocationState {
   candidate?: JobCandidateItem;
@@ -93,7 +94,9 @@ export function HrCandidateDetailPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể cập nhật shortlist");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể cập nhật shortlist");
+      }
     },
   });
 
@@ -111,7 +114,9 @@ export function HrCandidateDetailPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể gửi lời mời ứng tuyển");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể gửi lời mời ứng tuyển");
+      }
     },
   });
 
