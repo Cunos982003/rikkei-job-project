@@ -1194,7 +1194,6 @@ export function CandidateCVPage() {
       );
       queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.preview(cvId) });
     }
-    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
     queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.list(user?.id) });
   };
 
