@@ -43,6 +43,7 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml ps
 - **Hạ tầng nền**: `postgres` (`pg_isready`), `redis` (`redis-cli ping`) phải đạt `service_healthy` trước khi 10 backend service khởi động.
 - **Backend Services**: Mỗi service có healthcheck `curl -f http://localhost:<port>/actuator/health` (`start_period: 60s`, `interval: 10s`, `timeout: 5s`, `retries: 5`).
 - **API Gateway & Frontend**: Chỉ khởi động khi toàn bộ service cốt lõi (`auth`, `profile`, `assessment`, `job`, `recruitment`, `learning`, `ai-career`, `notification`) đạt `service_healthy`.
+- **Mock Server (PM2 `rikkei-mock`)**: Workflow [deploy.yml](../../.github/workflows/deploy.yml) đối chiếu hash thư mục `mock/` và biến môi trường (`LMS_SERVICE_KEY`, `PM_SERVICE_KEY`, `FRONTEND_BASE_URL`) qua `.deploy-config-hashes`; chỉ khởi động lại `rikkei-mock` khi mã nguồn/env thay đổi hoặc tiến trình chưa chạy (đồng thời tự dọn tiến trình cũ `mock-api` nếu còn sót).
 - **Tối ưu RAM JVM**: Cấu hình giới hạn bộ nhớ container + `JAVA_TOOL_OPTIONS` (`-XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError`, Hikari `max=5`, Tomcat `max=30`) — chi tiết xem [docs/toi-uu-ram-du-an.md](../toi-uu-ram-du-an.md).
 
 ---
