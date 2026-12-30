@@ -42,7 +42,12 @@ import {
 } from "lucide-react";
 import { evidenceApi, type EvidenceReportItem } from "../../api/endpoints/evidence.api";
 import { offersApi } from "../../api/endpoints/offers.api";
-import { resolveAssetUrl } from "../../api/client";
+import { SignedFileImage } from "../../components/common/SignedFileImage";
+import {
+  registerSignedFileUrl,
+  resolveSignedFileUrl,
+  useSignedFileUrl,
+} from "../../hooks/useSignedFileUrl";
 import {
   profileApi,
   type CandidateProfile,
@@ -356,6 +361,7 @@ export function CandidateProfilePage() {
     profileFormOverride && profileFormOverride.version === profileUpdatedAt
       ? profileFormOverride.data
       : serverProfileForm;
+  const profileAvatarPreviewSrc = useSignedFileUrl(profileForm.avatarUrl);
 
   const setProfileForm = (
     next:
@@ -662,6 +668,7 @@ export function CandidateProfilePage() {
     setUploading(true);
     try {
       const res = await profileApi.uploadFile(file);
+      registerSignedFileUrl(res.data.url, res.data.signedUrl);
       setCertificateForm((prev) => ({
         ...prev,
         fileUrl: res.data.url,
@@ -1091,9 +1098,9 @@ export function CandidateProfilePage() {
                             placeholder="https://example.com/avatar.jpg hoặc tải ảnh lên"
                         />
                         <div className="flex items-center gap-3 pt-1">
-                          {profileForm.avatarUrl && (
+                          {profileForm.avatarUrl && profileAvatarPreviewSrc && (
                             <img
-                              src={resolveAssetUrl(profileForm.avatarUrl)}
+                              src={profileAvatarPreviewSrc}
                               alt="Avatar preview"
                               className="w-10 h-10 rounded-full object-cover border border-border shrink-0"
                             />
@@ -1144,6 +1151,7 @@ export function CandidateProfilePage() {
                                   const res = await profileApi.uploadFile(uploadTarget, "avatar");
                                   const uploadedUrl = res.data?.url;
                                   if (uploadedUrl) {
+                                    registerSignedFileUrl(uploadedUrl, res.data?.signedUrl);
                                     setProfileForm((prev) => ({ ...prev, avatarUrl: uploadedUrl }));
                                   }
                                 } catch (err: any) {
@@ -1302,15 +1310,19 @@ export function CandidateProfilePage() {
                             Ngày cấp: {formatDate(cert.issuedAt)}
                           </span>
                                   {cert.fileUrl && (
-                                      <a
-                                          href={cert.fileUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="flex items-center gap-1 text-primary hover:underline"
+                                      <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const signed = await resolveSignedFileUrl(cert.fileUrl);
+                                            if (signed) {
+                                              window.open(signed, "_blank", "noopener,noreferrer");
+                                            }
+                                          }}
+                                          className="flex items-center gap-1 text-primary hover:underline cursor-pointer"
                                       >
                                         <Paperclip className="h-3.5 w-3.5" />
                                         Tệp đính kèm
-                                      </a>
+                                      </button>
                                   )}
                                 </div>
                               </div>
@@ -1849,8 +1861,8 @@ export function CandidateProfilePage() {
                                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                                       {project.media.map((media) => (
                                           <div key={media.id} className="relative group aspect-square rounded-xl overflow-hidden bg-slate-50">
-                                            <img
-                                                src={resolveAssetUrl(media.url)}
+                                            <SignedFileImage
+                                                rawSrc={media.url}
                                                 alt={`Project media ${media.sortOrder + 1}`}
                                                 className="w-full h-full object-cover transition-all duration-300 group-hover:scale-105 group-hover:brightness-110"
                                                 loading="lazy"
@@ -1865,9 +1877,12 @@ export function CandidateProfilePage() {
                                                     variant="ghost"
                                                     size="sm"
                                                     className="h-7 w-7 bg-white/90 backdrop-blur"
-                                                    onClick={(e) => {
+                                                    onClick={async (e) => {
                                                       e.stopPropagation();
-                                                      window.open(resolveAssetUrl(media.url), "_blank", "noopener,noreferrer");
+                                                      const signed = await resolveSignedFileUrl(media.url);
+                                                      if (signed) {
+                                                        window.open(signed, "_blank", "noopener,noreferrer");
+                                                      }
                                                     }}
                                                     title="Xem ảnh lớn"
                                                 >

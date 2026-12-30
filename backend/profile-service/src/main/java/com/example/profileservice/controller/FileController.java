@@ -54,7 +54,11 @@ public class FileController {
     @Autowired(required = false)
     private SignedFileUrlService signedFileUrlService;
 
-    public record FileUploadResponse(String url) {}
+    public record FileUploadResponse(String url, String signedUrl) {
+        public FileUploadResponse(String url) {
+            this(url, null);
+        }
+    }
 
     @Operation(summary = "Tải lên tệp")
     @PostMapping
@@ -94,7 +98,10 @@ public class FileController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Không thể đọc nội dung tệp tải lên"));
         }
-        return ResponseEntity.ok(ApiResponse.success("Tải tệp lên thành công", new FileUploadResponse(url)));
+        String signedUrl = signedFileUrlService != null
+                ? signedFileUrlService.createSignedUrl(url, SignedFileUrlService.DEFAULT_TTL_SECONDS)
+                : null;
+        return ResponseEntity.ok(ApiResponse.success("Tải tệp lên thành công", new FileUploadResponse(url, signedUrl)));
     }
 
     @Operation(summary = "Lấy thông tin sign tệp URL")
@@ -187,7 +194,7 @@ public class FileController {
             return false;
         }
         if (!certOwners.isEmpty()) {
-            return hasProfileAccess(certOwners, requesterId, role, isPrivileged);
+            return hasProfileAccess(certOwners, requesterId, role, isPrivileged, false);
         }
 
         List<UUID> avatarOwners = queryOwnerIds(
@@ -196,8 +203,31 @@ public class FileController {
         if (avatarOwners == null) {
             return false;
         }
-        if (!avatarOwners.isEmpty() && hasProfileAccess(avatarOwners, requesterId, role, isPrivileged)) {
+        if (!avatarOwners.isEmpty() && hasProfileAccess(avatarOwners, requesterId, role, isPrivileged, true)) {
             return true;
+        }
+
+        String jsonLocalPattern = "%" + escapeSqlLike(localUrl) + "%";
+        String jsonMinioPattern = "%" + escapeSqlLike(minioUrl) + "%";
+        if (isPrivileged || requesterId != null) {
+            List<UUID> cvAvatarOwners = queryPairOwners(
+                    "SELECT user_id FROM cvs WHERE CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\' "
+                            + "OR CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\'",
+                    jsonLocalPattern, jsonMinioPattern);
+            if (cvAvatarOwners != null && !cvAvatarOwners.isEmpty()
+                    && hasProfileAccess(cvAvatarOwners, requesterId, role, isPrivileged, false)) {
+                return true;
+            }
+        } else {
+            List<UUID> publicCvAvatarOwners = queryPairOwners(
+                    "SELECT user_id FROM cvs WHERE is_public = true AND "
+                            + "(CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\' "
+                            + "OR CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\')",
+                    jsonLocalPattern, jsonMinioPattern);
+            if (publicCvAvatarOwners != null && !publicCvAvatarOwners.isEmpty()
+                    && hasProfileAccess(publicCvAvatarOwners, null, role, false, true)) {
+                return true;
+            }
         }
 
         List<UUID> visibleMediaOwners = queryOwnerIds(
@@ -207,14 +237,14 @@ public class FileController {
         if (visibleMediaOwners == null) {
             return false;
         }
-        if (!visibleMediaOwners.isEmpty() && hasProfileAccess(visibleMediaOwners, requesterId, role, isPrivileged)) {
+        if (!visibleMediaOwners.isEmpty() && hasProfileAccess(visibleMediaOwners, requesterId, role, isPrivileged, true)) {
             return true;
         }
 
         if (isPrivileged || requesterId != null) {
             List<UUID> hiddenMediaOwners = queryOwnerIds(
                     "SELECT p.user_id FROM portfolio_media m JOIN portfolio_projects p ON m.project_id = p.id "
-                            + "WHERE m.url = ? OR m.url = ? OR m.url LIKE ? ESCAPE '\\'",
+                            + "WHERE p.visible = false AND (m.url = ? OR m.url = ? OR m.url LIKE ? ESCAPE '\\')",
                     localUrl, minioUrl, suffixPattern);
             if (hiddenMediaOwners != null && !hiddenMediaOwners.isEmpty()) {
                 if (isPrivileged) {
@@ -239,7 +269,21 @@ public class FileController {
         }
     }
 
-    private boolean hasProfileAccess(List<UUID> ownerIds, UUID requesterId, String role, boolean isPrivileged) {
+    private List<UUID> queryPairOwners(String sql, String firstPattern, String secondPattern) {
+        try {
+            List<UUID> ids = jdbcTemplate.queryForList(sql, UUID.class, firstPattern, secondPattern);
+            return ids != null ? ids : List.of();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private boolean hasProfileAccess(
+            List<UUID> ownerIds,
+            UUID requesterId,
+            String role,
+            boolean isPrivileged,
+            boolean allowAnonymousPublic) {
         if (ownerIds == null || ownerIds.isEmpty()) {
             return false;
         }
@@ -253,11 +297,35 @@ public class FileController {
             if (requesterId != null && requesterId.equals(ownerId)) {
                 return true;
             }
+            if (requesterId == null) {
+                if (allowAnonymousPublic && isOwnerProfilePublic(ownerId)) {
+                    return true;
+                }
+                continue;
+            }
             if (profileVisibilityService != null && profileVisibilityService.canViewProfile(requesterId, ownerId, role)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private boolean isOwnerProfilePublic(UUID ownerId) {
+        if (profileVisibilityService != null && profileVisibilityService.isPublicProfile(ownerId)) {
+            return true;
+        }
+        if (jdbcTemplate == null || ownerId == null) {
+            return false;
+        }
+        try {
+            List<String> vis = jdbcTemplate.queryForList(
+                    "SELECT visibility FROM candidate_profiles WHERE user_id = ?",
+                    String.class,
+                    ownerId);
+            return vis != null && vis.stream().anyMatch(v -> "PUBLIC".equalsIgnoreCase(v));
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static String escapeSqlLike(String value) {

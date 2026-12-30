@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
 import { ContactAccessSection } from "@/components/hr/ContactAccessSection";
 import { candidatesApi, type CandidateSearchItem } from "@/api/endpoints/candidates.api";
+import { useSignedFileUrl } from "@/hooks/useSignedFileUrl";
 import {
   jobCandidatesApi,
   getVisibleApplicationStatusMeta,
@@ -108,7 +109,8 @@ export function HrCandidateDetailPage() {
   const displayName = profile?.fullName || matchedCandidate?.fullName || "Ứng viên";
   const displayHeadline = profile?.headline || profile?.title || matchedCandidate?.title || "Chuyên viên phát triển phần mềm";
   const displayProgram = profile?.program || matchedCandidate?.program;
-  const displayAvatar = profile?.avatarUrl || matchedCandidate?.avatarUrl;
+  const rawAvatar = profile?.avatarUrl || matchedCandidate?.avatarUrl;
+  const displayAvatar = useSignedFileUrl(rawAvatar);
   const matchScore = matchedCandidate?.score ?? profile?.overallScore ?? null;
   const belowMinimum = matchedCandidate?.belowMinimum ?? false;
   const appStatusMeta = getVisibleApplicationStatusMeta(matchedCandidate?.applicationStatus);
