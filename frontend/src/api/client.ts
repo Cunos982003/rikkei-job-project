@@ -147,6 +147,44 @@ export const refreshAccessToken = async (): Promise<string | null> => {
   return refreshInFlightPromise;
 };
 
+/**
+ * Wrapper cho raw `fetch` (SSE / binary blob) bảo đảm đính kèm `credentials: "include"`,
+ * header `Authorization` hiện hành và tự retry 1 lần qua `refreshAccessToken()` khi gặp 401.
+ */
+export const fetchWithAuthRetry = async (
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> => {
+  const buildHeaders = (tokenOverride?: string | null) => {
+    const headers = new Headers(init.headers);
+    const activeToken = tokenOverride ?? getAccessToken();
+    if (activeToken && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${activeToken}`);
+    } else if (tokenOverride) {
+      headers.set("Authorization", `Bearer ${tokenOverride}`);
+    }
+    return headers;
+  };
+
+  let response = await fetch(input, {
+    ...init,
+    credentials: "include",
+    headers: buildHeaders(),
+  });
+
+  if (response.status === 401 && !isLoggingOutSession) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      response = await fetch(input, {
+        ...init,
+        credentials: "include",
+        headers: buildHeaders(refreshed),
+      });
+    }
+  }
+  return response;
+};
+
 export const handleUnauthorizedSession = () => {
   if (isHandlingUnauthorized) return;
 
@@ -173,12 +211,32 @@ export const handleUnauthorizedSession = () => {
  *   + Nếu VITE_API_BASE_URL là đường dẫn tương đối (qua proxy/gateway): dùng chính nó.
  *   + Nếu VITE_API_BASE_URL không được cấu hình: mặc định ghép với origin window.location.origin.
  */
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 32 || code === 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function resolveAssetUrl(path: string | null | undefined): string {
   if (!path) return "";
-  if (/^https?:\/\//i.test(path) || path.startsWith("data:") || path.startsWith("blob:")) {
-    return path;
+  const trimmed = path.trim();
+  if (!trimmed || hasControlChar(trimmed)) return "";
+  if (/^data:/i.test(trimmed)) {
+    return SAFE_DATA_IMAGE_RE.test(trimmed) ? trimmed : "";
   }
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("blob:")) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("//") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    return "";
+  }
+  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
   const rawBaseUrl = import.meta.env.VITE_API_BASE_URL;
 
   if (rawBaseUrl) {

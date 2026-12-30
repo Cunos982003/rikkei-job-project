@@ -18,6 +18,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const STATUS_BADGE: Record<string, "warning" | "verified" | "danger" | "primary"> = {
   FORWARDED_TO_MENTOR: "primary",
@@ -97,7 +98,9 @@ export const MentorReportsPage: React.FC = () => {
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : "Không thể xử lý yêu cầu lúc này";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 

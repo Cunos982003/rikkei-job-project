@@ -82,6 +82,34 @@ public class SkillRecomputeService {
         }
     }
 
+    /**
+     * M2-01: Ghi nhận SkillEvidence từ khóa học LMS trực tiếp cho (userId, skill)
+     * mà KHÔNG chèn dòng mới vào bảng cấu hình toàn cục {@code skill_mappings}.
+     */
+    public void recordLmsEvidenceAndRecompute(UUID userId, Skill skill, ExternalRecordDto record) {
+        if (userId == null || skill == null || skill.getId() == null || record == null) {
+            return;
+        }
+        UserId domainUserId = UserId.of(userId);
+        if (assessmentMetrics != null) {
+            assessmentMetrics.recordVoid(AssessmentMetrics.OperationType.SKILL_RECOMPUTE,
+                    () -> doRecordLmsEvidenceAndRecompute(domainUserId, skill, record));
+        } else {
+            doRecordLmsEvidenceAndRecompute(domainUserId, skill, record);
+        }
+    }
+
+    private void doRecordLmsEvidenceAndRecompute(UserId userId, Skill skill, ExternalRecordDto record) {
+        BigDecimal weight = mappingRepo.findBySourceAndSourceCode(record.source(), record.sourceCode()).stream()
+                .filter(m -> m.getSkill() != null && skill.getId().equals(m.getSkill().getId()))
+                .map(SkillMapping::getWeight)
+                .filter(w -> w != null)
+                .findFirst()
+                .orElse(BigDecimal.ONE);
+        saveOrReplaceEvidence(userId, skill, weight, record);
+        recomputeUserSkillScores(userId);
+    }
+
     private void doRecomputeSkills(UserId userId, List<ExternalRecordDto> externalRecords) {
         if (externalRecords != null) {
             for (ExternalRecordDto record : externalRecords) {
@@ -91,7 +119,10 @@ public class SkillRecomputeService {
                 }
             }
         }
+        recomputeUserSkillScores(userId);
+    }
 
+    private void recomputeUserSkillScores(UserId userId) {
         if (compositeScoreService != null) {
             recomputeComposite(userId.value());
             return;
@@ -166,8 +197,11 @@ public class SkillRecomputeService {
     }
 
     private void createOrUpdateEvidence(UserId userId, SkillMapping mapping, ExternalRecordDto record) {
-        Skill skill = mapping.getSkill();
+        BigDecimal weight = mapping.getWeight() != null ? mapping.getWeight() : BigDecimal.ONE;
+        saveOrReplaceEvidence(userId, mapping.getSkill(), weight, record);
+    }
 
+    private void saveOrReplaceEvidence(UserId userId, Skill skill, BigDecimal weight, ExternalRecordDto record) {
         short evidenceScore = record.score();
 
         evidenceRepo.deleteByUserSkillSourceRef(userId.value(), skill.getId(), record.source(), record.sourceCode());
@@ -181,7 +215,7 @@ public class SkillRecomputeService {
                 .score(evidenceScore)
                 .recordedAt(record.recordedAt())
                 .verified(true)
-                .weight(mapping.getWeight() != null ? mapping.getWeight() : BigDecimal.ONE)
+                .weight(weight != null ? weight : BigDecimal.ONE)
                 .build();
         evidenceRepo.save(evidence);
     }

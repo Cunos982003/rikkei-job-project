@@ -4,6 +4,7 @@ import { cn } from "../../utils/cn";
 import { profileApi, updateCV } from "../../api/endpoints/profile.api";
 import { registerSignedFileUrl, useSignedFileUrl } from "../../hooks/useSignedFileUrl";
 import { toast } from "sonner";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const CUSTOM_AVATAR_STORAGE_PREFIX = "rikkei_cv_custom_avatar_";
@@ -172,7 +173,9 @@ export function CVAvatarEditor({
       const apiErr = err as { response?: { data?: { message?: string } } };
       const msg = apiErr?.response?.data?.message || "Không thể tải ảnh lên (chỉ hỗ trợ JPG, PNG, WebP).";
       setUploadError(msg);
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     } finally {
       setIsUploading(false);
     }
@@ -213,8 +216,10 @@ export function CVAvatarEditor({
       }
       onAvatarChange(profileAvatarUrl, "profile");
       toast.success("Đã bật dùng avatar từ thông tin cá nhân");
-    } catch {
-      toast.error("Không thể chuyển đổi ảnh đại diện");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể chuyển đổi ảnh đại diện");
+      }
     } finally {
       setIsSyncingProfileAvatar(false);
     }
@@ -243,8 +248,10 @@ export function CVAvatarEditor({
       }
       onAvatarChange("", "remove");
       toast.success("Đã xóa ảnh đại diện trên CV (sẽ dùng chữ cái đầu)");
-    } catch {
-      toast.error("Không thể xóa ảnh đại diện");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể xóa ảnh đại diện");
+      }
     }
   }, [cvId, currentAvatarUrl, isUsingCustomAvatar, onAvatarChange, updateSavedCustomAvatar]);
 

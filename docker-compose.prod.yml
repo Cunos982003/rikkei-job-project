@@ -67,6 +67,7 @@ services:
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+      JWT_ENFORCE_STRONG_SECRET: ${JWT_ENFORCE_STRONG_SECRET:-true}
       GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:?Set GATEWAY_ALLOWED_ORIGINS in .env.prod}
       GATEWAY_AUTH_URL: ${GATEWAY_AUTH_URL:-http://auth-service:8081}
       GATEWAY_PROFILE_URL: ${GATEWAY_PROFILE_URL:-http://profile-service:8082}
@@ -132,7 +133,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
-      JWT_ENFORCE_STRONG_SECRET: ${JWT_ENFORCE_STRONG_SECRET:-false}
+      JWT_ENFORCE_STRONG_SECRET: ${JWT_ENFORCE_STRONG_SECRET:-true}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
@@ -217,6 +218,7 @@ services:
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-${GATEWAY_ALLOWED_ORIGINS:?Set GATEWAY_ALLOWED_ORIGINS in .env.prod}}
       APP_UPLOAD_DIR: ${APP_UPLOAD_DIR:-/app/uploads}
       MINIO_ENABLED: ${MINIO_ENABLED:-false}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
@@ -259,7 +261,7 @@ services:
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
-      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}}
+      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-}
       MAIL_HOST: ${SMTP_HOST:-mailpit}
       MAIL_PORT: ${SMTP_PORT:-1025}
       MAIL_USERNAME: ${SMTP_USERNAME:-}
@@ -327,14 +329,16 @@ services:
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-${GATEWAY_ALLOWED_ORIGINS:?Set GATEWAY_ALLOWED_ORIGINS in .env.prod}}
       MEET_MODE: ${MEET_MODE:-internal}
       INTERVIEW_STUN_URLS: ${INTERVIEW_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
       INTERVIEW_TURN_URLS: ${INTERVIEW_TURN_URLS:-}
       INTERVIEW_TURN_USERNAME: ${INTERVIEW_TURN_USERNAME:-}
       INTERVIEW_TURN_CREDENTIAL: ${INTERVIEW_TURN_CREDENTIAL:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      INTERVIEW_ROOM_JWT_SECRET: ${INTERVIEW_ROOM_JWT_SECRET:-}
       PM_BASE_URL: ${PM_BASE_URL:-${INTEGRATIONS_PM_BASE_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}}
-      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}}
+      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-}
       MOCK_SERVER_URL: ${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}
       MEET_SERVICE_URL: ${MEET_SERVICE_URL:-${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
@@ -675,7 +679,7 @@ services:
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.17.1
     environment:
-      DATA_SOURCE_NAME: "postgresql://${POSTGRES_EXPORTER_USER:-prometheus_exporter}:${POSTGRES_EXPORTER_PASSWORD:-prometheus_exporter_readonly}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env.prod}?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_EXPORTER_USER:-prometheus_exporter}:${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env.prod}?sslmode=disable"
     depends_on:
       postgres:
         condition: service_healthy
@@ -820,7 +824,7 @@ services:
     image: grafana/grafana:11.5.2
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env.prod}
       GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_SECURITY_COOKIE_SAMESITE: "lax"
       GF_SECURITY_COOKIE_SECURE: "true"
@@ -852,14 +856,21 @@ services:
       - --log-file=stdout
       - --lt-cred-mech
       - --realm=${TURN_REALM:-rikkei-meet}
-      - --user=${INTERVIEW_TURN_USERNAME:-rikkei}:${INTERVIEW_TURN_CREDENTIAL:-rikkei_turn_secret}
+      - --user=${INTERVIEW_TURN_USERNAME:-rikkei}:${INTERVIEW_TURN_CREDENTIAL:?Set INTERVIEW_TURN_CREDENTIAL in .env.prod}
       - --listening-port=${TURN_PORT:-3478}
       - --min-port=${TURN_MIN_PORT:-49152}
       - --max-port=${TURN_MAX_PORT:-49252}
+      - --no-loopback-peers
+      - --no-multicast-peers
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
       - --denied-peer-ip=10.0.0.0-10.255.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --no-cli
     restart: unless-stopped
     deploy:

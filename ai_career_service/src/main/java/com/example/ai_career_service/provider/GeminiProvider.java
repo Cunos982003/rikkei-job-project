@@ -4,12 +4,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.http.HttpRequest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class GeminiProvider extends AbstractHttpAIProvider {
+
+    public static final Pattern SAFE_MODEL_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]+$");
 
     public GeminiProvider(ObjectMapper objectMapper, String apiKey, String endpoint) {
         super(objectMapper, apiKey, endpoint);
@@ -28,14 +32,38 @@ public class GeminiProvider extends AbstractHttpAIProvider {
             String systemPrompt,
             String userPrompt,
             AiExecutionOptions options) throws IOException {
+        return createRequest(systemPrompt, List.of(ChatTurn.user(userPrompt)), options);
+    }
+
+    @Override
+    protected HttpRequest createRequest(
+            String systemPrompt,
+            List<ChatTurn> turns,
+            AiExecutionOptions options) throws IOException {
         int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 2048;
         double temperature = options != null ? options.temperature() : 0.7;
+
+        List<Map<String, Object>> contents = new ArrayList<>();
+        if (turns != null) {
+            for (ChatTurn turn : turns) {
+                if (turn == null || turn.content() == null || turn.content().isBlank()) {
+                    continue;
+                }
+                String geminiRole = "assistant".equals(turn.role()) ? "model" : "user";
+                contents.add(Map.of(
+                        "role", geminiRole,
+                        "parts", List.of(Map.of("text", turn.content()))));
+            }
+        }
+        if (contents.isEmpty()) {
+            contents.add(Map.of("role", "user", "parts", List.of(Map.of("text", ""))));
+        }
 
         Map<String, Object> body = new HashMap<>();
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))));
         }
-        body.put("contents", List.of(Map.of("parts", List.of(Map.of("text", userPrompt)))));
+        body.put("contents", contents);
         body.put("generationConfig", Map.of(
                 "maxOutputTokens", maxTokens,
                 "temperature", temperature));
@@ -51,7 +79,11 @@ public class GeminiProvider extends AbstractHttpAIProvider {
         if (model == null || model.isBlank() || !endpoint().contains("/models/")) {
             return endpoint();
         }
-        return endpoint().replaceAll("/models/[^:]+:", "/models/" + Matcher.quoteReplacement(model.trim()) + ":");
+        String trimmed = model.trim();
+        if (trimmed.contains("..") || !SAFE_MODEL_NAME_PATTERN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("Invalid Gemini model name: " + trimmed);
+        }
+        return endpoint().replaceAll("/models/[^:]+:", "/models/" + Matcher.quoteReplacement(trimmed) + ":");
     }
 
     @Override

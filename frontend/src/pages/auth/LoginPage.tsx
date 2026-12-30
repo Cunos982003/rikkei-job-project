@@ -11,6 +11,7 @@ import { Input } from "../../components/common/Input";
 import { ForgotPasswordModal } from "../../components/auth/ForgotPasswordModal";
 import { getLmsPortalUrl, getMockTicketUrl } from "../../utils/lms";
 import { getRoleDefaultHomePath } from "../../utils/roleRoutes";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const loginSchema = z.object({
   email: z.string().min(1, "Vui lòng nhập địa chỉ email").email("Email không đúng định dạng"),
@@ -149,13 +150,15 @@ export function LoginPage() {
   };
 
   const handleGetMockTicket = async () => {
+    if (!import.meta.env.DEV) {
+      return;
+    }
     setIsFetchingMockTicket(true);
     try {
       const res = await fetch(getMockTicketUrl(), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Service-Key": "fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870",
         },
         body: JSON.stringify({ lmsUserId: "std-001" }),
       });
@@ -167,8 +170,10 @@ export function LoginPage() {
       } else {
         toast.error("Không lấy được mã vé từ Mock Server");
       }
-    } catch {
-      toast.error("Không thể kết nối đến Mock Server. Vui lòng đảm bảo Mock Server đang chạy");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể kết nối đến Mock Server. Vui lòng đảm bảo Mock Server đang chạy");
+      }
     } finally {
       setIsFetchingMockTicket(false);
     }
@@ -266,15 +271,17 @@ export function LoginPage() {
               <label htmlFor="sso-ticket-input" className="block text-xs sm:text-sm font-medium text-foreground">
                 Mã vé SSO (Ticket) <span className="text-danger ml-0.5">*</span>
               </label>
-              <button
-                type="button"
-                onClick={handleGetMockTicket}
-                disabled={isFetchingMockTicket}
-                className="text-xs text-primary hover:text-primary-hover font-semibold cursor-pointer transition-colors flex items-center gap-1 hover:underline"
-              >
-                <Ticket className="h-3.5 w-3.5 shrink-0" />
-                <span>{isFetchingMockTicket ? "Đang lấy..." : "Lấy vé mẫu nhanh"}</span>
-              </button>
+              {import.meta.env.DEV && (
+                <button
+                  type="button"
+                  onClick={handleGetMockTicket}
+                  disabled={isFetchingMockTicket}
+                  className="text-xs text-primary hover:text-primary-hover font-semibold cursor-pointer transition-colors flex items-center gap-1 hover:underline"
+                >
+                  <Ticket className="h-3.5 w-3.5 shrink-0" />
+                  <span>{isFetchingMockTicket ? "Đang lấy..." : "Lấy vé mẫu nhanh"}</span>
+                </button>
+              )}
             </div>
 
             <div className="relative flex items-center">
@@ -304,7 +311,15 @@ export function LoginPage() {
               </p>
             )}
             <p className="text-[11px] text-muted leading-tight">
-              Gợi ý: Bấm <strong>"Mở Cổng Sinh Viên LMS"</strong> ở trên hoặc <strong>"Lấy vé mẫu nhanh"</strong> để kiểm thử.
+              {import.meta.env.DEV ? (
+                <>
+                  Gợi ý: Bấm <strong>"Mở Cổng Sinh Viên LMS"</strong> ở trên hoặc <strong>"Lấy vé mẫu nhanh"</strong> để kiểm thử.
+                </>
+              ) : (
+                <>
+                  Lấy mã vé xác thực từ <strong>Cổng Sinh Viên LMS</strong> rồi dán vào ô trên để đăng nhập.
+                </>
+              )}
             </p>
           </div>
 

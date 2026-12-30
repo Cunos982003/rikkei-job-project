@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.http.HttpRequest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,11 +31,40 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
             String systemPrompt,
             String userPrompt,
             AiExecutionOptions options) throws IOException {
+        return createRequest(systemPrompt, List.of(ChatTurn.user(userPrompt)), options);
+    }
+
+    @Override
+    protected HttpRequest createRequest(
+            String systemPrompt,
+            List<ChatTurn> turns,
+            AiExecutionOptions options) throws IOException {
         String resolvedModel = (options != null && options.model() != null && !options.model().isBlank())
                 ? options.model()
                 : defaultModel;
         int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 2048;
         double temperature = options != null ? options.temperature() : 0.7;
+
+        // Anthropic requires strict alternating user/assistant messages; coalesce adjacent same-role turns
+        List<Map<String, String>> mergedMessages = new ArrayList<>();
+        if (turns != null) {
+            for (ChatTurn turn : turns) {
+                if (turn == null || turn.content() == null || turn.content().isBlank()) {
+                    continue;
+                }
+                if (!mergedMessages.isEmpty() && mergedMessages.get(mergedMessages.size() - 1).get("role").equals(turn.role())) {
+                    Map<String, String> prev = mergedMessages.get(mergedMessages.size() - 1);
+                    mergedMessages.set(
+                            mergedMessages.size() - 1,
+                            Map.of("role", turn.role(), "content", prev.get("content") + "\n\n" + turn.content()));
+                } else {
+                    mergedMessages.add(Map.of("role", turn.role(), "content", turn.content()));
+                }
+            }
+        }
+        if (mergedMessages.isEmpty()) {
+            mergedMessages.add(Map.of("role", "user", "content", ""));
+        }
 
         Map<String, Object> body = new HashMap<>();
         body.put("model", resolvedModel);
@@ -43,7 +73,7 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             body.put("system", systemPrompt);
         }
-        body.put("messages", List.of(Map.of("role", "user", "content", userPrompt)));
+        body.put("messages", mergedMessages);
 
         return chatRequestBuilder(endpoint(), options)
                 .header("x-api-key", apiKey())

@@ -199,4 +199,33 @@ describe("InternalDiscussionsPage", () => {
       expect(internalProposalsApi.postMessage).toHaveBeenCalledWith("prop-1", "Ok HR nhé");
     });
   });
+
+  it("hides discussion chat composer when linked job has status CLOSED", async () => {
+    const closedProposals: ProposalResponse[] = [
+      {
+        ...sampleProposals[0],
+        createdJobStatus: "CLOSED",
+      },
+    ];
+    vi.mocked(internalProposalsApi.listMyDiscussions).mockResolvedValueOnce({
+      success: true,
+      statusCode: 200,
+      timestamp: "2026-12-21T09:00:00Z",
+      message: "OK",
+      data: closedProposals,
+    });
+    vi.mocked(internalProposalsApi.getProposalDetail).mockResolvedValueOnce({
+      success: true,
+      statusCode: 200,
+      timestamp: "2026-12-21T09:00:00Z",
+      message: "OK",
+      data: closedProposals[0],
+    });
+
+    renderHub();
+
+    expect(await screen.findByText("Nhờ Staff kiểm tra giúp lương JD 12")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Nhập nội dung trao đổi/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Gửi tin nhắn/i })).not.toBeInTheDocument();
+  });
 });

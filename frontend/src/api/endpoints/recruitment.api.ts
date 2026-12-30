@@ -34,6 +34,7 @@ export interface CandidateRecruitmentSummary {
   status: RecruitmentStatus;
   createdAt: string;
   updatedAt: string;
+  jobStatus?: string | null;
 }
 
 export interface CandidateRecruitmentDetails extends Partial<CandidateRecruitmentSummary> {
@@ -91,6 +92,7 @@ export interface RecruitmentSummary {
   status: RecruitmentStatus;
   createdAt: string;
   updatedAt: string;
+  jobStatus?: string | null;
 }
 
 export interface RecruitmentReviewDetails {
@@ -104,6 +106,7 @@ export interface RecruitmentReviewDetails {
   history: RecruitmentHistoryItem[];
   offer?: OfferItem | null;
   employmentRecord?: EmploymentRecordItem | null;
+  jobStatus?: string | null;
 }
 
 export interface RecruitmentStaffSummary {
@@ -114,6 +117,7 @@ export interface RecruitmentStaffSummary {
   status: RecruitmentStatus;
   createdAt: string;
   updatedAt: string;
+  jobStatus?: string | null;
 }
 
 export interface SpringPage<T> {

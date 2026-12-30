@@ -20,8 +20,10 @@ public class InternComplaint {
     public static final String STATUS_REJECTED_BY_STAFF = "REJECTED_BY_STAFF";
     public static final String STATUS_ASSIGNED_TO_MENTOR = "ASSIGNED_TO_MENTOR";
     public static final String STATUS_PENDING_STAFF_APPROVAL = "PENDING_STAFF_APPROVAL";
+    public static final String STATUS_EXECUTING = "EXECUTING";
     public static final String STATUS_REVISION_REQUIRED = "REVISION_REQUIRED";
     public static final String STATUS_EXECUTION_FAILED = "EXECUTION_FAILED";
+    public static final String STATUS_COMPENSATION_PENDING = "COMPENSATION_PENDING";
     public static final String STATUS_EXECUTED = "EXECUTED";
     public static final String STATUS_CANCELLED = "CANCELLED";
 

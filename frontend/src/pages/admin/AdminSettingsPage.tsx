@@ -11,6 +11,7 @@ import { Button } from "@/components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/Card";
 import { Input } from "@/components/common/Input";
 import { Skeleton } from "@/components/feedback/Skeleton";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export function AdminSettingsPage() {
   const queryClient = useQueryClient();
@@ -43,7 +44,9 @@ export function AdminSettingsPage() {
       setReasons((prev) => ({ ...prev, [vars.key]: "" }));
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || "Không thể cập nhật cấu hình");
+      if (shouldToastInCatch(err)) {
+        toast.error(err?.response?.data?.message || "Không thể cập nhật cấu hình");
+      }
     },
   });
 

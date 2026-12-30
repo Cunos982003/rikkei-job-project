@@ -171,7 +171,7 @@ app:
   internal-service-token: ${INTERNAL_SERVICE_TOKEN}
   jwt:
     secret: ${JWT_SECRET}
-    enforce-strong-secret: ${JWT_ENFORCE_STRONG_SECRET:false}
+    enforce-strong-secret: ${JWT_ENFORCE_STRONG_SECRET:true}
 management:
   endpoint:
     health:

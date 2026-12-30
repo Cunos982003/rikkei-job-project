@@ -3,10 +3,15 @@ package com.example.ai_career_service.integration;
 import com.example.ai_career_service.integration.RecommendationDataSource;
 import com.example.ai_career_service.integration.RecommendationSnapshot;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -84,8 +89,29 @@ public class HttpRecommendationDataSource implements RecommendationDataSource {
     public RecommendationSnapshot loadSnapshot(UUID userId) {
         List<RecommendationSnapshot.VerifiedSkill> verifiedSkills = fetchVerifiedSkills(userId);
         List<RecommendationSnapshot.EligibleJob> eligibleJobs = fetchEligibleJobs();
-        String profileRevision = "profile-" + userId + "-" + verifiedSkills.hashCode();
+        String profileRevision = computeProfileRevision(userId, verifiedSkills);
         return new RecommendationSnapshot(profileRevision, verifiedSkills, eligibleJobs);
+    }
+
+    static String computeProfileRevision(UUID userId, List<RecommendationSnapshot.VerifiedSkill> verifiedSkills) {
+        StringBuilder canonical = new StringBuilder("profile|").append(userId).append("|");
+        verifiedSkills.stream()
+                .sorted(Comparator
+                        .comparing((RecommendationSnapshot.VerifiedSkill s) -> s.skillCode() != null ? s.skillCode() : "")
+                        .thenComparing(s -> s.name() != null ? s.name() : "")
+                        .thenComparingInt(RecommendationSnapshot.VerifiedSkill::index))
+                .forEach(s -> canonical
+                        .append(s.skillCode() != null ? s.skillCode() : "").append(':')
+                        .append(s.skillId() != null ? s.skillId() : "").append(':')
+                        .append(s.name() != null ? s.name() : "").append(':')
+                        .append(s.index()).append('|'));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return "profile-" + HexFormat.of().formatHex(digest).substring(0, 16);
+        } catch (NoSuchAlgorithmException ex) {
+            return "profile-" + userId;
+        }
     }
 
 

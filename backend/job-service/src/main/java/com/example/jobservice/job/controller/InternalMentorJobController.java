@@ -66,6 +66,12 @@ public class InternalMentorJobController {
             List<JobSkillResponse> skills
     ) {}
 
+    private static final List<String> EVALUABLE_ENROLL_STATUSES = List.of(
+            JobEnrolledCandidate.STATUS_ACTIVE,
+            "CLOSED",
+            "COMPLETED"
+    );
+
     private final JobRepository jobRepository;
     private final JobSkillRepository jobSkillRepository;
     private final JobEnrolledCandidateRepository enrolledRepository;
@@ -100,8 +106,8 @@ public class InternalMentorJobController {
         }
         Map<UUID, Job> jobMap = mentorJobs.stream().collect(Collectors.toMap(Job::getId, j -> j));
         Map<UUID, String> companyNames = loadCompanyNames(mentorJobs);
-        List<JobEnrolledCandidate> enrolled = enrolledRepository.findByJobIdInAndStatus(
-                jobMap.keySet(), JobEnrolledCandidate.STATUS_ACTIVE);
+        List<JobEnrolledCandidate> enrolled = enrolledRepository.findByJobIdInAndStatusIn(
+                jobMap.keySet(), EVALUABLE_ENROLL_STATUSES);
 
         List<MentorEnrolledCandidateRow> rows = enrolled.stream()
                 .map(e -> {
@@ -131,7 +137,7 @@ public class InternalMentorJobController {
             return unauthorized();
         }
         Set<UUID> jobIds = new LinkedHashSet<>();
-        for (JobEnrolledCandidate enrolled : enrolledRepository.findByUserIdAndStatus(userId, JobEnrolledCandidate.STATUS_ACTIVE)) {
+        for (JobEnrolledCandidate enrolled : enrolledRepository.findByUserIdAndStatusIn(userId, EVALUABLE_ENROLL_STATUSES)) {
             if (enrolled.getJobId() != null) {
                 jobIds.add(enrolled.getJobId());
             }
@@ -190,7 +196,7 @@ public class InternalMentorJobController {
                 .orElse("Doanh nghiệp");
         List<JobSkillResponse> skills = toSkillResponses(jobSkillRepository.findByJobId(job.getId()));
         List<UUID> enrolledIds = enrolledRepository
-                .findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE)
+                .findByJobIdAndStatusInOrderByEnrolledAtAsc(job.getId(), EVALUABLE_ENROLL_STATUSES)
                 .stream()
                 .map(JobEnrolledCandidate::getUserId)
                 .toList();
@@ -218,19 +224,23 @@ public class InternalMentorJobController {
         Map<UUID, Job> byId = new LinkedHashMap<>();
         if (mentorId != null) {
             for (Job j : jobRepository.findByAssignedMentorIdOrderByCreatedAtDesc(mentorId)) {
-                if (j.getStatus() == JobStatus.APPROVED) {
+                if (isEvaluableJobStatus(j.getStatus())) {
                     byId.put(j.getId(), j);
                 }
             }
         }
         if (StringUtils.hasText(mentorEmail)) {
             for (Job j : jobRepository.findByAssignedMentorEmailIgnoreCaseOrderByCreatedAtDesc(mentorEmail.trim())) {
-                if (j.getStatus() == JobStatus.APPROVED) {
+                if (isEvaluableJobStatus(j.getStatus())) {
                     byId.putIfAbsent(j.getId(), j);
                 }
             }
         }
         return new ArrayList<>(byId.values());
+    }
+
+    private static boolean isEvaluableJobStatus(JobStatus status) {
+        return status == JobStatus.APPROVED || status == JobStatus.CLOSED || status == JobStatus.EXPIRED;
     }
 
     private Map<UUID, String> loadCompanyNames(Collection<Job> jobs) {

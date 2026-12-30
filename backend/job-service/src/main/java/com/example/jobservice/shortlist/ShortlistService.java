@@ -49,7 +49,7 @@ public class ShortlistService {
     }
 
     public List<ShortlistItem> listShortlist(UUID jobId, UserPrincipal principal) {
-        ownershipGuard.approvedHrJob(jobId, principal);
+        ownershipGuard.hrJob(jobId, principal);
         List<JobSkill> skills = jobSkills.findByJobId(jobId);
         List<JobShortlist> jobShortlists = shortlists.findByJobId(jobId);
         if (jobShortlists.isEmpty()) {

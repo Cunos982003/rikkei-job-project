@@ -116,4 +116,15 @@ class TokenRevocationServiceTest {
         assertThat(service.checkTokenRevocation(userId, new Date(), "sid-device-1")).isNotNull();
         assertThat(service.checkTokenRevocation(userId, new Date(), "sid-device-2")).isNull();
     }
+
+    @Test
+    @DisplayName("M1-08: tryRevokeRefreshToken fails closed when Redis throws during refresh rotation")
+    void tryRevokeRefreshToken_failsClosedWhenRedisErrors() {
+        String jti = UUID.randomUUID().toString();
+        Date expiresAt = Date.from(Instant.now().plusSeconds(3600));
+        when(valueOps.setIfAbsent(eq("auth:revoked-refresh:" + jti), eq("1"), any(Duration.class)))
+                .thenThrow(new RuntimeException("Redis timeout"));
+
+        assertThat(service.tryRevokeRefreshToken(jti, expiresAt)).isFalse();
+    }
 }

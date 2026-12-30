@@ -207,6 +207,47 @@ class CareerServiceTests {
     }
 
     @Test
+    void reusesCachedAiExplanationWhenTogglingDiverseFlagInsteadOfThrashing() {
+        var job = new RecommendationSnapshot.EligibleJob(
+                jobId(1),
+                "revision-1",
+                List.of(new RecommendationSnapshot.SkillRequirement(
+                        "Java", 80, RecommendationSnapshot.RequirementType.REQUIRED)));
+        var snapshot = new RecommendationSnapshot(
+                "profile-v1",
+                List.of(new RecommendationSnapshot.VerifiedSkill("Java", 80)),
+                List.of(job));
+
+        JobRecommendation cached = new JobRecommendation();
+        cached.setUserId(USER_ID);
+        cached.setJobId(jobId(1));
+        cached.setExplanation("Cached AI explanation");
+        cached.setCreatedAt(java.time.Instant.now());
+        when(dataSource.loadSnapshot(USER_ID)).thenReturn(snapshot);
+        when(repository.findByUserIdAndJobId(USER_ID, jobId(1))).thenReturn(Optional.empty());
+        when(repository.save(any(JobRecommendation.class))).thenAnswer(inv -> {
+            JobRecommendation r = inv.getArgument(0);
+            cached.setInputHash(r.getInputHash());
+            cached.setScore(r.getScore());
+            cached.setExplanation(r.getExplanation());
+            cached.setCreatedAt(r.getCreatedAt());
+            return r;
+        });
+        when(aiProvider.generateExplanation(any())).thenReturn("Cached AI explanation");
+
+        CareerService service = createService();
+        service.getRecommendations(USER_ID, 10, true);
+
+        // Toggle diverse=false -> same inputHash (without aiExplanation), cache hits without calling AI again
+        when(repository.findByUserIdAndJobId(USER_ID, jobId(1))).thenReturn(Optional.of(cached));
+        var secondCall = service.getRecommendations(USER_ID, 10, false);
+
+        assertThat(secondCall.get(0).explanation()).isEqualTo("Cached AI explanation");
+        verify(aiProvider, times(1)).generateExplanation(any());
+        verify(repository, times(1)).save(any(JobRecommendation.class));
+    }
+
+    @Test
     void getMatchScoreScoresRequestedJob() {
         var betterJob = new RecommendationSnapshot.EligibleJob(
                 jobId(1),

@@ -53,8 +53,10 @@ public class MonitoringAuthController {
 
         Instant now = Instant.now();
         String ssoToken = Jwts.builder()
+                .id(java.util.UUID.randomUUID().toString())
                 .subject(principal.userId())
                 .claim("userId", principal.userId())
+                .claim("sid", java.util.UUID.randomUUID().toString())
                 .claim("role", principal.role() != null ? principal.role() : "ROLE_ADMIN")
                 .claim("type", GRAFANA_SSO_TOKEN_TYPE)
                 .issuedAt(Date.from(now))

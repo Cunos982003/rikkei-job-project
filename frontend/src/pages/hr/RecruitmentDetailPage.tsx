@@ -22,7 +22,6 @@ import {
   Video,
   Trash2,
   Gift,
-  Send,
   CheckCircle2,
   Lock,
   History,
@@ -64,9 +63,11 @@ import {
 } from "@/features/hr-interviews/interviewCalendarUtils";
 import { SlotDraftListEditor } from "@/features/hr-interviews/SlotDraftListEditor";
 import { ResponseDeadlineSelector } from "@/features/hr-interviews/ResponseDeadlineSelector";
-import { offersApi, type OfferStatus, type SendOfferPayload } from "@/api/endpoints/offers.api";
+import { offersApi, type OfferStatus } from "@/api/endpoints/offers.api";
+import { SendOfferForm } from "@/components/recruitment/SendOfferForm";
 import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
 import { MatchScorePanel } from "@/components/match/MatchScorePanel";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const OFFER_STATUS_BADGE: Record<
   OfferStatus,
@@ -192,6 +193,15 @@ export function RecruitmentDetailPage() {
   const [newRoundDeadlineMode, setNewRoundDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [newRoundCustomDeadline, setNewRoundCustomDeadline] = useState("");
 
+  const openCreateRoundModal = () => {
+    setNewRoundName("");
+    setNewRoundEmail(currentUserEmail);
+    setNewRoundSlots([createDefaultSlotDraft()]);
+    setNewRoundDeadlineMode("NONE");
+    setNewRoundCustomDeadline("");
+    setIsCreateRoundOpen(true);
+  };
+
   // Delete round state
   const [deletingRound, setDeletingRound] = useState<InterviewRoundSummary | null>(null);
 
@@ -211,14 +221,6 @@ export function RecruitmentDetailPage() {
   ]);
   const [slotDeadlineMode, setSlotDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [slotCustomDeadline, setSlotCustomDeadline] = useState("");
-
-  // UT-07: Send Offer form state
-  const [offerPosition, setOfferPosition] = useState("");
-  const [offerSalary, setOfferSalary] = useState("");
-  const [offerStartDate, setOfferStartDate] = useState("");
-  const [offerWorkLocation, setOfferWorkLocation] = useState("");
-  const [offerDeadline, setOfferDeadline] = useState("");
-  const [offerNote, setOfferNote] = useState("");
 
   const {
     data: response,
@@ -278,7 +280,7 @@ export function RecruitmentDetailPage() {
     }
     void recruitmentApi
       .openCvSnapshot(recruitmentId)
-      .catch(() => toast.error("Không thể mở CV trong tab mới"));
+      .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở CV trong tab mới"); });
   };
 
   // Mutation: Transition status
@@ -292,7 +294,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Không thể chuyển trạng thái");
+      if (shouldToastInCatch(err)) {
+        toast.error(err.response?.data?.message || "Không thể chuyển trạng thái");
+      }
     },
   });
 
@@ -324,7 +328,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
+      if (shouldToastInCatch(err)) {
+        toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
+      }
     },
   });
 
@@ -338,7 +344,9 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Không thể cập nhật vòng phỏng vấn");
+      if (shouldToastInCatch(err)) {
+        toast.error(err.response?.data?.message || "Không thể cập nhật vòng phỏng vấn");
+      }
     },
   });
 
@@ -354,11 +362,13 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể xóa vòng phỏng vấn"
       );
+      }
     },
   });
 
@@ -385,11 +395,13 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể lưu khung giờ phỏng vấn"
       );
+      }
     },
   });
 
@@ -422,29 +434,6 @@ export function RecruitmentDetailPage() {
     });
   };
 
-  // UT-07 Mutation: Send Offer
-  const sendOfferMutation = useMutation({
-    mutationFn: (payload: SendOfferPayload) => offersApi.sendOffer(id!, payload),
-    onSuccess: () => {
-      toast.success("Gửi thư mời nhận việc (Offer) tới ứng viên thành công!");
-      setOfferPosition("");
-      setOfferSalary("");
-      setOfferStartDate("");
-      setOfferWorkLocation("");
-      setOfferDeadline("");
-      setOfferNote("");
-      queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
-      queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
-    },
-    onError: (err: any) => {
-      toast.error(
-        err?.response?.data?.message ||
-          err?.message ||
-          "Không thể gửi Offer (kiểm tra vòng phỏng vấn cuối phải PASS)"
-      );
-    },
-  });
-
   // UT-07 Mutation: Confirm Onboard
   const confirmOnboardMutation = useMutation({
     mutationFn: () => offersApi.confirmOnboard(id!),
@@ -454,33 +443,11 @@ export function RecruitmentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || err?.message || "Không thể xác nhận đi làm");
+      if (shouldToastInCatch(err)) {
+        toast.error(err?.response?.data?.message || err?.message || "Không thể xác nhận đi làm");
+      }
     },
   });
-
-  const handleSendOfferSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const salaryNum = Number(offerSalary);
-    if (
-      !offerPosition.trim() ||
-      !offerWorkLocation.trim() ||
-      !offerStartDate ||
-      !offerDeadline ||
-      Number.isNaN(salaryNum) ||
-      salaryNum <= 0
-    ) {
-      toast.error("Vui lòng nhập đầy đủ vị trí, mức lương (> 0), ngày bắt đầu, địa điểm và hạn trả lời.");
-      return;
-    }
-    sendOfferMutation.mutate({
-      position: offerPosition.trim(),
-      salary: salaryNum,
-      startDate: offerStartDate,
-      workLocation: offerWorkLocation.trim(),
-      responseDeadline: new Date(offerDeadline).toISOString(),
-      note: offerNote.trim() || undefined,
-    });
-  };
 
   const handleOpenEditRound = (round: InterviewRoundSummary) => {
     setEditingRound(round);
@@ -579,7 +546,9 @@ export function RecruitmentDetailPage() {
 
   const currentStatus = detail.recruitment.status;
   const statusCfg = STATUS_CONFIG[currentStatus] || { label: currentStatus, variant: "default" };
-  const allowedTransitions = isHr ? ALLOWED_HR_TRANSITIONS[currentStatus] || [] : [];
+  const isJobClosed = (jobDetail?.status || detail.jobStatus || detail.recruitment.jobStatus) === "CLOSED";
+  const canMutate = isHr && !isJobClosed;
+  const allowedTransitions = canMutate ? ALLOWED_HR_TRANSITIONS[currentStatus] || [] : [];
   const jobDetailPath = jobId ? (isHr ? `/hr/jobs/${jobId}` : `/staff/jobs/${jobId}`) : null;
 
   return (
@@ -617,6 +586,15 @@ export function RecruitmentDetailPage() {
           </div>
         </div>
       </div>
+
+      {isJobClosed && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <Lock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            Tin tuyển dụng đã đóng — hồ sơ đang ở chế độ chỉ xem. Bạn vẫn có thể xem thông tin, mở/tải CV và theo dõi lịch sử, nhưng không thể thay đổi trạng thái, phỏng vấn hay Offer thêm.
+          </span>
+        </div>
+      )}
 
       {/* Main Grid: Candidate Info & AI Score */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -799,7 +777,7 @@ export function RecruitmentDetailPage() {
       )}
 
       {/* Action Bar for HR Transitions */}
-      {isHr && (
+      {canMutate && (
         <Card>
           <CardHeader>
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
@@ -844,12 +822,12 @@ export function RecruitmentDetailPage() {
               Theo dõi lịch, kết quả và đánh giá của từng vòng phỏng vấn
             </p>
           </div>
-          {isHr && currentStatus === "INTERVIEW" && (
+          {canMutate && currentStatus === "INTERVIEW" && (
             <Button
               size="sm"
               variant="outline"
               leftIcon={<Plus className="h-3.5 w-3.5" />}
-              onClick={() => setIsCreateRoundOpen(true)}
+              onClick={openCreateRoundModal}
             >
               Thêm vòng phỏng vấn
             </Button>
@@ -859,9 +837,9 @@ export function RecruitmentDetailPage() {
           {detail.rounds.length === 0 ? (
             <div className="text-center py-8 text-xs text-muted bg-background/60 border border-dashed border-border rounded-xl">
               Chưa có vòng phỏng vấn nào được thiết lập.
-              {isHr && currentStatus === "INTERVIEW" && (
+              {canMutate && currentStatus === "INTERVIEW" && (
                 <div className="mt-2">
-                  <Button size="sm" variant="primary" onClick={() => setIsCreateRoundOpen(true)}>
+                  <Button size="sm" variant="primary" onClick={openCreateRoundModal}>
                     Tạo vòng phỏng vấn đầu tiên
                   </Button>
                 </div>
@@ -981,7 +959,7 @@ export function RecruitmentDetailPage() {
                                 Đã chấm điểm
                                 {round.score !== null ? ` (${round.score}/100)` : ""}
                               </span>
-                              {isHr && currentStatus === "INTERVIEW" && (
+                              {canMutate && currentStatus === "INTERVIEW" && (
                                 scoreMeta.isLocked ? (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-200 text-muted text-[11px] font-semibold">
                                     <Lock className="h-3 w-3" />
@@ -1000,7 +978,7 @@ export function RecruitmentDetailPage() {
                               )}
                             </div>
                           ) : round.schedule.status === "DONE" ? (
-                            isHr && currentStatus === "INTERVIEW" ? (
+                            canMutate && currentStatus === "INTERVIEW" ? (
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditRound(round)}
@@ -1010,7 +988,7 @@ export function RecruitmentDetailPage() {
                                 Chấm điểm
                               </button>
                             ) : null
-                          ) : (
+                          ) : !isJobClosed ? (
                             <MeetRoomLink
                               meetUrl={round.schedule.meetUrl}
                               scheduleId={round.schedule.id}
@@ -1020,7 +998,7 @@ export function RecruitmentDetailPage() {
                               Vào phòng họp
                               <ExternalLink className="h-3 w-3" />
                             </MeetRoomLink>
-                          )}
+                          ) : null}
                         </div>
                       )}
 
@@ -1074,7 +1052,7 @@ export function RecruitmentDetailPage() {
                       )}
                     </div>
 
-                    {isHr && currentStatus === "INTERVIEW" && (
+                    {canMutate && currentStatus === "INTERVIEW" && (
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         {!isScored && (!round.schedule || round.schedule.status !== "SCHEDULED") && (
                           <Button
@@ -1158,7 +1136,7 @@ export function RecruitmentDetailPage() {
         const emp = detail.employmentRecord;
         const confirmedAt = emp?.confirmedAt || offer?.confirmedAt || null;
 
-        if (!offer && !isHr) return null;
+        if (!offer && !canMutate) return null;
         if (!offer && currentStatus !== "INTERVIEW") return null;
 
         return (
@@ -1255,7 +1233,7 @@ export function RecruitmentDetailPage() {
                         )}
                       </div>
 
-                      {isHr && !confirmedAt && (
+                      {canMutate && !confirmedAt && (
                         <Button
                           size="sm"
                           variant="primary"
@@ -1270,7 +1248,7 @@ export function RecruitmentDetailPage() {
                   )}
                 </div>
               ) : (
-                <form onSubmit={handleSendOfferSubmit} className="space-y-4">
+                <div className="space-y-4">
                   {!isEligibleForOffer && (
                     <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
                       <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
@@ -1281,74 +1259,11 @@ export function RecruitmentDetailPage() {
                     </div>
                   )}
 
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <Input
-                      label="Vị trí tuyển dụng *"
-                      placeholder="Ví dụ: Java Backend Developer (Junior)"
-                      value={offerPosition}
-                      onChange={(e) => setOfferPosition(e.target.value)}
-                      required
-                    />
-                    <Input
-                      label="Mức lương đề nghị (VND) *"
-                      type="number"
-                      min={1}
-                      placeholder="18000000"
-                      value={offerSalary}
-                      onChange={(e) => setOfferSalary(e.target.value)}
-                      required
-                    />
-                    <Input
-                      label="Ngày bắt đầu làm việc *"
-                      type="date"
-                      value={offerStartDate}
-                      onChange={(e) => setOfferStartDate(e.target.value)}
-                      required
-                    />
-                    <Input
-                      label="Hạn ứng viên trả lời *"
-                      type="datetime-local"
-                      min={minDateTime}
-                      value={offerDeadline}
-                      onChange={(e) => setOfferDeadline(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <Input
-                    label="Địa điểm làm việc *"
-                    placeholder="Ví dụ: Tầng 21, Tòa nhà Handico, Nam Từ Liêm, Hà Nội"
-                    value={offerWorkLocation}
-                    onChange={(e) => setOfferWorkLocation(e.target.value)}
-                    required
+                  <SendOfferForm
+                    applicationId={detail.recruitment.id}
+                    jobId={detail.recruitment.jobId}
                   />
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="offerNote" className="block text-sm font-medium text-foreground">
-                      Ghi chú / Phúc lợi kèm theo
-                    </label>
-                    <textarea
-                      id="offerNote"
-                      rows={3}
-                      value={offerNote}
-                      onChange={(e) => setOfferNote(e.target.value)}
-                      placeholder="Mô tả ngắn về gói đãi ngộ, thời gian thử việc hoặc lời nhắn chào mừng..."
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
-                  </div>
-
-                  <div className="flex justify-end">
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      leftIcon={<Send className="h-4 w-4" />}
-                      isLoading={sendOfferMutation.isPending}
-                    >
-                      Gửi thư mời nhận việc (Offer)
-                    </Button>
-                  </div>
-                </form>
+                </div>
               )}
             </CardContent>
           </Card>

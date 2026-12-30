@@ -190,4 +190,50 @@ describe("RecruitmentDetailPage inline CV display", () => {
     fireEvent.click(screen.getByRole("button", { name: /Xem tin tuyển dụng/i }));
     expect(await screen.findByTestId("hr-job-detail-route")).toBeInTheDocument();
   });
+
+  it("locks recruitment mutations when JD is CLOSED while keeping read-only CV viewing", async () => {
+    vi.spyOn(recruitmentApi, "getReviewDetails").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "2026-12-23T09:00:00Z",
+      data: {
+        ...BASE_DETAIL,
+        jobStatus: "CLOSED",
+        recruitment: {
+          ...BASE_DETAIL.recruitment,
+          status: "INTERVIEW",
+          jobStatus: "CLOSED",
+        },
+      },
+    });
+    vi.spyOn(hrJobsApi, "getJob").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "2026-12-23T09:00:00Z",
+      data: {
+        id: "job-1",
+        companyId: "comp-1",
+        companyName: "RikkeiSoft",
+        title: "AI & Data Engineer",
+        position: "Data Engineer",
+        level: "JUNIOR",
+        type: "FULLTIME",
+        quantity: 2,
+        workMode: "ONSITE",
+        deadline: "2027-01-31",
+        status: "CLOSED",
+        skills: [],
+        updatedAt: "2026-12-23T09:00:00Z",
+      },
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/Tin tuyển dụng đã đóng — hồ sơ đang ở chế độ chỉ xem/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Thêm vòng phỏng vấn/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Gửi thư mời nhận việc \(Offer\)/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Mở CV trong tab mới/i })).toBeInTheDocument();
+  });
 });

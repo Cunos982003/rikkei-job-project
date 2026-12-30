@@ -225,27 +225,58 @@ public class EvidenceReportService {
             throw new SecurityException("Bạn không phải Mentor được phân công xử lý yêu cầu này");
         }
 
-        boolean syncedProfile = false;
-        if ("RESOLVED".equals(nextStatus)
+        // M2-03: Khóa trạng thái SAGA -> EXECUTING bằng FOR UPDATE trước khi gọi assessment-service
+        boolean needsProfileSync = "RESOLVED".equals(nextStatus)
                 && (request.updatedScore() != null
                 || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
-                || request.verified() != null)) {
-            assessmentServiceClient.updateSkillEvidenceByMentor(
-                    precheck.getEvidenceId(),
-                    mentorId,
-                    reason,
-                    request.updatedScore(),
-                    request.updatedTitle(),
-                    request.verified()
-            );
-            syncedProfile = true;
+                || request.verified() != null);
+        EvidenceReport claimed = executeInTx(() -> {
+            EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+                    .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
+            if (!"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+                throw new IllegalStateException("Yêu cầu này chưa được chuyển cho Mentor hoặc đã xử lý trước đó");
+            }
+            if (!mentorId.equals(report.getAssignedMentorId())) {
+                throw new SecurityException("Bạn không phải Mentor được phân công xử lý yêu cầu này");
+            }
+            if (needsProfileSync) {
+                report.setStatus("EXECUTING");
+                return evidenceReportRepo.saveAndFlush(report);
+            }
+            return report;
+        });
+
+        boolean syncedProfile = false;
+        if (needsProfileSync) {
+            try {
+                assessmentServiceClient.updateSkillEvidenceByMentor(
+                        claimed.getEvidenceId(),
+                        mentorId,
+                        reason,
+                        request.updatedScore(),
+                        request.updatedTitle(),
+                        request.verified()
+                );
+                syncedProfile = true;
+            } catch (RuntimeException ex) {
+                executeInTx(() -> {
+                    EvidenceReport revert = evidenceReportRepo.findByIdForUpdate(reportId).orElse(null);
+                    if (revert != null && "EXECUTING".equals(revert.getStatus())) {
+                        revert.setStatus("FORWARDED_TO_MENTOR");
+                        evidenceReportRepo.saveAndFlush(revert);
+                    }
+                    return null;
+                });
+                throw ex;
+            }
         }
 
         String trimmedReason = reason.trim();
         EvidenceReport saved = executeInTx(() -> {
             EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
                     .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
-            if (!"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+            String expected = needsProfileSync ? "EXECUTING" : "FORWARDED_TO_MENTOR";
+            if (!expected.equals(report.getStatus())) {
                 throw new IllegalStateException("Yêu cầu này chưa được chuyển cho Mentor hoặc đã xử lý trước đó");
             }
             if (!mentorId.equals(report.getAssignedMentorId())) {
@@ -306,15 +337,33 @@ public class EvidenceReportService {
             throw new IllegalStateException("Yêu cầu này đã được xử lý trước đó");
         }
 
+        // M2-03: Khóa trạng thái SAGA -> EXECUTING bằng FOR UPDATE trước khi gọi assessment-service
+        boolean needsProfileSync = "RESOLVED".equals(nextStatus)
+                && "SKILL_EVIDENCE".equals(normalizeTargetType(precheck.getTargetType()))
+                && (request.updatedScore() != null
+                || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
+                || request.verified() != null);
+
+        record ClaimedAdmin(EvidenceReport report, String previousStatus) {}
+        ClaimedAdmin claimed = executeInTx(() -> {
+            EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+                    .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
+            if (!"OPEN".equals(report.getStatus()) && !"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+                throw new IllegalStateException("Yêu cầu này đã được xử lý trước đó");
+            }
+            String prev = report.getStatus();
+            if (needsProfileSync) {
+                report.setStatus("EXECUTING");
+                report = evidenceReportRepo.saveAndFlush(report);
+            }
+            return new ClaimedAdmin(report, prev);
+        });
+
         boolean syncedProfile = false;
-        if ("RESOLVED".equals(nextStatus)) {
-            String targetType = normalizeTargetType(precheck.getTargetType());
-            if ("SKILL_EVIDENCE".equals(targetType)
-                    && (request.updatedScore() != null
-                    || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
-                    || request.verified() != null)) {
+        if (needsProfileSync) {
+            try {
                 assessmentServiceClient.updateSkillEvidence(
-                        precheck.getEvidenceId(),
+                        claimed.report().getEvidenceId(),
                         adminId,
                         reason,
                         request.updatedScore(),
@@ -322,6 +371,16 @@ public class EvidenceReportService {
                         request.verified()
                 );
                 syncedProfile = true;
+            } catch (RuntimeException ex) {
+                executeInTx(() -> {
+                    EvidenceReport revert = evidenceReportRepo.findByIdForUpdate(reportId).orElse(null);
+                    if (revert != null && "EXECUTING".equals(revert.getStatus())) {
+                        revert.setStatus(claimed.previousStatus());
+                        evidenceReportRepo.saveAndFlush(revert);
+                    }
+                    return null;
+                });
+                throw ex;
             }
         }
 
@@ -330,10 +389,14 @@ public class EvidenceReportService {
         SavedAdminResult txResult = executeInTx(() -> {
             EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
                     .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
-            if (!"OPEN".equals(report.getStatus()) && !"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+            if (needsProfileSync) {
+                if (!"EXECUTING".equals(report.getStatus())) {
+                    throw new IllegalStateException("Yêu cầu này đã được xử lý trước đó");
+                }
+            } else if (!"OPEN".equals(report.getStatus()) && !"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
                 throw new IllegalStateException("Yêu cầu này đã được xử lý trước đó");
             }
-            String previousStatus = report.getStatus();
+            String previousStatus = needsProfileSync ? claimed.previousStatus() : report.getStatus();
             report.setStatus(nextStatus);
             report.setResolutionNote(trimmedReason);
             report.setHandledBy(adminId);

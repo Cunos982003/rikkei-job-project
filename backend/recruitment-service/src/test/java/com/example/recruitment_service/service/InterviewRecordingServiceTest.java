@@ -44,6 +44,7 @@ import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.security.UserPrincipal;
 
@@ -85,7 +86,7 @@ class InterviewRecordingServiceTest {
         when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
         when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        MockMultipartFile seg0 = new MockMultipartFile("file", "s0.webm", "video/webm", "PART1-".getBytes());
+        MockMultipartFile seg0 = new MockMultipartFile("file", "s0.webm", "video/webm", webmPayload("PART1-"));
         MockMultipartFile seg1 = new MockMultipartFile("file", "s1.webm", "video/webm", "PART2".getBytes());
 
         InterviewRecordingResponse up0 = recordingService.uploadSegment(schedule.getId(), 0, seg0, hrActor);
@@ -97,7 +98,7 @@ class InterviewRecordingServiceTest {
         InterviewRecordingResponse finalized = recordingService.finalizeRecording(schedule.getId(), 125, hrActor);
         assertThat(finalized.recordingStatus()).isEqualTo(InterviewRecordingStatus.READY);
         assertThat(finalized.recordingDurationSeconds()).isEqualTo(125);
-        assertThat(finalized.recordingSizeBytes()).isEqualTo(11L);
+        assertThat(finalized.recordingSizeBytes()).isEqualTo(15L);
         assertThat(Files.exists(tempDir.resolve(schedule.getId() + ".mp4"))).isTrue();
         assertThat(Files.exists(tempDir.resolve("tmp").resolve(schedule.getId().toString()))).isFalse();
 
@@ -117,7 +118,7 @@ class InterviewRecordingServiceTest {
         UserPrincipal otherHr = new UserPrincipal(UUID.randomUUID(), "HR", UUID.randomUUID(), "other@corp.vn");
         when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
 
-        MockMultipartFile seg = new MockMultipartFile("file", "s0.webm", "video/webm", "abc".getBytes());
+        MockMultipartFile seg = new MockMultipartFile("file", "s0.webm", "video/webm", webmPayload("abc"));
 
         assertThatThrownBy(() -> recordingService.uploadSegment(schedule.getId(), 0, seg, otherHr))
                 .isInstanceOf(ApiException.class)
@@ -297,26 +298,34 @@ class InterviewRecordingServiceTest {
 
         Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
         Files.createDirectories(tmpDir);
-        Files.writeString(tmpDir.resolve("segment-00000.webm"), "SEG0", StandardCharsets.UTF_8);
+        Files.write(tmpDir.resolve("segment-00000.webm"), webmPayload("SEG0"));
 
         CountDownLatch autoFinalizeInSave = new CountDownLatch(1);
         CountDownLatch allowAutoFinalizeFinish = new CountDownLatch(1);
+        CountDownLatch uploadReadStaleSnapshot = new CountDownLatch(1);
 
-        when(scheduleRepository.findStaleRecordingSchedules(any())).thenReturn(List.of(dbSchedule));
-        when(scheduleRepository.findWithDetailsById(scheduleId)).thenReturn(Optional.of(staleReadSnapshot));
-        when(scheduleRepository.findById(scheduleId)).thenReturn(Optional.of(dbSchedule));
-        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+        // Dùng stubOnly() để tránh Mockito ghi invocation đồng thời từ 3 luồng gây lỗi/treo trên CI
+        InterviewScheduleRepository raceRepo = mock(
+                InterviewScheduleRepository.class,
+                org.mockito.Mockito.withSettings().stubOnly());
+        when(raceRepo.findStaleRecordingSchedules(any())).thenReturn(List.of(dbSchedule));
+        when(raceRepo.findWithDetailsById(scheduleId)).thenAnswer(inv -> {
+            uploadReadStaleSnapshot.countDown();
+            return Optional.of(staleReadSnapshot);
+        });
+        when(raceRepo.findById(scheduleId)).thenReturn(Optional.of(dbSchedule));
+        when(raceRepo.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
             InterviewSchedule saved = inv.getArgument(0);
             if (saved.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
                 autoFinalizeInSave.countDown();
-                allowAutoFinalizeFinish.await(5, TimeUnit.SECONDS);
+                allowAutoFinalizeFinish.await(15, TimeUnit.SECONDS);
             }
             return saved;
         });
 
         CountDownLatch mergeFinish = new CountDownLatch(1);
         InterviewRecordingService raceService = new InterviewRecordingService(
-                scheduleRepository,
+                raceRepo,
                 null,
                 null,
                 tempDir.toString(),
@@ -325,9 +334,12 @@ class InterviewRecordingServiceTest {
             @Override
             protected void runFfmpegMerge(Path dir, List<Path> segments, Path outputMp4) throws IOException {
                 try {
-                    mergeFinish.await(5, TimeUnit.SECONDS);
+                    if (!mergeFinish.await(15, TimeUnit.SECONDS)) {
+                        return;
+                    }
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
+                    return;
                 }
                 Files.writeString(outputMp4, "MERGED", StandardCharsets.UTF_8);
             }
@@ -336,7 +348,7 @@ class InterviewRecordingServiceTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<?> autoFuture = pool.submit(raceService::autoFinalizeAbandonedRecordings);
-            assertThat(autoFinalizeInSave.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(autoFinalizeInSave.await(15, TimeUnit.SECONDS)).isTrue();
 
             MockMultipartFile seg1 = new MockMultipartFile("file", "s1.webm", "video/webm", "SEG1".getBytes());
             Future<Throwable> uploadFuture = pool.submit(() -> {
@@ -348,12 +360,13 @@ class InterviewRecordingServiceTest {
                 }
             });
 
-            // Give uploadSegment a moment to hit the schedule lock while autoFinalize is mid-save
-            Thread.sleep(150);
+            // Đợi uploadSegment đọc snapshot stale (RECORDING) rồi tiến tới lock trong lúc autoFinalize đang save PROCESSING
+            assertThat(uploadReadStaleSnapshot.await(15, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(50);
             allowAutoFinalizeFinish.countDown();
-            autoFuture.get(5, TimeUnit.SECONDS);
+            autoFuture.get(15, TimeUnit.SECONDS);
 
-            Throwable uploadErr = uploadFuture.get(5, TimeUnit.SECONDS);
+            Throwable uploadErr = uploadFuture.get(15, TimeUnit.SECONDS);
             assertThat(uploadErr)
                     .isInstanceOf(ApiException.class)
                     .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
@@ -362,8 +375,9 @@ class InterviewRecordingServiceTest {
         } finally {
             allowAutoFinalizeFinish.countDown();
             mergeFinish.countDown();
-            raceService.shutdownExecutor();
+            raceService.shutdownAndAwaitExecutorsForTest();
             pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
 
@@ -503,7 +517,7 @@ class InterviewRecordingServiceTest {
         when(scheduleRepository.findById(scheduleId)).thenReturn(Optional.of(schedule));
         when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        MockMultipartFile seg0 = new MockMultipartFile("file", "s0.webm", "video/webm", "PART1".getBytes());
+        MockMultipartFile seg0 = new MockMultipartFile("file", "s0.webm", "video/webm", webmPayload("PART1"));
         recordingService.uploadSegment(scheduleId, 0, seg0, hrActor);
 
         assertThatThrownBy(() -> recordingService.finalizeRecording(scheduleId, 10, hrActor))
@@ -634,5 +648,74 @@ class InterviewRecordingServiceTest {
         schedule.setMeetUrl("/interviews/room/" + schedule.getId());
         schedule.setStatus(InterviewScheduleStatus.DONE);
         return schedule;
+    }
+
+    @Test
+    void closedJobBlocksUploadAndFinalizeButAllowsReadAndList() {
+        InterviewSchedule schedule = sampleSchedule();
+        UUID jobId = UUID.randomUUID();
+        schedule.getRound().getRecruitment().setJob_id(jobId);
+
+        JobServiceClient jobClient = mock(JobServiceClient.class);
+        when(jobClient.getJobInternal(jobId))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW, COMPANY_ID, List.of()));
+        recordingService.setJobServiceClient(jobClient);
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        MockMultipartFile seg = new MockMultipartFile("file", "s0.webm", "video/webm", webmPayload("PART1"));
+
+        assertThatThrownBy(() -> recordingService.uploadSegment(schedule.getId(), 0, seg, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        assertThatThrownBy(() -> recordingService.finalizeRecording(schedule.getId(), 60, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        assertThat(recordingService.getRecordingStatus(schedule.getId(), hrActor).scheduleId())
+                .isEqualTo(schedule.getId());
+        assertThat(recordingService.listRecordings(schedule.getId(), hrActor)).isEmpty();
+    }
+
+    @Test
+    void uploadSegmentRejectsInvalidMagicBytesAndFailsClosedWhenJobServiceUnavailable() {
+        InterviewSchedule schedule = sampleSchedule();
+        UUID jobId = UUID.randomUUID();
+        schedule.getRound().getRecruitment().setJob_id(jobId);
+
+        JobServiceClient jobClient = mock(JobServiceClient.class);
+        when(jobClient.getJobInternal(jobId))
+                .thenReturn(new JobServiceClient.JobDetails("APPROVED", FIXED_NOW.plusSeconds(3600), COMPANY_ID, List.of()));
+        recordingService.setJobServiceClient(jobClient);
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+
+        MockMultipartFile maliciousHtml = new MockMultipartFile(
+                "file", "evil.webm", "video/webm", "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> recordingService.uploadSegment(schedule.getId(), 0, maliciousHtml, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.BAD_REQUEST, "INVALID_RECORDING_FORMAT");
+
+        when(jobClient.getJobInternal(jobId))
+                .thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Unavailable", "SERVICE_UNAVAILABLE"));
+
+        MockMultipartFile validHeader = new MockMultipartFile("file", "s0.webm", "video/webm", webmPayload("PART1"));
+        assertThatThrownBy(() -> recordingService.uploadSegment(schedule.getId(), 0, validHeader, hrActor))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    private static byte[] webmPayload(String tail) {
+        byte[] suffix = tail.getBytes(StandardCharsets.UTF_8);
+        byte[] out = new byte[4 + suffix.length];
+        out[0] = 0x1A;
+        out[1] = 0x45;
+        out[2] = (byte) 0xDF;
+        out[3] = (byte) 0xA3;
+        System.arraycopy(suffix, 0, out, 4, suffix.length);
+        return out;
     }
 }

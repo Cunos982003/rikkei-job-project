@@ -1,4 +1,9 @@
-import { api, buildDevIdentityHeaders, getAccessToken, handleUnauthorizedSession } from "../client";
+import {
+  api,
+  buildDevIdentityHeaders,
+  fetchWithAuthRetry,
+  handleUnauthorizedSession,
+} from "../client";
 import type { ApiResponse } from "../types/api";
 
 export type ConversationMode = "CAREER" | "INTERVIEW";
@@ -93,10 +98,8 @@ export const careerChatApi = {
       Accept: "text/event-stream",
       ...buildDevIdentityHeaders(),
     };
-    const token = getAccessToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
 
-    const response = await fetch(
+    const response = await fetchWithAuthRetry(
       `${AI_CAREER_CONVERSATIONS_BASE}/${conversationId}/messages`,
       {
         method: "POST",

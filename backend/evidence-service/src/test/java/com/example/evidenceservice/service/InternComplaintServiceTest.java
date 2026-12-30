@@ -333,4 +333,51 @@ class InternComplaintServiceTest {
                 () -> service.listForHr(otherHrId, companyId, null, jobId, 0, 20));
         assertEquals(HttpStatus.FORBIDDEN, filterEx.getStatusCode());
     }
+
+    @Test
+    void compensationFailureKeepsCompensationPendingAndBlocksTransitionToRevisionOrCancelled() {
+        UUID complaintId = UUID.randomUUID();
+        InternComplaint c = new InternComplaint();
+        c.setId(complaintId);
+        c.setJobId(jobId);
+        c.setJobTitle("Private JD");
+        c.setCompanyId(companyId);
+        c.setCompanyName("Rikkeisoft");
+        c.setHrUserId(hrId);
+        c.setViolatingUserId(violatingId);
+        c.setMentorId(mentorId);
+        c.setViolationType(InternComplaint.VIOLATION_POLICY);
+        c.setTitle("Vi phạm");
+        c.setDescription("Chi tiết");
+        c.setStatus(InternComplaint.STATUS_EXECUTION_FAILED);
+
+        when(complaintRepository.findById(complaintId)).thenReturn(Optional.of(c));
+        when(complaintRepository.save(any(InternComplaint.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jobServiceClient.compensateComplaintAction(eq(complaintId), eq(staffId), any())).thenReturn(false);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
+                service.staffResolutionDecision(complaintId, staffId, "STAFF", "Staff A",
+                        new StaffStep2DecisionRequest("REJECT_FOR_REVISION", null, "Cần sửa lại", null, null)));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex.getStatusCode());
+        assertEquals(InternComplaint.STATUS_COMPENSATION_PENDING, c.getStatus());
+
+        // When downstream recovery succeeds on retry -> transitions cleanly to REVISION_REQUIRED
+        when(jobServiceClient.compensateComplaintAction(eq(complaintId), eq(staffId), any())).thenReturn(true);
+        var revised = service.staffResolutionDecision(complaintId, staffId, "STAFF", "Staff A",
+                new StaffStep2DecisionRequest("REJECT_FOR_REVISION", null, "Cần sửa lại", null, null));
+        assertEquals(InternComplaint.STATUS_REVISION_REQUIRED, revised.status());
+    }
+
+    @Test
+    void findRestrictedPrivateJobIdsForHrFailsClosedWhenTokenMissingOrUpstreamUnavailable() {
+        JobServiceClient missingTokenClient = new JobServiceClient("http://127.0.0.1:1", "");
+        ResponseStatusException missingTokenEx = assertThrows(ResponseStatusException.class, () ->
+                missingTokenClient.findRestrictedPrivateJobIdsForHr(companyId, hrId));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, missingTokenEx.getStatusCode());
+
+        JobServiceClient unreachableClient = new JobServiceClient("http://127.0.0.1:1", "internal-token");
+        ResponseStatusException upstreamEx = assertThrows(ResponseStatusException.class, () ->
+                unreachableClient.findRestrictedPrivateJobIdsForHr(companyId, hrId));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, upstreamEx.getStatusCode());
+    }
 }

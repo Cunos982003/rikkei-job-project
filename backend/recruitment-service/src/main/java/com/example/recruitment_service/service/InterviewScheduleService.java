@@ -292,7 +292,6 @@ public class InterviewScheduleService {
         this.clock = clock;
     }
 
-    @Transactional
     public List<InterviewSlotResponse> proposeSlots(
             UUID roundId,
             List<InterviewSlotInput> inputs,
@@ -301,7 +300,6 @@ public class InterviewScheduleService {
         return proposeSlots(roundId, inputs, null, actor, authorization, null, null);
     }
 
-    @Transactional
     public List<InterviewSlotResponse> proposeSlots(
             UUID roundId,
             List<InterviewSlotInput> inputs,
@@ -310,35 +308,66 @@ public class InterviewScheduleService {
             String authorization,
             String userId,
             String userRole) {
-        InterviewRound round = getOwnedRoundForHr(roundId, actor, authorization, userId, userRole);
-        ensureRecruitmentInInterview(round.getRecruitment());
+        if (!"HR".equals(actor.role()) || actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can manage interview slots");
+        }
         validateSlotInputs(inputs);
         Instant now = Instant.now(clock);
         validateResponseDeadline(responseDeadline, now);
 
-        if (scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
-                roundId, InterviewScheduleStatus.SCHEDULED).isPresent()) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "This round already has a scheduled interview. Use reschedule to propose new slots.",
-                    "ROUND_ALREADY_SCHEDULED");
-        }
+        Recruitment roundRecruitment = runInTx(true, () -> {
+            InterviewRound r = roundRepository.findById(roundId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+            r.getRecruitment().getCompany_id();
+            r.getRecruitment().getJob_id();
+            return r.getRecruitment();
+        });
+        JobServiceClient.JobDetails job = verifyHrOwnsRecruitment(roundRecruitment, actor, authorization, userId, userRole);
+        JobServiceClient.ensureJobNotClosed(job);
 
-        ensureNoOverlapWithExistingOpenSlots(roundId, inputs);
-        ensureNoScheduleConflictsForSlots(round, inputs);
+        record ProposeResult(
+                InterviewRound round,
+                int savedCount,
+                boolean hadPreviousExpiryWithoutPending,
+                List<InterviewSlotResponse> responses) {}
 
-        boolean hadPreviousExpiryWithoutPending = !round.isPendingInvitation()
-                && round.getRecruitment().getInterviewExpiredCount() > 0;
-        if (!round.isPendingInvitation() || responseDeadline != null) {
-            round.setSlotsResponseDeadline(responseDeadline);
-        }
-        round.setPendingInvitation(true);
-        round.setInvitedByUserId(actor.id());
-        roundRepository.save(round);
+        ProposeResult result = runInTx(false, () -> {
+            InterviewRound round = roundRepository.findByIdForUpdate(roundId)
+                    .or(() -> roundRepository.findById(roundId))
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+            ensureRecruitmentInInterview(round.getRecruitment());
 
-        List<InterviewSlot> saved = saveOpenSlots(round, inputs);
-        notifyCandidateSlotsProposed(round, saved.size(), hadPreviousExpiryWithoutPending, false);
-        return saved.stream().map(InterviewSlotResponse::from).toList();
+            if (scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                    roundId, InterviewScheduleStatus.SCHEDULED).isPresent()) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "This round already has a scheduled interview. Use reschedule to propose new slots.",
+                        "ROUND_ALREADY_SCHEDULED");
+            }
+
+            ensureNoOverlapWithExistingOpenSlots(roundId, inputs);
+            ensureNoScheduleConflictsForSlots(round, inputs);
+
+            boolean hadPreviousExpiryWithoutPending = !round.isPendingInvitation()
+                    && round.getRecruitment().getInterviewExpiredCount() > 0;
+            if (!round.isPendingInvitation() || responseDeadline != null) {
+                round.setSlotsResponseDeadline(responseDeadline);
+            }
+            round.setPendingInvitation(true);
+            round.setInvitedByUserId(actor.id());
+            roundRepository.save(round);
+
+            List<InterviewSlot> saved = saveOpenSlots(round, inputs);
+            return new ProposeResult(
+                    round,
+                    saved.size(),
+                    hadPreviousExpiryWithoutPending,
+                    saved.stream().map(InterviewSlotResponse::from).toList());
+        });
+
+        notifyCandidateSlotsProposed(
+                result.round(), result.savedCount(), result.hadPreviousExpiryWithoutPending(), false);
+        return result.responses();
     }
 
     @Transactional(readOnly = true)
@@ -459,6 +488,12 @@ public class InterviewScheduleService {
             return List.of();
         }
         List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
+        Map<UUID, String> jobStatuses = jobServiceClient != null
+                ? jobServiceClient.getJobStatusesBatch(rounds.stream()
+                        .map(r -> r.getRecruitment() != null ? r.getRecruitment().getJob_id() : null)
+                        .filter(java.util.Objects::nonNull)
+                        .toList())
+                : Map.of();
 
         Map<UUID, List<InterviewSlotResponse>> slotsByRound = new LinkedHashMap<>();
         for (InterviewSlot slot : slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
@@ -499,12 +534,12 @@ public class InterviewScheduleService {
                     round.getSlotsResponseDeadline(),
                     recruitment.getInterviewExpiredCount(),
                     roundSlots,
-                    schedule));
+                    schedule,
+                    jobStatuses.get(recruitment.getJob_id())));
         }
         return results;
     }
 
-    @Transactional
     public InterviewScheduleResponse pickSlot(
             UUID roundId,
             UUID slotId,
@@ -516,69 +551,68 @@ public class InterviewScheduleService {
             if (!"CANDIDATE".equals(candidate.role())) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Only candidates can pick an interview slot");
             }
-            InterviewRound round = roundRepository.findByIdForUpdate(roundId)
-                    .or(() -> roundRepository.findById(roundId))
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
-            Recruitment recruitment = round.getRecruitment();
-            if (!candidate.id().equals(recruitment.getUser_id())) {
-                throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
-            }
-            if (recruitment.getStatus() != RecruitmentStatus.INTERVIEW) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Chỉ có thể chọn khung giờ khi đơn ứng tuyển đang ở trạng thái INTERVIEW",
-                        "RECRUITMENT_NOT_IN_INTERVIEW");
+
+            record RoundJobInfo(
+                    UUID jobId,
+                    String interviewerEmail,
+                    int roundNo,
+                    String roundName) {}
+
+            RoundJobInfo roundJobInfo = runInTx(true, () -> {
+                InterviewRound round = roundRepository.findById(roundId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+                Recruitment recruitment = round.getRecruitment();
+                if (!candidate.id().equals(recruitment.getUser_id())) {
+                    throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
+                }
+                if (recruitment.getStatus() != RecruitmentStatus.INTERVIEW) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "Chỉ có thể chọn khung giờ khi đơn ứng tuyển đang ở trạng thái INTERVIEW",
+                            "RECRUITMENT_NOT_IN_INTERVIEW");
+                }
+                return new RoundJobInfo(
+                        recruitment.getJob_id(),
+                        round.getInterviewerEmail(),
+                        round.getRoundNo(),
+                        round.getName());
+            });
+
+            // M3-14: Fail-closed job status outside DB lock/transaction
+            JobServiceClient.JobDetails job = null;
+            if (jobServiceClient != null && roundJobInfo.jobId() != null) {
+                job = jobServiceClient.getJobInternal(roundJobInfo.jobId());
+                JobServiceClient.ensureJobNotClosed(job);
             }
 
-            InterviewSlot chosenSlot = slotRepository.findByIdAndRound_Id(slotId, roundId)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview slot not found"));
+            record PickPrecheck(
+                    Instant slotStartAt,
+                    Instant slotEndAt) {}
 
-            if (chosenSlot.getStatus() == InterviewSlotStatus.EXPIRED) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Khung giờ phỏng vấn đã quá hạn phản hồi",
-                        "SLOT_EXPIRED");
-            }
-            if (chosenSlot.getStatus() != InterviewSlotStatus.OPEN) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Interview slot is no longer available (status: " + chosenSlot.getStatus() + ")",
-                        "SLOT_NOT_OPEN");
-            }
-            Instant now = Instant.now(clock);
-            if (!chosenSlot.getStartAt().isAfter(now)) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Khung giờ phỏng vấn đã qua thời gian bắt đầu và không thể chọn",
-                        "SLOT_EXPIRED");
-            }
-            if (round.getSlotsResponseDeadline() != null && !round.getSlotsResponseDeadline().isAfter(now)) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Lời mời chọn khung giờ phỏng vấn đã quá hạn phản hồi",
-                        "SLOT_EXPIRED");
-            }
-            if (scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
-                    roundId, InterviewScheduleStatus.SCHEDULED).isPresent()) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "An interview schedule is already confirmed for this round",
-                        "ROUND_ALREADY_SCHEDULED");
-            }
+            PickPrecheck precheck = runInTx(true, () -> {
+                InterviewRound round = roundRepository.findById(roundId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+                InterviewSlot chosenSlot = slotRepository.findByIdAndRound_Id(slotId, roundId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview slot not found"));
+                validatePickableSlot(round, chosenSlot);
+                ensureNoScheduleConflict(round, chosenSlot.getStartAt(), chosenSlot.getEndAt());
+                return new PickPrecheck(chosenSlot.getStartAt(), chosenSlot.getEndAt());
+            });
 
-            ensureNoScheduleConflict(round, chosenSlot.getStartAt(), chosenSlot.getEndAt());
+            List<String> hrRecipients = resolveHrRecipients(
+                    roundJobInfo.interviewerEmail(), roundJobInfo.jobId(), job);
 
-            String roomTitle = "Phỏng vấn Vòng " + round.getRoundNo() + " - " + round.getName();
+            String roomTitle = "Phỏng vấn Vòng " + roundJobInfo.roundNo() + " - " + roundJobInfo.roundName();
             boolean internalMeet = rikkeiMeetClient.isInternalMode();
             Timer.Sample meetRoomSample = interviewMetricsService != null
                     ? interviewMetricsService.startMeetRoomTimer()
                     : null;
-            String initialMeetUrl;
+            String precreatedMeetUrl;
             if (internalMeet) {
-                initialMeetUrl = "/interviews/room/pending";
+                precreatedMeetUrl = "/interviews/room/pending";
             } else {
                 try {
-                    initialMeetUrl = rikkeiMeetClient.createRoom(roomTitle, chosenSlot.getStartAt(), chosenSlot.getEndAt());
+                    precreatedMeetUrl = rikkeiMeetClient.createRoom(roomTitle, precheck.slotStartAt(), precheck.slotEndAt());
                     if (interviewMetricsService != null) {
                         interviewMetricsService.recordMeetRoomCreateSuccess(meetRoomSample);
                     }
@@ -589,7 +623,7 @@ public class InterviewScheduleService {
                     String traceId = MDC.get("traceId");
                     log.error(
                             "Failed to create Rikkei Meet room: interviewId={}, slotId={}, traceId={}, error={}",
-                            round.getId(),
+                            roundId,
                             slotId,
                             StringUtils.hasText(traceId) ? traceId : "-",
                             ex.getMessage(),
@@ -598,93 +632,155 @@ public class InterviewScheduleService {
                 }
             }
 
-            List<InterviewSlot> allSlots = slotRepository.findByRound_IdOrderByStartAtAsc(roundId);
-            for (InterviewSlot slot : allSlots) {
-                if (slot.getId().equals(chosenSlot.getId())) {
-                    slot.setStatus(InterviewSlotStatus.PICKED);
-                } else if (slot.getStatus() == InterviewSlotStatus.OPEN) {
-                    slot.setStatus(InterviewSlotStatus.CANCELLED);
+            record PickCommitOutcome(
+                    InterviewRound round,
+                    Recruitment recruitment,
+                    InterviewSlot chosenSlot,
+                    InterviewSchedule savedSchedule) {}
+
+            PickCommitOutcome outcome = runInTx(false, () -> {
+                InterviewRound round = roundRepository.findByIdForUpdate(roundId)
+                        .or(() -> roundRepository.findById(roundId))
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+                Recruitment recruitment = round.getRecruitment();
+                if (!candidate.id().equals(recruitment.getUser_id())) {
+                    throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
                 }
-            }
-            slotRepository.saveAll(allSlots);
+                if (recruitment.getStatus() != RecruitmentStatus.INTERVIEW) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "Chỉ có thể chọn khung giờ khi đơn ứng tuyển đang ở trạng thái INTERVIEW",
+                            "RECRUITMENT_NOT_IN_INTERVIEW");
+                }
+                InterviewSlot chosenSlot = slotRepository.findByIdAndRound_Id(slotId, roundId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview slot not found"));
+                validatePickableSlot(round, chosenSlot);
+                ensureNoScheduleConflict(round, chosenSlot.getStartAt(), chosenSlot.getEndAt());
 
-            round.setPendingInvitation(false);
-            round.setScheduledAt(LocalDateTime.ofInstant(chosenSlot.getStartAt(), ZoneOffset.UTC));
-            roundRepository.save(round);
+                List<InterviewSlot> allSlots = slotRepository.findByRound_IdOrderByStartAtAsc(roundId);
+                for (InterviewSlot slot : allSlots) {
+                    if (slot.getId().equals(chosenSlot.getId())) {
+                        slot.setStatus(InterviewSlotStatus.PICKED);
+                    } else if (slot.getStatus() == InterviewSlotStatus.OPEN) {
+                        slot.setStatus(InterviewSlotStatus.CANCELLED);
+                    }
+                }
+                slotRepository.saveAll(allSlots);
 
-            InterviewSchedule schedule = new InterviewSchedule();
-            schedule.setRound(round);
-            schedule.setSlot(chosenSlot);
-            schedule.setMeetUrl(initialMeetUrl);
-            schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
-            InterviewSchedule savedSchedule;
-            try {
-                savedSchedule = scheduleRepository.save(schedule);
-            } catch (DataIntegrityViolationException ex) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "An interview schedule is already confirmed for this round or slot",
-                        "ROUND_ALREADY_SCHEDULED");
-            }
-            String meetUrl = initialMeetUrl;
-            if (internalMeet) {
+                round.setPendingInvitation(false);
+                round.setScheduledAt(LocalDateTime.ofInstant(chosenSlot.getStartAt(), ZoneOffset.UTC));
+                roundRepository.save(round);
+
+                InterviewSchedule schedule = new InterviewSchedule();
+                schedule.setRound(round);
+                schedule.setSlot(chosenSlot);
+                schedule.setMeetUrl(precreatedMeetUrl);
+                schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+                InterviewSchedule savedSchedule;
                 try {
-                    meetUrl = rikkeiMeetClient.buildInternalRoomPath(savedSchedule.getId());
-                    savedSchedule.setMeetUrl(meetUrl);
-                    savedSchedule = scheduleRepository.save(savedSchedule);
-                    if (interviewMetricsService != null) {
-                        interviewMetricsService.recordMeetRoomCreateSuccess(meetRoomSample);
-                    }
-                } catch (RuntimeException ex) {
-                    if (interviewMetricsService != null) {
-                        interviewMetricsService.recordMeetRoomCreateFailure(meetRoomSample);
-                    }
-                    String traceId = MDC.get("traceId");
-                    log.error(
-                            "Failed to create Rikkei Meet room: interviewId={}, slotId={}, traceId={}, error={}",
-                            savedSchedule.getId(),
-                            slotId,
-                            StringUtils.hasText(traceId) ? traceId : "-",
-                            ex.getMessage(),
-                            ex);
-                    throw ex;
+                    savedSchedule = scheduleRepository.save(schedule);
+                } catch (DataIntegrityViolationException ex) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "An interview schedule is already confirmed for this round or slot",
+                            "ROUND_ALREADY_SCHEDULED");
                 }
-            }
+                String meetUrl = precreatedMeetUrl;
+                if (internalMeet) {
+                    try {
+                        meetUrl = rikkeiMeetClient.buildInternalRoomPath(savedSchedule.getId());
+                        savedSchedule.setMeetUrl(meetUrl);
+                        savedSchedule = scheduleRepository.save(savedSchedule);
+                        if (interviewMetricsService != null) {
+                            interviewMetricsService.recordMeetRoomCreateSuccess(meetRoomSample);
+                        }
+                    } catch (RuntimeException ex) {
+                        if (interviewMetricsService != null) {
+                            interviewMetricsService.recordMeetRoomCreateFailure(meetRoomSample);
+                        }
+                        String traceId = MDC.get("traceId");
+                        log.error(
+                                "Failed to create Rikkei Meet room: interviewId={}, slotId={}, traceId={}, error={}",
+                                savedSchedule.getId(),
+                                slotId,
+                                StringUtils.hasText(traceId) ? traceId : "-",
+                                ex.getMessage(),
+                                ex);
+                        throw ex;
+                    }
+                }
 
-            List<String> hrRecipients = resolveHrRecipients(round, recruitment, authorization, userId, userRole);
-            String externalMeetUrl = resolvePublicMeetUrl(meetUrl);
-            String icsContent = IcsCalendarBuilder.buildInterviewInvite(
-                    savedSchedule.getId(),
-                    roomTitle,
-                    "Phỏng vấn trực tuyến qua Rikkei Meet: " + externalMeetUrl,
-                    externalMeetUrl,
-                    chosenSlot.getStartAt(),
-                    chosenSlot.getEndAt(),
-                    Instant.now(clock));
+                String externalMeetUrl = resolvePublicMeetUrl(meetUrl);
+                String icsContent = IcsCalendarBuilder.buildInterviewInvite(
+                        savedSchedule.getId(),
+                        roomTitle,
+                        "Phỏng vấn trực tuyến qua Rikkei Meet: " + externalMeetUrl,
+                        externalMeetUrl,
+                        chosenSlot.getStartAt(),
+                        chosenSlot.getEndAt(),
+                        Instant.now(clock));
 
-            eventPublisher.publishEvent(new InterviewScheduledEvent(
-                    savedSchedule.getId(),
-                    round.getId(),
-                    recruitment.getId(),
-                    round.getName(),
-                    recruitment.getCandidate_email(),
-                    hrRecipients,
-                    chosenSlot.getStartAt(),
-                    chosenSlot.getEndAt(),
-                    externalMeetUrl,
-                    icsContent));
+                eventPublisher.publishEvent(new InterviewScheduledEvent(
+                        savedSchedule.getId(),
+                        round.getId(),
+                        recruitment.getId(),
+                        round.getName(),
+                        recruitment.getCandidate_email(),
+                        hrRecipients,
+                        chosenSlot.getStartAt(),
+                        chosenSlot.getEndAt(),
+                        externalMeetUrl,
+                        icsContent));
 
-            notifyHrSlotConfirmed(round, recruitment, chosenSlot, savedSchedule);
+                return new PickCommitOutcome(round, recruitment, chosenSlot, savedSchedule);
+            });
+
+            notifyHrSlotConfirmed(outcome.round(), outcome.recruitment(), outcome.chosenSlot(), outcome.savedSchedule());
 
             if (interviewMetricsService != null) {
                 interviewMetricsService.recordScheduleSuccess();
             }
-            return InterviewScheduleResponse.from(savedSchedule);
+            return InterviewScheduleResponse.from(outcome.savedSchedule());
         } catch (RuntimeException ex) {
             if (interviewMetricsService != null) {
                 interviewMetricsService.recordScheduleFailure();
             }
             throw ex;
+        }
+    }
+
+    private void validatePickableSlot(InterviewRound round, InterviewSlot chosenSlot) {
+        if (chosenSlot.getStatus() == InterviewSlotStatus.EXPIRED) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Khung giờ phỏng vấn đã quá hạn phản hồi",
+                    "SLOT_EXPIRED");
+        }
+        if (chosenSlot.getStatus() != InterviewSlotStatus.OPEN) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Interview slot is no longer available (status: " + chosenSlot.getStatus() + ")",
+                    "SLOT_NOT_OPEN");
+        }
+        Instant now = Instant.now(clock);
+        if (!chosenSlot.getStartAt().isAfter(now)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Khung giờ phỏng vấn đã qua thời gian bắt đầu và không thể chọn",
+                    "SLOT_EXPIRED");
+        }
+        if (round.getSlotsResponseDeadline() != null && !round.getSlotsResponseDeadline().isAfter(now)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Lời mời chọn khung giờ phỏng vấn đã quá hạn phản hồi",
+                    "SLOT_EXPIRED");
+        }
+        if (scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                round.getId(), InterviewScheduleStatus.SCHEDULED).isPresent()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "An interview schedule is already confirmed for this round",
+                    "ROUND_ALREADY_SCHEDULED");
         }
     }
 
@@ -714,12 +810,14 @@ public class InterviewScheduleService {
 
         final Instant rangeFrom = effectiveFrom;
         final Instant rangeTo = effectiveTo;
-        return runInTx(true, () -> scheduleRepository.findCompanySchedulesInRange(actor.companyId(), rangeFrom, rangeTo)
+        List<CompanyInterviewResponse> items = runInTx(true, () -> scheduleRepository
+                .findCompanySchedulesInRange(actor.companyId(), rangeFrom, rangeTo)
                 .stream()
                 .filter(s -> s.getRound() == null || s.getRound().getRecruitment() == null
                         || !excludedJobIds.contains(s.getRound().getRecruitment().getJob_id()))
                 .map(CompanyInterviewResponse::from)
                 .toList());
+        return enrichCompanyInterviewsWithJobStatus(items);
     }
 
     public List<CompanyInterviewResponse> listCompanyInterviewHistory(
@@ -733,7 +831,8 @@ public class InterviewScheduleService {
         Set<UUID> excludedJobIds = jobServiceClient != null
                 ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
                 : Set.of();
-        return runInTx(true, () -> scheduleRepository.findCompanyHistoryByCompanyId(actor.companyId())
+        List<CompanyInterviewResponse> items = runInTx(true, () -> scheduleRepository
+                .findCompanyHistoryByCompanyId(actor.companyId())
                 .stream()
                 .filter(s -> s.getStatus() != InterviewScheduleStatus.CANCELLED)
                 .filter(s -> s.getRound() == null || s.getRound().getRecruitment() == null
@@ -750,6 +849,32 @@ public class InterviewScheduleService {
                 })
                 .map(CompanyInterviewResponse::from)
                 .toList());
+        return enrichCompanyInterviewsWithJobStatus(items);
+    }
+
+    private List<CompanyInterviewResponse> enrichCompanyInterviewsWithJobStatus(List<CompanyInterviewResponse> items) {
+        if (items.isEmpty() || jobServiceClient == null) {
+            return items;
+        }
+        Map<UUID, String> statuses = jobServiceClient.getJobStatusesBatch(
+                items.stream().map(CompanyInterviewResponse::jobId).filter(Objects::nonNull).distinct().toList());
+        if (statuses == null || statuses.isEmpty()) {
+            return items;
+        }
+        return items.stream()
+                .map(item -> {
+                    String jobStatus = item.jobId() != null ? statuses.get(item.jobId()) : null;
+                    return jobStatus == null ? item : new CompanyInterviewResponse(
+                            item.scheduleId(), item.roundId(), item.recruitmentId(), item.jobId(),
+                            item.candidateId(), item.candidateEmail(), item.roundNo(), item.roundName(),
+                            item.interviewerEmail(), item.startAt(), item.endAt(), item.meetUrl(),
+                            item.status(), item.reminded24hAt(), item.reminded1hAt(), item.roundResult(),
+                            item.roundScore(), item.roundNote(), item.recordingStatus(),
+                            item.recordingDurationSeconds(), item.recordingSizeBytes(), item.recordedAt(),
+                            item.roundScoreEditCount(), item.maxRoundScoreEdits(), item.roundScoreLocked(),
+                            item.recruitmentStatus(), jobStatus);
+                })
+                .toList();
     }
 
     public List<CompanyInterviewInvitationResponse> listCompanyInterviewInvitations(
@@ -766,7 +891,7 @@ public class InterviewScheduleService {
                 ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
                 : Set.of();
 
-        return runInTx(true, () -> {
+        List<CompanyInterviewInvitationResponse> baseInvitations = runInTx(true, () -> {
             List<InterviewRound> rounds = roundRepository.findCompanyRoundsWithSlots(actor.companyId());
             if (rounds.isEmpty()) {
                 return List.of();
@@ -822,6 +947,31 @@ public class InterviewScheduleService {
                     Comparator.nullsLast(Comparator.reverseOrder())));
             return invitations;
         });
+
+        if (baseInvitations.isEmpty() || jobServiceClient == null) {
+            return baseInvitations;
+        }
+        Map<UUID, String> jobStatuses = jobServiceClient.getJobStatusesBatch(
+                baseInvitations.stream()
+                        .map(CompanyInterviewInvitationResponse::jobId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList());
+        if (jobStatuses == null || jobStatuses.isEmpty()) {
+            return baseInvitations;
+        }
+        return baseInvitations.stream()
+                .map(inv -> {
+                    String jobStatus = inv.jobId() != null ? jobStatuses.get(inv.jobId()) : null;
+                    return jobStatus == null ? inv : new CompanyInterviewInvitationResponse(
+                            inv.roundId(), inv.recruitmentId(), inv.jobId(), inv.candidateId(),
+                            inv.candidateEmail(), inv.applicationStatus(), inv.roundNo(), inv.roundName(),
+                            inv.interviewerEmail(), inv.invitationStatus(), inv.sentAt(),
+                            inv.slotsResponseDeadline(), inv.interviewExpiredCount(),
+                            inv.totalSlotsCount(), inv.openSlotsCount(), inv.slots(),
+                            inv.schedule(), jobStatus);
+                })
+                .toList();
     }
 
     private void runAfterCommit(Runnable action) {
@@ -864,6 +1014,7 @@ public class InterviewScheduleService {
 
     private record ConfirmationDispatchPlan(
             InterviewSchedule schedule,
+            UUID jobId,
             boolean eligible,
             String rawToken,
             String candidateEmail,
@@ -893,10 +1044,11 @@ public class InterviewScheduleService {
                 if (eligible && (deadline == null || !deadline.isAfter(now))) {
                     eligible = false;
                 }
+                InterviewRound round = schedule.getRound();
+                Recruitment recruitment = round != null ? round.getRecruitment() : null;
+                UUID jobId = recruitment != null ? recruitment.getJob_id() : null;
                 if (eligible) {
                     String rawToken = generateConfirmationToken();
-                    InterviewRound round = schedule.getRound();
-                    Recruitment recruitment = round.getRecruitment();
                     String baseUrl = resolveFrontendBaseUrl();
                     String confirmUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=CONFIRM";
                     String declineUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=DECLINE";
@@ -904,6 +1056,7 @@ public class InterviewScheduleService {
                     String candidateEmail = recruitment != null ? recruitment.getCandidate_email() : null;
                     plans.add(new ConfirmationDispatchPlan(
                             schedule,
+                            jobId,
                             true,
                             rawToken,
                             candidateEmail,
@@ -915,16 +1068,23 @@ public class InterviewScheduleService {
                             confirmUrl,
                             declineUrl));
                 } else {
-                    plans.add(new ConfirmationDispatchPlan(schedule, false, null, null, null, null, null, null, null, null, null));
+                    plans.add(new ConfirmationDispatchPlan(schedule, jobId, false, null, null, null, null, null, null, null, null, null));
                 }
             }
             return plans;
         });
 
+        Set<UUID> closed24hJobIds = JobServiceClient.findClosedJobIds(
+                jobServiceClient,
+                due24hPlans.stream().map(ConfirmationDispatchPlan::jobId).filter(Objects::nonNull).toList());
+
         List<InterviewReminderEvent> eventsToPublish = new ArrayList<>();
         int sent24h = 0;
 
         for (ConfirmationDispatchPlan plan : due24hPlans) {
+            if (plan.jobId() != null && closed24hJobIds.contains(plan.jobId())) {
+                continue;
+            }
             boolean confirmDispatched = true;
             if (plan.eligible()) {
                 confirmDispatched = confirmationEmailService.sendConfirmationEmail(
@@ -966,19 +1126,46 @@ public class InterviewScheduleService {
             }
         }
 
-        List<InterviewReminderEvent> oneHourEvents = runInTx(false, () -> {
-            List<InterviewSchedule> due1h = scheduleRepository.findDueFor1hReminder(now, oneHourLater);
-            List<InterviewReminderEvent> events = new ArrayList<>(due1h.size());
-            for (InterviewSchedule schedule : due1h) {
-                schedule.setReminded1hAt(now);
-                scheduleRepository.save(schedule);
-                InterviewReminderEvent evt = buildReminderEvent(schedule, "1 giờ", false, false);
-                if (evt != null) {
-                    events.add(evt);
+        List<InterviewSchedule> due1hCandidates = runInTx(true, () -> {
+            List<InterviewSchedule> list = scheduleRepository.findDueFor1hReminder(now, oneHourLater);
+            for (InterviewSchedule s : list) {
+                if (s.getRound() != null && s.getRound().getRecruitment() != null) {
+                    s.getRound().getRecruitment().getJob_id();
                 }
             }
-            return events;
+            return list;
         });
+        Set<UUID> closed1hJobIds = JobServiceClient.findClosedJobIds(
+                jobServiceClient,
+                due1hCandidates.stream()
+                        .map(s -> s.getRound() != null && s.getRound().getRecruitment() != null
+                                ? s.getRound().getRecruitment().getJob_id()
+                                : null)
+                        .filter(Objects::nonNull)
+                        .toList());
+        List<InterviewSchedule> activeDue1h = due1hCandidates.stream()
+                .filter(s -> {
+                    UUID jobId = s.getRound() != null && s.getRound().getRecruitment() != null
+                            ? s.getRound().getRecruitment().getJob_id()
+                            : null;
+                    return jobId == null || !closed1hJobIds.contains(jobId);
+                })
+                .toList();
+
+        List<InterviewReminderEvent> oneHourEvents = activeDue1h.isEmpty()
+                ? List.of()
+                : runInTx(false, () -> {
+                    List<InterviewReminderEvent> events = new ArrayList<>(activeDue1h.size());
+                    for (InterviewSchedule schedule : activeDue1h) {
+                        schedule.setReminded1hAt(now);
+                        scheduleRepository.save(schedule);
+                        InterviewReminderEvent evt = buildReminderEvent(schedule, "1 giờ", false, false);
+                        if (evt != null) {
+                            events.add(evt);
+                        }
+                    }
+                    return events;
+                });
         int sent1h = oneHourEvents.size();
         eventsToPublish.addAll(oneHourEvents);
 
@@ -1026,7 +1213,8 @@ public class InterviewScheduleService {
         }
         InterviewRound round = roundRepository.findById(roundId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
-        verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
+        JobServiceClient.JobDetails job = verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
+        JobServiceClient.ensureJobNotClosed(job);
         return round;
     }
 
@@ -1038,7 +1226,7 @@ public class InterviewScheduleService {
         return job != null ? job.companyId() : null;
     }
 
-    private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization, String userId, String userRole) {
+    private JobServiceClient.JobDetails verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization, String userId, String userRole) {
         if (actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
@@ -1052,12 +1240,24 @@ public class InterviewScheduleService {
             if (job != null) {
                 JobServiceClient.verifyHrCanAccessJob(job, actor);
             }
-            return;
+            return job;
         }
         if (job == null || !actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
         }
         JobServiceClient.verifyHrCanAccessJob(job, actor);
+        return job;
+    }
+
+    private void ensureJobNotClosed(Recruitment recruitment) {
+        if (recruitment != null) {
+            ensureJobNotClosed(recruitment.getJob_id());
+        }
+    }
+
+    private void ensureJobNotClosed(UUID jobId) {
+        JobServiceClient.JobDetails job = JobServiceClient.getJobInternalFailOpen(jobServiceClient, jobId);
+        JobServiceClient.ensureJobNotClosed(job);
     }
 
     private void ensureRecruitmentInInterview(Recruitment recruitment) {
@@ -1216,13 +1416,18 @@ public class InterviewScheduleService {
         return only.atZone(vnZone).format(dateTimeFmt) + " (GMT+7)";
     }
 
-    private List<String> resolveHrRecipients(InterviewRound round, Recruitment recruitment, String authorization, String userId, String userRole) {
+    private List<String> resolveHrRecipients(
+            String interviewerEmail,
+            UUID jobId,
+            JobServiceClient.JobDetails preloadedJob) {
         Set<String> emails = new LinkedHashSet<>();
-        if (StringUtils.hasText(round.getInterviewerEmail())) {
-            emails.add(round.getInterviewerEmail().trim());
+        if (StringUtils.hasText(interviewerEmail)) {
+            emails.add(interviewerEmail.trim());
         }
         try {
-            var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
+            var job = preloadedJob != null
+                    ? preloadedJob
+                    : (jobServiceClient != null && jobId != null ? jobServiceClient.getJobInternal(jobId) : null);
             if (job != null && job.hrEmails() != null) {
                 for (String email : job.hrEmails()) {
                     if (StringUtils.hasText(email)) {
@@ -1236,18 +1441,68 @@ public class InterviewScheduleService {
         return new ArrayList<>(emails);
     }
 
-    @Transactional
     public ExpirationRunResult expireOverdueInterviewInvitations() {
-        List<InterviewRound> pendingRounds = roundRepository.findPendingInvitationRounds();
-        ExpirationRunResult invitationResult = syncOverdueInvitationsForRounds(pendingRounds);
-        int unconfirmedRejected = expireUnconfirmedAttendanceSchedules();
+        List<InterviewRound> pendingRounds = runInTx(true, () -> {
+            List<InterviewRound> rounds = roundRepository.findPendingInvitationRounds();
+            for (InterviewRound round : rounds) {
+                if (round.getRecruitment() != null) {
+                    round.getRecruitment().getJob_id();
+                }
+            }
+            return rounds;
+        });
+        Set<UUID> closedInvitationJobIds = JobServiceClient.findClosedJobIds(
+                jobServiceClient,
+                pendingRounds.stream()
+                        .map(r -> r.getRecruitment() != null ? r.getRecruitment().getJob_id() : null)
+                        .filter(Objects::nonNull)
+                        .toList());
+        List<InterviewRound> activePendingRounds = pendingRounds.stream()
+                .filter(r -> r.getRecruitment() == null
+                        || r.getRecruitment().getJob_id() == null
+                        || !closedInvitationJobIds.contains(r.getRecruitment().getJob_id()))
+                .toList();
+
+        ExpirationRunResult invitationResult = activePendingRounds.isEmpty()
+                ? new ExpirationRunResult(0, 0, 0)
+                : runInTx(false, () -> syncOverdueInvitationsForRounds(activePendingRounds));
+
+        Instant cutoff = Instant.now(clock).plus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
+        List<InterviewSchedule> overdueSchedules = runInTx(true, () -> {
+            List<InterviewSchedule> list = scheduleRepository.findUnconfirmedSchedulesStartingBefore(cutoff);
+            for (InterviewSchedule schedule : list) {
+                if (schedule.getRound() != null && schedule.getRound().getRecruitment() != null) {
+                    schedule.getRound().getRecruitment().getJob_id();
+                }
+            }
+            return list;
+        });
+        Set<UUID> closedAttendanceJobIds = JobServiceClient.findClosedJobIds(
+                jobServiceClient,
+                overdueSchedules.stream()
+                        .map(s -> s.getRound() != null && s.getRound().getRecruitment() != null
+                                ? s.getRound().getRecruitment().getJob_id()
+                                : null)
+                        .filter(Objects::nonNull)
+                        .toList());
+        List<InterviewSchedule> activeOverdueSchedules = overdueSchedules.stream()
+                .filter(s -> {
+                    UUID jobId = s.getRound() != null && s.getRound().getRecruitment() != null
+                            ? s.getRound().getRecruitment().getJob_id()
+                            : null;
+                    return jobId == null || !closedAttendanceJobIds.contains(jobId);
+                })
+                .toList();
+
+        int unconfirmedRejected = activeOverdueSchedules.isEmpty()
+                ? 0
+                : runInTx(false, () -> expireUnconfirmedAttendanceSchedules(activeOverdueSchedules));
         return new ExpirationRunResult(
                 invitationResult.expiredSlotsCount(),
                 invitationResult.expiredInvitationsCount(),
                 invitationResult.autoRejectedCount() + unconfirmedRejected);
     }
 
-    @Transactional
     public InterviewConfirmationResponse confirmAttendance(String rawToken, String actionParam) {
         if (!StringUtils.hasText(rawToken)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Thiếu mã xác nhận lịch phỏng vấn");
@@ -1258,29 +1513,89 @@ public class InterviewScheduleService {
         }
 
         String tokenHash = hashConfirmationToken(rawToken.trim());
-        InterviewSchedule schedule = scheduleRepository.findByConfirmationTokenHash(tokenHash)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Liên kết xác nhận không hợp lệ hoặc đã hết hạn"));
+        UUID jobId = runInTx(true, () -> {
+            InterviewSchedule precheck = scheduleRepository.findByConfirmationTokenHash(tokenHash)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Liên kết xác nhận không hợp lệ hoặc đã hết hạn"));
+            Recruitment rec = precheck.getRound() != null ? precheck.getRound().getRecruitment() : null;
+            return rec != null ? rec.getJob_id() : null;
+        });
+        ensureJobNotClosed(jobId);
 
-        InterviewRound round = schedule.getRound();
-        InterviewSlot slot = schedule.getSlot();
-        Recruitment recruitment = round.getRecruitment();
-        String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
-        String jobTitle = "Vị trí ứng tuyển";
-        Instant now = Instant.now(clock);
-        Instant deadline = slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
+        return runInTx(false, () -> {
+            InterviewSchedule schedule = scheduleRepository.findByConfirmationTokenHash(tokenHash)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Liên kết xác nhận không hợp lệ hoặc đã hết hạn"));
 
-        if ("CONFIRM".equals(normalizedAction) && schedule.getConfirmationStatus() == InterviewConfirmationStatus.CONFIRMED) {
-            return new InterviewConfirmationResponse(
-                    schedule.getId(),
-                    schedule.getConfirmationStatus(),
-                    roundLabel,
-                    jobTitle,
-                    slot.getStartAt(),
-                    slot.getEndAt(),
-                    resolvePublicMeetUrl(schedule.getMeetUrl()),
-                    "Bạn đã xác nhận tham gia buổi phỏng vấn này trước đó.");
-        }
-        if ("DECLINE".equals(normalizedAction) && schedule.getConfirmationStatus() == InterviewConfirmationStatus.DECLINED) {
+            InterviewRound round = schedule.getRound();
+            InterviewSlot slot = schedule.getSlot();
+            Recruitment recruitment = round.getRecruitment();
+            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+            String jobTitle = "Vị trí ứng tuyển";
+            Instant now = Instant.now(clock);
+            Instant deadline = slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
+
+            if ("CONFIRM".equals(normalizedAction) && schedule.getConfirmationStatus() == InterviewConfirmationStatus.CONFIRMED) {
+                return new InterviewConfirmationResponse(
+                        schedule.getId(),
+                        schedule.getConfirmationStatus(),
+                        roundLabel,
+                        jobTitle,
+                        slot.getStartAt(),
+                        slot.getEndAt(),
+                        resolvePublicMeetUrl(schedule.getMeetUrl()),
+                        "Bạn đã xác nhận tham gia buổi phỏng vấn này trước đó.");
+            }
+            if ("DECLINE".equals(normalizedAction) && schedule.getConfirmationStatus() == InterviewConfirmationStatus.DECLINED) {
+                return new InterviewConfirmationResponse(
+                        schedule.getId(),
+                        schedule.getConfirmationStatus(),
+                        roundLabel,
+                        jobTitle,
+                        slot.getStartAt(),
+                        slot.getEndAt(),
+                        null,
+                        "Bạn đã từ chối tham gia buổi phỏng vấn này trước đó.");
+            }
+
+            if (schedule.getConfirmationStatus() == InterviewConfirmationStatus.EXPIRED
+                    || schedule.getStatus() != InterviewScheduleStatus.SCHEDULED
+                    || !now.isBefore(deadline)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Đã quá thời hạn xác nhận (trước giờ phỏng vấn 2 tiếng) hoặc lịch phỏng vấn không còn hiệu lực.");
+            }
+
+            if ("CONFIRM".equals(normalizedAction)) {
+                schedule.setConfirmationStatus(InterviewConfirmationStatus.CONFIRMED);
+                schedule.setConfirmedAt(now);
+                scheduleRepository.save(schedule);
+                notifyHrAttendanceResponse(round, recruitment, schedule, true, roundLabel);
+                return new InterviewConfirmationResponse(
+                        schedule.getId(),
+                        schedule.getConfirmationStatus(),
+                        roundLabel,
+                        jobTitle,
+                        slot.getStartAt(),
+                        slot.getEndAt(),
+                        resolvePublicMeetUrl(schedule.getMeetUrl()),
+                        "Xác nhận tham gia phỏng vấn thành công! Hẹn gặp bạn đúng giờ.");
+            }
+
+            schedule.setConfirmationStatus(InterviewConfirmationStatus.DECLINED);
+            schedule.setConfirmedAt(now);
+            schedule.setStatus(InterviewScheduleStatus.CANCELLED);
+            scheduleRepository.save(schedule);
+            if (slot.getStatus() == InterviewSlotStatus.PICKED) {
+                slot.setStatus(InterviewSlotStatus.EXPIRED);
+                slotRepository.save(slot);
+            }
+            rejectRecruitmentForConfirmation(
+                    schedule,
+                    "Ứng viên từ chối xác nhận tham gia phỏng vấn (" + roundLabel + ")",
+                    "Bạn đã từ chối tham gia buổi phỏng vấn (" + roundLabel
+                            + "). Đơn ứng tuyển đã chuyển sang trạng thái Từ chối.",
+                    "INTERVIEW_CONFIRMATION_DECLINED");
+            notifyHrAttendanceResponse(round, recruitment, schedule, false, roundLabel);
+
             return new InterviewConfirmationResponse(
                     schedule.getId(),
                     schedule.getConfirmationStatus(),
@@ -1289,64 +1604,11 @@ public class InterviewScheduleService {
                     slot.getStartAt(),
                     slot.getEndAt(),
                     null,
-                    "Bạn đã từ chối tham gia buổi phỏng vấn này trước đó.");
-        }
-
-        if (schedule.getConfirmationStatus() == InterviewConfirmationStatus.EXPIRED
-                || schedule.getStatus() != InterviewScheduleStatus.SCHEDULED
-                || !now.isBefore(deadline)) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Đã quá thời hạn xác nhận (trước giờ phỏng vấn 2 tiếng) hoặc lịch phỏng vấn không còn hiệu lực.");
-        }
-
-        if ("CONFIRM".equals(normalizedAction)) {
-            schedule.setConfirmationStatus(InterviewConfirmationStatus.CONFIRMED);
-            schedule.setConfirmedAt(now);
-            scheduleRepository.save(schedule);
-            notifyHrAttendanceResponse(round, recruitment, schedule, true, roundLabel);
-            return new InterviewConfirmationResponse(
-                    schedule.getId(),
-                    schedule.getConfirmationStatus(),
-                    roundLabel,
-                    jobTitle,
-                    slot.getStartAt(),
-                    slot.getEndAt(),
-                    resolvePublicMeetUrl(schedule.getMeetUrl()),
-                    "Xác nhận tham gia phỏng vấn thành công! Hẹn gặp bạn đúng giờ.");
-        }
-
-        schedule.setConfirmationStatus(InterviewConfirmationStatus.DECLINED);
-        schedule.setConfirmedAt(now);
-        schedule.setStatus(InterviewScheduleStatus.CANCELLED);
-        scheduleRepository.save(schedule);
-        if (slot.getStatus() == InterviewSlotStatus.PICKED) {
-            slot.setStatus(InterviewSlotStatus.EXPIRED);
-            slotRepository.save(slot);
-        }
-        rejectRecruitmentForConfirmation(
-                schedule,
-                "Ứng viên từ chối xác nhận tham gia phỏng vấn (" + roundLabel + ")",
-                "Bạn đã từ chối tham gia buổi phỏng vấn (" + roundLabel
-                        + "). Đơn ứng tuyển đã chuyển sang trạng thái Từ chối.",
-                "INTERVIEW_CONFIRMATION_DECLINED");
-        notifyHrAttendanceResponse(round, recruitment, schedule, false, roundLabel);
-
-        return new InterviewConfirmationResponse(
-                schedule.getId(),
-                schedule.getConfirmationStatus(),
-                roundLabel,
-                jobTitle,
-                slot.getStartAt(),
-                slot.getEndAt(),
-                null,
-                "Bạn đã xác nhận không thể tham gia buổi phỏng vấn. Đơn ứng tuyển đã được cập nhật.");
+                    "Bạn đã xác nhận không thể tham gia buổi phỏng vấn. Đơn ứng tuyển đã được cập nhật.");
+        });
     }
 
-    private int expireUnconfirmedAttendanceSchedules() {
-        Instant now = Instant.now(clock);
-        Instant cutoff = now.plus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
-        List<InterviewSchedule> overdueSchedules = scheduleRepository.findUnconfirmedSchedulesStartingBefore(cutoff);
+    private int expireUnconfirmedAttendanceSchedules(List<InterviewSchedule> overdueSchedules) {
         int rejectedCount = 0;
 
         for (InterviewSchedule schedule : overdueSchedules) {
@@ -1833,109 +2095,173 @@ public class InterviewScheduleService {
         return List.of();
     }
 
-    @Transactional(readOnly = true)
+    private record RoomAccessSnapshot(
+            UUID scheduleId,
+            UUID roundId,
+            UUID recruitmentId,
+            UUID jobId,
+            UUID companyId,
+            Integer roundNo,
+            String roundName,
+            String candidateEmail,
+            String interviewerEmail,
+            Instant startAt,
+            Instant endAt,
+            InterviewScheduleStatus status,
+            String roleInRoom,
+            String displayName,
+            String meetUrl) {}
+
     public InterviewRoomAccessResponse getRoomAccess(UUID scheduleId, UserPrincipal actor) {
         if (actor == null) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Authentication is required");
         }
-        InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
-        if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Lịch phỏng vấn này đã bị hủy",
-                    "INTERVIEW_CANCELLED");
-        }
-        if (schedule.getStatus() == InterviewScheduleStatus.DONE) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Buổi phỏng vấn này đã kết thúc",
-                    "INTERVIEW_COMPLETED");
-        }
+        RoomAccessSnapshot snapshot = runInTx(true, () -> {
+            InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+            if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Lịch phỏng vấn này đã bị hủy",
+                        "INTERVIEW_CANCELLED");
+            }
+            if (schedule.getStatus() == InterviewScheduleStatus.DONE) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Buổi phỏng vấn này đã kết thúc",
+                        "INTERVIEW_COMPLETED");
+            }
 
-        InterviewRound round = schedule.getRound();
-        Recruitment recruitment = round.getRecruitment();
-        if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
-                || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Đơn ứng tuyển đã kết thúc hoặc bị từ chối",
-                    "RECRUITMENT_TERMINAL");
-        }
-        InterviewSlot slot = schedule.getSlot();
+            InterviewRound round = schedule.getRound();
+            Recruitment recruitment = round.getRecruitment();
+            if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
+                    || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Đơn ứng tuyển đã kết thúc hoặc bị từ chối",
+                        "RECRUITMENT_TERMINAL");
+            }
+            InterviewSlot slot = schedule.getSlot();
 
-        String roleInRoom;
-        String displayName;
-        if ("CANDIDATE".equals(actor.role())) {
-            if (!actor.id().equals(recruitment.getUser_id())) {
+            String roleInRoom;
+            String displayName;
+            if ("CANDIDATE".equals(actor.role())) {
+                if (!actor.id().equals(recruitment.getUser_id())) {
+                    throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
+                }
+                roleInRoom = "PARTICIPANT";
+                displayName = StringUtils.hasText(actor.email())
+                        ? actor.email()
+                        : (StringUtils.hasText(recruitment.getCandidate_email())
+                                ? recruitment.getCandidate_email()
+                                : "Ứng viên");
+            } else if ("HR".equals(actor.role())) {
+                UUID ownerCompanyId = recruitment.getCompany_id();
+                if (ownerCompanyId != null && (actor.companyId() == null || !actor.companyId().equals(ownerCompanyId))) {
+                    throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
+                }
+                roleInRoom = "HOST";
+                displayName = StringUtils.hasText(actor.email())
+                        ? actor.email()
+                        : (StringUtils.hasText(round.getInterviewerEmail())
+                                ? round.getInterviewerEmail()
+                                : "Nhà tuyển dụng");
+            } else {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
             }
-            roleInRoom = "PARTICIPANT";
-            displayName = StringUtils.hasText(actor.email())
-                    ? actor.email()
-                    : (StringUtils.hasText(recruitment.getCandidate_email())
-                            ? recruitment.getCandidate_email()
-                            : "Ứng viên");
-        } else if ("HR".equals(actor.role())) {
-            verifyHrCanAccessInterviewRoom(recruitment, actor, "Bạn không có quyền truy cập phòng phỏng vấn này");
-            roleInRoom = "HOST";
-            displayName = StringUtils.hasText(actor.email())
-                    ? actor.email()
-                    : (StringUtils.hasText(round.getInterviewerEmail())
-                            ? round.getInterviewerEmail()
-                            : "Nhà tuyển dụng");
+
+            return new RoomAccessSnapshot(
+                    schedule.getId(),
+                    round.getId(),
+                    recruitment.getId(),
+                    recruitment.getJob_id(),
+                    recruitment.getCompany_id(),
+                    round.getRoundNo(),
+                    round.getName(),
+                    recruitment.getCandidate_email(),
+                    round.getInterviewerEmail(),
+                    slot.getStartAt(),
+                    slot.getEndAt(),
+                    schedule.getStatus(),
+                    roleInRoom,
+                    displayName,
+                    schedule.getMeetUrl());
+        });
+
+        // External job-service checks stay outside DB transactions
+        if ("HR".equals(actor.role())) {
+            JobServiceClient.JobDetails job = JobServiceClient.getJobInternalFailOpen(jobServiceClient, snapshot.jobId());
+            UUID ownerCompanyId = snapshot.companyId() != null ? snapshot.companyId() : (job != null ? job.companyId() : null);
+            if (actor.companyId() == null || !actor.companyId().equals(ownerCompanyId)) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
+            }
+            if (job != null) {
+                JobServiceClient.verifyHrCanAccessJob(job, actor);
+                JobServiceClient.ensureJobNotClosed(job);
+            }
         } else {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
+            ensureJobNotClosed(snapshot.jobId());
         }
 
         String roomToken = roomTokenService != null
-                ? roomTokenService.issueRoomToken(schedule.getId(), actor.id(), roleInRoom, displayName)
+                ? roomTokenService.issueRoomToken(snapshot.scheduleId(), actor.id(), snapshot.roleInRoom(), snapshot.displayName())
                 : "";
 
         List<InterviewRoomAccessResponse.IceServerConfig> iceServers = buildIceServers();
 
         return new InterviewRoomAccessResponse(
-                schedule.getId(),
-                round.getId(),
-                recruitment.getId(),
-                round.getRoundNo(),
-                round.getName(),
-                recruitment.getCandidate_email(),
-                round.getInterviewerEmail(),
-                slot.getStartAt(),
-                slot.getEndAt(),
-                schedule.getStatus(),
-                roleInRoom,
-                displayName,
-                schedule.getMeetUrl(),
+                snapshot.scheduleId(),
+                snapshot.roundId(),
+                snapshot.recruitmentId(),
+                snapshot.roundNo(),
+                snapshot.roundName(),
+                snapshot.candidateEmail(),
+                snapshot.interviewerEmail(),
+                snapshot.startAt(),
+                snapshot.endAt(),
+                snapshot.status(),
+                snapshot.roleInRoom(),
+                snapshot.displayName(),
+                snapshot.meetUrl(),
                 "/ws/interviews",
                 roomToken,
                 iceServers);
     }
 
-    @Transactional
     public InterviewScheduleResponse completeInterview(UUID scheduleId, UserPrincipal actor) {
         if (actor == null || !"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ HR thuộc doanh nghiệp mới có thể kết thúc buổi phỏng vấn");
         }
-        InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
-        Recruitment recruitment = schedule.getRound().getRecruitment();
+        Recruitment recruitment = runInTx(true, () -> {
+            InterviewSchedule s = scheduleRepository.findWithDetailsById(scheduleId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+            Recruitment r = s.getRound().getRecruitment();
+            r.getCompany_id();
+            r.getJob_id();
+            return r;
+        });
         verifyHrCanAccessInterviewRoom(recruitment, actor, "Bạn không có quyền thao tác trên phòng phỏng vấn này");
-        if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Không thể kết thúc lịch phỏng vấn đã bị hủy",
-                    "INTERVIEW_CANCELLED");
-        }
-        if (schedule.getStatus() != InterviewScheduleStatus.DONE) {
-            schedule.setStatus(InterviewScheduleStatus.DONE);
-            schedule = scheduleRepository.save(schedule);
-        }
+        ensureJobNotClosed(recruitment);
+
+        InterviewScheduleResponse response = runInTx(false, () -> {
+            InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+            if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Không thể kết thúc lịch phỏng vấn đã bị hủy",
+                        "INTERVIEW_CANCELLED");
+            }
+            if (schedule.getStatus() != InterviewScheduleStatus.DONE) {
+                schedule.setStatus(InterviewScheduleStatus.DONE);
+                schedule = scheduleRepository.save(schedule);
+            }
+            return InterviewScheduleResponse.from(schedule);
+        });
         if (signalingHandler != null) {
             signalingHandler.closeRoom(scheduleId, "Buổi phỏng vấn đã kết thúc");
         }
-        return InterviewScheduleResponse.from(schedule);
+        return response;
     }
 
     private void verifyHrCanAccessInterviewRoom(Recruitment recruitment, UserPrincipal actor, String forbiddenMessage) {

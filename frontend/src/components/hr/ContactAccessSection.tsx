@@ -7,6 +7,7 @@ import { Badge } from "@/components/common/Badge";
 import { Modal } from "@/components/common/Modal";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/common/Card";
 import { contactApi, type ContactResponse, type CreateContactRequestRequest } from "@/api/endpoints/contact.api";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface ContactAccessSectionProps {
   candidateId: string;
@@ -56,7 +57,9 @@ export function ContactAccessSection({
         setShowRequestModal(false);
         toast.info(msg);
       } else {
-        toast.error(msg);
+        if (shouldToastInCatch(err)) {
+          toast.error(msg);
+        }
       }
     },
   });
@@ -70,7 +73,9 @@ export function ContactAccessSection({
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể tải thông tin liên hệ.");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể tải thông tin liên hệ.");
+      }
     },
   });
 

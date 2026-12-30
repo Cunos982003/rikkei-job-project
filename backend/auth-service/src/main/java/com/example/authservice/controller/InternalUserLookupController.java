@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.authservice.client.AuditLogClient;
 import com.example.authservice.dto.ApiResponse;
 import com.example.authservice.dto.SystemSettingDto;
 import com.example.authservice.entity.User;
@@ -50,9 +51,15 @@ public class InternalUserLookupController {
     private SystemSettingService systemSettingService;
     private TokenRevocationService tokenRevocationService;
     private JdbcTemplate jdbcTemplate;
+    private AuditLogClient auditLogClient;
 
     public InternalUserLookupController(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    @Autowired(required = false)
+    public void setAuditLogClient(AuditLogClient auditLogClient) {
+        this.auditLogClient = auditLogClient;
     }
 
     @Autowired(required = false)
@@ -72,23 +79,39 @@ public class InternalUserLookupController {
 
     @Operation(summary = "Xóa và ẩn danh tài khoản theo GDPR (nội bộ)")
     @DeleteMapping("/{userId}/erasure")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     @Transactional
     public ResponseEntity<ApiResponse<Void>> eraseUserAuthData(@PathVariable UUID userId) {
-        userRepository.findById(userId).ifPresent(user -> {
-            user.setEmail("deleted-" + userId + "@erased.local");
-            user.setFullName("Người dùng đã xóa");
-            user.setPasswordHash(null);
-            user.setLmsUserId(null);
-            user.setCompanyId(null);
-            user.setStatus(UserStatus.LOCKED);
-            user.setLockedReason("GDPR_ERASURE");
-            user.setLockedAt(Instant.now());
-            user.setLockedUntil(null);
-            userRepository.save(user);
-        });
+        User existing = userRepository.findById(userId).orElse(null);
+        if (existing != null) {
+            if (existing.getRole() == UserRole.ADMIN
+                    && userRepository.findActiveUsersByRoleForUpdate(UserRole.ADMIN, UserStatus.ACTIVE).size() <= 1) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Không thể xóa hoặc ẩn danh tài khoản Admin hoạt động cuối cùng");
+            }
+            existing.setEmail("deleted-" + userId + "@erased.local");
+            existing.setFullName("Người dùng đã xóa");
+            existing.setPasswordHash(null);
+            existing.setLmsUserId(null);
+            existing.setCompanyId(null);
+            existing.setStatus(UserStatus.LOCKED);
+            existing.setLockedReason("GDPR_ERASURE");
+            existing.setLockedAt(Instant.now());
+            existing.setLockedUntil(null);
+            userRepository.save(existing);
+        }
         if (jdbcTemplate != null) {
             jdbcTemplate.update("DELETE FROM password_reset_tokens WHERE user_id = ?", userId);
             jdbcTemplate.update("DELETE FROM login_histories WHERE user_id = ?", userId);
+        }
+        if (auditLogClient != null) {
+            auditLogClient.recordAdminAction(
+                    null,
+                    "GDPR_ERASURE_AUTH",
+                    "USER_ACCOUNT",
+                    userId,
+                    Map.of("erased", existing != null));
         }
         if (tokenRevocationService != null) {
             Runnable revokeTokens = () -> {
@@ -321,6 +344,7 @@ public class InternalUserLookupController {
 
     @Operation(summary = "Cấp Mentor phiên")
     @PostMapping("/users/mentor-session")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<MentorSessionResponse>> issueMentorSession(
             @RequestBody MentorSessionRequest request) {
         if (request == null || request.email() == null || request.email().isBlank()) {
@@ -350,9 +374,7 @@ public class InternalUserLookupController {
         } else if (mentor.getRole() == null) {
             mentor.setRole(UserRole.MENTOR);
             mentor = userRepository.save(mentor);
-        } else if (mentor.getRole() != UserRole.MENTOR
-                && mentor.getRole() != UserRole.ADMIN
-                && mentor.getRole() != UserRole.STAFF) {
+        } else if (mentor.getRole() != UserRole.MENTOR) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Email này thuộc tài khoản không có quyền Mentor (" + mentor.getRole().name() + ")");
@@ -444,6 +466,7 @@ public class InternalUserLookupController {
 
     @Operation(summary = "Khóa người dùng nội bộ")
     @PostMapping("/users/{id}/lock")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> lockUserInternal(
             @PathVariable UUID id,
             @RequestBody(required = false) Map<String, String> body) {

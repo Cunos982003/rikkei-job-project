@@ -263,8 +263,8 @@ public class TokenRevocationService {
                     Duration.ofSeconds(ttlSeconds));
             return !Boolean.FALSE.equals(inserted);
         } catch (Exception ex) {
-            log.warn("Could not atomically revoke refresh token for jti={}: {}", jti, ex.getMessage());
-            return true;
+            log.warn("Could not atomically revoke refresh token for jti={} (fail-closed): {}", jti, ex.getMessage());
+            return false;
         }
     }
 

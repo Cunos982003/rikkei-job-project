@@ -3,6 +3,7 @@ package com.example.recruitment_service.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -331,6 +332,35 @@ class OfferServiceTest {
     }
 
     @Test
+    void closedJobBlocksSendOfferAndCandidateResponses() {
+        Recruitment rec = recruitment(RecruitmentStatus.INTERVIEW);
+        when(recruitmentRepository.findById(rec.getId())).thenReturn(Optional.of(rec));
+        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR", AUTH))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW.plus(1, ChronoUnit.DAYS), COMPANY_ID, List.of(), "RikkeiSoft"));
+
+        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH, HR_ID.toString(), "HR"))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        Recruitment offerRec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(offerRec, FIXED_NOW.plus(2, ChronoUnit.DAYS));
+        when(offerRepository.findByIdAndCandidateId(offer.getId(), CANDIDATE_ID)).thenReturn(Optional.of(offer));
+        when(jobServiceClient.getJobInternal(JOB_ID))
+                .thenReturn(new JobServiceClient.JobDetails("CLOSED", FIXED_NOW.plus(1, ChronoUnit.DAYS), COMPANY_ID, List.of(), "RikkeiSoft"));
+
+        assertThatThrownBy(() -> offerService.acceptOffer(offer.getId(), candidatePrincipal))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+
+        assertThatThrownBy(() -> offerService.declineOffer(offer.getId(), new DeclineOfferRequest("Đã nhận nơi khác"), candidatePrincipal))
+                .isInstanceOf(ApiException.class)
+                .extracting("status", "code")
+                .containsExactly(HttpStatus.CONFLICT, "JOB_CLOSED");
+    }
+
+    @Test
     void expireOverdueOffersMarksOffersExpiredAndApplicationsRejected() {
         Recruitment rec = recruitment(RecruitmentStatus.OFFER);
         Offer offer = sentOffer(rec, FIXED_NOW.minus(1, ChronoUnit.HOURS));
@@ -343,6 +373,22 @@ class OfferServiceTest {
         assertThat(rec.getStatus()).isEqualTo(RecruitmentStatus.REJECTED);
         verify(historyRepository).save(any(RecruitmentStatusHistory.class));
         verify(eventPublisher).publishEvent(any(RecruitmentStatusChangedEvent.class));
+    }
+
+    @Test
+    void expireOverdueOffersSkipsClosedJobs() {
+        Recruitment rec = recruitment(RecruitmentStatus.OFFER);
+        Offer offer = sentOffer(rec, FIXED_NOW.minus(1, ChronoUnit.HOURS));
+        when(offerRepository.findOverdueOffers(OfferStatus.SENT, FIXED_NOW)).thenReturn(List.of(offer));
+        when(jobServiceClient.getJobStatusesBatch(anyCollection())).thenReturn(java.util.Map.of(JOB_ID, "CLOSED"));
+
+        int count = offerService.expireOverdueOffers();
+
+        assertThat(count).isZero();
+        assertThat(offer.getStatus()).isEqualTo(OfferStatus.SENT);
+        assertThat(rec.getStatus()).isEqualTo(RecruitmentStatus.OFFER);
+        verify(historyRepository, never()).save(any(RecruitmentStatusHistory.class));
+        verify(eventPublisher, never()).publishEvent(any(RecruitmentStatusChangedEvent.class));
     }
 
     private Recruitment recruitment(RecruitmentStatus status) {

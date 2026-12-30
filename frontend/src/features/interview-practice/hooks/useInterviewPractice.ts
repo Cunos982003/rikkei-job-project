@@ -8,6 +8,7 @@ import {
   type PracticeQuestion,
 } from "../../../api/endpoints/interviewPractice.api";
 import type { ApiResponse } from "../../../api/types/api";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export const INTERVIEW_QUERY_KEYS = {
   all: ["interview-practices"] as const,
@@ -66,7 +67,9 @@ export function useCreatePractice() {
     },
     onError: (err: any) => {
       const msg = err.response?.data?.message || "Không thể khởi tạo buổi phỏng vấn. Vui lòng thử lại.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 }
@@ -95,7 +98,9 @@ export function useSubmitAnswer(practiceId: string) {
     },
     onError: (err: any) => {
       const msg = err.response?.data?.message || "Lỗi khi chấm điểm câu trả lời.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 }
@@ -112,7 +117,9 @@ export function useFinishPractice(practiceId: string) {
     },
     onError: (err: any) => {
       const msg = err.response?.data?.message || "Không thể kết thúc buổi phỏng vấn.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 }
@@ -128,7 +135,9 @@ export function useDeletePractice() {
     },
     onError: (err: any) => {
       const msg = err.response?.data?.message || "Không thể xóa bài phỏng vấn. Vui lòng thử lại.";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 }

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CalendarClock, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { interviewsApi } from "../../api/endpoints/interviews.api";
+import { resolveMeetRoomHref, isInternalMeetHref } from "../../features/interview-room/meetLinkUtils";
+import { stripSensitiveQueryParam } from "../../utils/jobSafety";
 
 type ConfirmationResult = {
   scheduleId: string;
@@ -27,9 +29,14 @@ function formatVietnamTime(iso: string) {
 
 export function InterviewConfirmationPage() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get("token") || "";
-  const rawAction = (searchParams.get("action") || "CONFIRM").toUpperCase();
-  const action: "CONFIRM" | "DECLINE" = rawAction === "DECLINE" ? "DECLINE" : "CONFIRM";
+  const [token] = useState(() => searchParams.get("token")?.trim() || "");
+  const [action] = useState<"CONFIRM" | "DECLINE">(() =>
+    (searchParams.get("action") || "CONFIRM").toUpperCase() === "DECLINE" ? "DECLINE" : "CONFIRM"
+  );
+
+  useEffect(() => {
+    stripSensitiveQueryParam("token");
+  }, []);
 
   if (!token) {
     return (
@@ -163,14 +170,30 @@ function InterviewConfirmationContent({
             </div>
 
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              {isConfirmed && result.meetUrl ? (
-                <a
-                  href={result.meetUrl}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 transition"
-                >
-                  Vào phòng phỏng vấn
-                </a>
-              ) : null}
+              {isConfirmed && result.meetUrl && (() => {
+                const safeMeetHref = resolveMeetRoomHref(result.meetUrl, result.scheduleId);
+                if (!safeMeetHref || safeMeetHref === "#") return null;
+                if (isInternalMeetHref(safeMeetHref)) {
+                  return (
+                    <Link
+                      to={safeMeetHref}
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 transition"
+                    >
+                      Vào phòng phỏng vấn
+                    </Link>
+                  );
+                }
+                return (
+                  <a
+                    href={safeMeetHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 transition"
+                  >
+                    Vào phòng phỏng vấn
+                  </a>
+                );
+              })()}
               <Link
                 to="/candidate/interviews"
                 className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-slate-50 transition"

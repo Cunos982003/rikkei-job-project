@@ -467,7 +467,6 @@ class MentorEvaluationServiceTest {
                 .scores(new ArrayList<>())
                 .build();
 
-        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(draft));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(draft));
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Đã thu hồi phân công"))
                 .when(mentorJdEvaluationService)
@@ -476,6 +475,7 @@ class MentorEvaluationServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
                 service.submitEvaluation(mentor1Id, "mentor1@test.com", "MENTOR", evalId));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        verify(evaluationRepository, never()).findByIdForUpdate(any());
         verify(skillEvidenceRepository, never()).save(any());
     }
 

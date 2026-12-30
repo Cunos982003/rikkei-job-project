@@ -32,6 +32,7 @@ import { RoundEvaluationModal } from "./RoundEvaluationModal";
 import { getRoundScoreMeta, formatScoreLockLabel } from "./roundScoreUtils";
 import { retryInterviewRecordingMerge } from "./recordingRetryUtils";
 import { formatTime } from "./interviewCalendarUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const SCHEDULE_STATUS_META: Record<
   InterviewScheduleStatus,
@@ -46,6 +47,7 @@ interface InterviewDetailModalProps {
   item: CompanyInterviewItem | null;
   companyName?: string;
   job?: JobListItem;
+  isJobClosed?: boolean;
   allSchedules?: CompanyInterviewItem[];
   jobsById?: Map<string, JobListItem>;
   onClose: () => void;
@@ -56,6 +58,7 @@ export function InterviewDetailModal({
   item,
   companyName,
   job,
+  isJobClosed,
   allSchedules = [],
   jobsById,
   onClose,
@@ -82,12 +85,15 @@ export function InterviewDetailModal({
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể ghép lại video phỏng vấn";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     },
   });
 
   if (!item) return null;
 
+  const closedJob = Boolean(isJobClosed || (item.jobStatus ?? job?.status) === "CLOSED");
   const scoreMeta = getRoundScoreMeta({
     result: item.roundResult,
     score: item.roundScore,
@@ -124,8 +130,10 @@ export function InterviewDetailModal({
     try {
       await navigator.clipboard.writeText(shareableMeetUrl);
       toast.success("Đã sao chép liên kết phòng họp");
-    } catch {
-      toast.error("Không thể sao chép liên kết, vui lòng copy thủ công");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể sao chép liên kết, vui lòng copy thủ công");
+      }
     }
   };
 
@@ -243,7 +251,7 @@ export function InterviewDetailModal({
                     )
                   </Badge>
                 )}
-                {!scoreMeta.isScored ? (
+                {!closedJob && !scoreMeta.isScored ? (
                   <Button
                     size="sm"
                     variant="primary"
@@ -252,7 +260,7 @@ export function InterviewDetailModal({
                   >
                     Chấm điểm
                   </Button>
-                ) : scoreMeta.isLocked ? (
+                ) : !closedJob && scoreMeta.isLocked ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -266,7 +274,7 @@ export function InterviewDetailModal({
                   >
                     {formatScoreLockLabel(scoreMeta)}
                   </Button>
-                ) : (
+                ) : !closedJob && scoreMeta.isScored ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -275,8 +283,8 @@ export function InterviewDetailModal({
                   >
                     Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
                   </Button>
-                )}
-                {item.recordingStatus === "FAILED" && (
+                ) : null}
+                {!closedJob && item.recordingStatus === "FAILED" && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -297,7 +305,7 @@ export function InterviewDetailModal({
                     Xem lại video
                   </Button>
                 )}
-                {item.status === "SCHEDULED" && (
+                {item.status === "SCHEDULED" && !closedJob && (
                   <MeetRoomLink
                     meetUrl={item.meetUrl}
                     scheduleId={item.scheduleId}

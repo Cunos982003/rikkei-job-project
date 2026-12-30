@@ -213,6 +213,14 @@ public class NotificationService {
         return dto;
     }
 
+    public int countSystemAnnouncementRecipients(UUID announcementId) {
+        if (announcementId == null) {
+            return 0;
+        }
+        return (int) Math.min(Integer.MAX_VALUE,
+                notificationRepository.countByIdempotencyKeyStartingWith("announcement-" + announcementId + "-"));
+    }
+
     public int createSystemAnnouncementBatch(
             UUID announcementId,
             String title,

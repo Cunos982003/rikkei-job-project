@@ -215,7 +215,8 @@ class OfferControllerTest {
                 .subject(userId.toString())
                 .claim("userId", userId.toString())
                 .claim("role", role)
-                .claim("email", email);
+                .claim("email", email)
+                .expiration(new java.util.Date(System.currentTimeMillis() + 300_000L));
         if (companyId != null) {
             builder.claim("companyId", companyId.toString());
         }

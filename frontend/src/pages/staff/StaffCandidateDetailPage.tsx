@@ -28,6 +28,7 @@ import { profileApi, type StaffPreviewProfile, type StaffPendingReview } from "@
 import { useStaffProfileReviews } from "@/features/profile/hooks/useStaffProfileReviews";
 import type { StaffEditSelfDeclaredRequest } from "@/api/endpoints/profile.api";
 import { useSmartBack } from "@/hooks/useSmartBack";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 export function StaffCandidateDetailPage() {
   const { userId } = useParams<{ userId: string }>();
@@ -111,7 +112,9 @@ export function StaffCandidateDetailPage() {
       }
     },
     onError: (err) => {
-      toast.error("Duyệt hồ sơ thất bại: " + (err as Error).message);
+      if (shouldToastInCatch(err)) {
+        toast.error("Duyệt hồ sơ thất bại: " + (err as Error).message);
+      }
     },
     onSettled: () => { setIsApproving(false); },
   });
@@ -133,7 +136,9 @@ export function StaffCandidateDetailPage() {
       }
     },
     onError: (err) => {
-      toast.error("Trả lại hồ sơ thất bại: " + (err as Error).message);
+      if (shouldToastInCatch(err)) {
+        toast.error("Trả lại hồ sơ thất bại: " + (err as Error).message);
+      }
     },
     onSettled: () => { setIsRejecting(false); },
   });
@@ -147,7 +152,9 @@ export function StaffCandidateDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "preview-profile", userId] });
     },
     onError: (err) => {
-      toast.error("Cập nhật thất bại: " + (err as Error).message);
+      if (shouldToastInCatch(err)) {
+        toast.error("Cập nhật thất bại: " + (err as Error).message);
+      }
     },
     onSettled: () => { setIsEditing(false); },
   });

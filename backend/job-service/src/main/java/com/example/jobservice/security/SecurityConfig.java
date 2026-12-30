@@ -3,6 +3,7 @@ package com.example.jobservice.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -17,7 +18,10 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.List;
+import org.springframework.util.StringUtils;
 
 @Configuration
 @EnableWebSecurity
@@ -46,7 +50,19 @@ public class SecurityConfig {
                                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 
                                 .authorizeHttpRequests(auth -> auth
-                                                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
+                                                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                                                .requestMatchers("/actuator/prometheus")
+                                                .access((authenticationSupplier, context) -> {
+                                                        boolean directInternalIp = !StringUtils.hasText(
+                                                                        context.getRequest().getHeader("X-Forwarded-For"))
+                                                                        && isInternalNetworkIp(context.getRequest().getRemoteAddr());
+                                                        boolean isAdmin = authenticationSupplier.get() != null
+                                                                        && authenticationSupplier.get().isAuthenticated()
+                                                                        && authenticationSupplier.get().getAuthorities().stream()
+                                                                                        .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                                                        return new AuthorizationDecision(directInternalIp || isAdmin);
+                                                })
+                                                .requestMatchers("/actuator/**").hasRole("ADMIN")
                                                 .requestMatchers("/api/v1/auth/**", "/v3/api-docs/**", "/swagger-ui/**",
                                                                 "/swagger-ui.html", "/uploads/**", "/h2-console/**", "/error")
                                                 .permitAll()
@@ -64,7 +80,9 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/companies/*/lock",
                                                                 "/jobs/internal/companies/*/lock",
                                                                 "/api/v1/jobs/internal/companies/names",
-                                                                "/jobs/internal/companies/names")
+                                                                "/jobs/internal/companies/names",
+                                                                "/api/v1/jobs/internal/statuses",
+                                                                "/jobs/internal/statuses")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.DELETE,
                                                                 "/api/v1/jobs/internal/*/erasure",
@@ -155,5 +173,17 @@ public class SecurityConfig {
             throw new UsernameNotFoundException(
                     "User details service not implemented in job-service. Use auth-service for authentication.");
         };
+    }
+
+    static boolean isInternalNetworkIp(String remoteAddr) {
+        if (!StringUtils.hasText(remoteAddr)) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remoteAddr.trim());
+            return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 }

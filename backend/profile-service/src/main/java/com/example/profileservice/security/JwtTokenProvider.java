@@ -40,10 +40,27 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                 .verifyWith(key)
                 .build()
-                .parseSignedClaims(token);
+                .parseSignedClaims(token)
+                .getPayload();
+            if (claims.getExpiration() == null) {
+                return false;
+            }
+            String tokenUse = claims.get("tokenUse", String.class);
+            if (tokenUse != null && !tokenUse.isBlank() && !"access".equalsIgnoreCase(tokenUse.trim())) {
+                return false;
+            }
+            String tokenType = claims.get("type", String.class);
+            if (tokenType != null && !tokenType.isBlank() && !"access".equalsIgnoreCase(tokenType.trim())) {
+                return false;
+            }
+            Object mustChangeObj = claims.get("mustChangePassword");
+            if ((mustChangeObj instanceof Boolean b && b)
+                    || (mustChangeObj instanceof String s && Boolean.parseBoolean(s.trim()))) {
+                return false;
+            }
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("Invalid JWT token: {}", e.getMessage());

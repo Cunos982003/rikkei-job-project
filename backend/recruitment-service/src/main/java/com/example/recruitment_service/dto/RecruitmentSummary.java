@@ -14,9 +14,26 @@ public record RecruitmentSummary(
         String coverLetter,
         RecruitmentStatus status,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt) {
+        LocalDateTime updatedAt,
+        String jobStatus) {
+
+    public RecruitmentSummary(
+            UUID id,
+            UUID jobId,
+            UUID cvId,
+            String cvSnapshotUrl,
+            String coverLetter,
+            RecruitmentStatus status,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt) {
+        this(id, jobId, cvId, cvSnapshotUrl, coverLetter, status, createdAt, updatedAt, null);
+    }
 
     public static RecruitmentSummary from(Recruitment recruitment) {
+        return from(recruitment, null);
+    }
+
+    public static RecruitmentSummary from(Recruitment recruitment, String jobStatus) {
         return new RecruitmentSummary(
                 recruitment.getId(),
                 recruitment.getJob_id(),
@@ -25,6 +42,7 @@ public record RecruitmentSummary(
                 recruitment.getCover_letter(),
                 recruitment.getStatus(),
                 recruitment.getCreated_at(),
-                recruitment.getUpdated_at());
+                recruitment.getUpdated_at(),
+                jobStatus);
     }
 }

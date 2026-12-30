@@ -1,7 +1,9 @@
 package com.example.ai_career_service.controller;
 
 import com.example.ai_career_service.dto.ApiResponse;
+import com.example.ai_career_service.service.CandidateContextService;
 import io.swagger.v3.oas.annotations.Operation;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +19,12 @@ import java.util.UUID;
 public class InternalAiErasureController {
 
     private final JdbcTemplate jdbcTemplate;
+    private CandidateContextService candidateContextService;
+
+    @Autowired(required = false)
+    public void setCandidateContextService(CandidateContextService candidateContextService) {
+        this.candidateContextService = candidateContextService;
+    }
 
     public InternalAiErasureController(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
@@ -34,6 +42,7 @@ public class InternalAiErasureController {
                 "DELETE FROM practice_questions WHERE practice_id IN (SELECT id FROM interview_practices WHERE user_id = ?)",
                 userId);
         jdbcTemplate.update("DELETE FROM interview_practices WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM ai_practice_usage WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM ai_drafts WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM ai_draft_usage WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM job_recommendations WHERE user_id = ?", userId);
@@ -41,6 +50,9 @@ public class InternalAiErasureController {
         jdbcTemplate.update(
                 "UPDATE ai_logs SET user_id = NULL, prompt_masked = '[ERASED]', response = '[ERASED]' WHERE user_id = ?",
                 userId);
+        if (candidateContextService != null) {
+            candidateContextService.evictFullNameCache(userId);
+        }
         return ResponseEntity.ok(ApiResponse.success("Đã xóa và ẩn danh dữ liệu AI Career của người dùng", null));
     }
 }

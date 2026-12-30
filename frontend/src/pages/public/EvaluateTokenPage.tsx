@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertCircle, Loader2, ShieldAlert } from "lucide-react";
-import apiClient from "../../api/client";
+import apiClient, { clearAuthSession } from "../../api/client";
+import { authApi } from "../../api/endpoints/auth.api";
 import { useAuthStore } from "../../store/useAuthStore";
 import { Card, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
@@ -37,9 +38,13 @@ export function EvaluateTokenPage() {
       }
 
       try {
-        const res = await apiClient.get<EvaluateLinkResponse>(
-          `/evaluate/${encodeURIComponent(token.trim())}`,
-          { silentError: true }
+        useAuthStore.setState({ user: null, accessToken: null, isAuthenticated: false });
+        clearAuthSession();
+        await authApi.logout().catch(() => undefined);
+        const res = await apiClient.post<EvaluateLinkResponse>(
+          "/evaluate/exchange",
+          { token: token.trim() },
+          { silentError: true, skipAuthRefresh: true }
         );
         if (!active) return;
 

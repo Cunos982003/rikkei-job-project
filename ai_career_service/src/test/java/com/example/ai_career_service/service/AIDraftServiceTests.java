@@ -185,4 +185,60 @@ class AIDraftServiceTests {
                 .isInstanceOf(AiDisabledException.class)
                 .hasMessage("AI đang tạm tắt");
     }
+
+    @Test
+    void doesNotAllowJdOnlySkillsOrNumbersToBypassCandidateEvidenceGrounding() throws Exception {
+        var snapshot = new ObjectMapper().readTree("""
+                {
+                  "verifiedSkills": [{"name": "Java", "score": 80}],
+                  "targetJobTitle": "Senior Rust DevOps 5 years",
+                  "jobSkills": [{"skillName": "Rust"}, {"skillName": "Kubernetes"}],
+                  "projects": [{"name": "Order API", "description": "Built Java APIs"}]
+                }
+                """);
+        when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
+                .thenReturn(snapshot);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), isNull(), anyBoolean()))
+                .thenReturn(new AiGatewayService.AiExecutionOutcome(
+                        new AiCallResult("""
+                                {"content":"Built Rust and Kubernetes services with 5 years experience.",
+                                 "skills":["Rust","Kubernetes"]}
+                                """, 10, 20),
+                        null));
+        when(repository.save(any(AIDraft.class))).thenAnswer(inv -> {
+            AIDraft draft = inv.getArgument(0);
+            draft.setId(DRAFT_ID);
+            return draft;
+        });
+
+        var response = service.createDraft(
+                USER_ID,
+                CV_ID,
+                new AIDraftRequest(AIDraftSection.SUMMARY, null, null));
+
+        assertThat(response.warnings())
+                .containsExactly(
+                        "Tên kỹ năng/công nghệ không có trong dữ liệu đầu vào: Rust",
+                        "Tên kỹ năng/công nghệ không có trong dữ liệu đầu vào: Kubernetes",
+                        "Số liệu không có trong dữ liệu đầu vào: 5 years");
+    }
+
+    @Test
+    void acceptRevertsToDraftIfCvWriterFails() {
+        AIDraft draft = new AIDraft();
+        draft.setId(DRAFT_ID);
+        draft.setUserId(USER_ID);
+        draft.setCvId(CV_ID);
+        draft.setSection(AIDraftSection.PROJECT);
+        draft.setOutput("Project description");
+        draft.setStatus(AIDraftStatus.DRAFT);
+        when(repository.findByIdAndUserId(DRAFT_ID, USER_ID)).thenReturn(Optional.of(draft));
+        when(repository.save(draft)).thenReturn(draft);
+        org.mockito.Mockito.doThrow(new IllegalStateException("profile-service down"))
+                .when(cvWriter).writeDraft(draft);
+
+        assertThatThrownBy(() -> service.accept(USER_ID, DRAFT_ID))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(draft.getStatus()).isEqualTo(AIDraftStatus.DRAFT);
+    }
 }

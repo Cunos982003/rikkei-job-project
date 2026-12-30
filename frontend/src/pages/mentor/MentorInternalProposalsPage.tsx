@@ -899,10 +899,18 @@ export function MentorInternalProposalsPage() {
               participants={selectedProposal.participants}
               currentRole="MENTOR"
               currentUserId={currentUser?.id}
-              canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
+              canSend={
+                selectedProposal.status !== "REJECTED" &&
+                selectedProposal.status !== "CANCELLED" &&
+                selectedProposal.createdJobStatus !== "CLOSED"
+              }
               isSending={replyMutation.isPending}
               isLiveSyncing={isLiveChatFetching}
-              placeholder="Nhập nội dung trao đổi với HR (nhấn Enter để gửi)..."
+              placeholder={
+                selectedProposal.createdJobStatus === "CLOSED"
+                  ? "JD nội bộ đã đóng — cuộc trao đổi ở chế độ chỉ đọc."
+                  : "Nhập nội dung trao đổi với HR (nhấn Enter để gửi)..."
+              }
               onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
             />
 

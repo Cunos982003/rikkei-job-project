@@ -26,6 +26,7 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { confirmAction } from "@/store/useConfirmStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const STATUS_BADGE: Record<
   ContactRequestStatus,
@@ -111,7 +112,9 @@ export function CandidateContactRequestsPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể chấp thuận yêu cầu");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể chấp thuận yêu cầu");
+      }
     },
   });
 
@@ -125,7 +128,9 @@ export function CandidateContactRequestsPage() {
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || e?.message || "Không thể từ chối yêu cầu");
+      if (shouldToastInCatch(err)) {
+        toast.error(e?.response?.data?.message || e?.message || "Không thể từ chối yêu cầu");
+      }
     },
   });
 

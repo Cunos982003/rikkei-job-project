@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Lock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
@@ -193,6 +194,8 @@ export function HrJobCandidatesPage() {
     });
     return list;
   }, [candidatesQuery.data?.items, sortBy]);
+  const isJobClosed = jobQuery.data?.status === "CLOSED";
+  const isJobStopped = isJobClosed || jobQuery.data?.status === "EXPIRED";
   const pagination = candidatesQuery.data?.pagination;
   const totalElements = pagination?.totalElements ?? 0;
   const totalPages = pagination?.totalPages ?? (totalElements > 0 ? Math.ceil(totalElements / pageSize) : 0);
@@ -221,6 +224,17 @@ export function HrJobCandidatesPage() {
           </div>
         )}
       </div>
+
+      {isJobStopped && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <Lock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            {isJobClosed
+              ? "Tin tuyển dụng đã đóng — bạn chỉ có thể xem thông tin ứng viên, lọc/tìm kiếm và xem Thực tập IOC."
+              : "Tin tuyển dụng đã hết hạn nhận hồ sơ — không thể lưu thêm danh sách quan tâm hoặc gửi lời mời ứng tuyển mới."}
+          </span>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
         <div className="flex gap-2">
@@ -421,6 +435,7 @@ export function HrJobCandidatesPage() {
                 <CandidateCard
                   key={candidate.userId}
                   candidate={candidate}
+                  isJobStopped={isJobStopped}
                   onShortlist={() =>
                     shortlistMutation.mutate({
                       userId: candidate.userId,
@@ -506,6 +521,7 @@ export function HrJobCandidatesPage() {
                 <ShortlistCard
                   key={item.userId}
                   item={item}
+                  isJobStopped={isJobStopped}
                   onRemove={() => removeShortlistMutation.mutate(item.userId)}
                   onInvite={() => {
                     setInviteCandidate({ userId: item.userId, name: item.fullName });
@@ -585,11 +601,13 @@ function scoreStyle(score: number) {
 
 function CandidateCard({
   candidate,
+  isJobStopped = false,
   onShortlist,
   onInvite,
   onViewInternship,
 }: {
   candidate: JobCandidateItem;
+  isJobStopped?: boolean;
   onShortlist: () => void;
   onInvite: () => void;
   onViewInternship: () => void;
@@ -693,32 +711,36 @@ function CandidateCard({
           <Button size="sm" variant="outline" onClick={onViewInternship}>
             Thực tập IOC
           </Button>
-          <Button
-            size="sm"
-            variant={candidate.shortlisted ? "outline" : "secondary"}
-            leftIcon={
-              candidate.shortlisted ? (
-                <HeartOff className="h-3.5 w-3.5" />
-              ) : (
-                <Heart className="h-3.5 w-3.5" />
-              )
-            }
-            onClick={onShortlist}
-          >
-            {candidate.shortlisted ? "Bỏ quan tâm" : "Quan tâm"}
-          </Button>
-          <Button
-            size="sm"
-            disabled={Boolean(candidate.invitationStatus) || Boolean(appStatusMeta)}
-            leftIcon={<Mail className="h-3.5 w-3.5" />}
-            onClick={onInvite}
-          >
-            {appStatusMeta
-              ? appStatusMeta.label
-              : candidate.invitationStatus
-              ? "Đã mời"
-              : "Mời ứng tuyển"}
-          </Button>
+          {!isJobStopped && (
+            <>
+              <Button
+                size="sm"
+                variant={candidate.shortlisted ? "outline" : "secondary"}
+                leftIcon={
+                  candidate.shortlisted ? (
+                    <HeartOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Heart className="h-3.5 w-3.5" />
+                  )
+                }
+                onClick={onShortlist}
+              >
+                {candidate.shortlisted ? "Bỏ quan tâm" : "Quan tâm"}
+              </Button>
+              <Button
+                size="sm"
+                disabled={Boolean(candidate.invitationStatus) || Boolean(appStatusMeta)}
+                leftIcon={<Mail className="h-3.5 w-3.5" />}
+                onClick={onInvite}
+              >
+                {appStatusMeta
+                  ? appStatusMeta.label
+                  : candidate.invitationStatus
+                  ? "Đã mời"
+                  : "Mời ứng tuyển"}
+              </Button>
+            </>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -727,11 +749,13 @@ function CandidateCard({
 
 function ShortlistCard({
   item,
+  isJobStopped = false,
   onRemove,
   onInvite,
   onViewInternship,
 }: {
   item: ShortlistItem;
+  isJobStopped?: boolean;
   onRemove: () => void;
   onInvite: () => void;
   onViewInternship: () => void;
@@ -767,17 +791,21 @@ function ShortlistCard({
           <Button size="sm" variant="outline" onClick={onViewInternship}>
             Thực tập IOC
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            leftIcon={<HeartOff className="h-3.5 w-3.5" />}
-            onClick={onRemove}
-          >
-            Bỏ quan tâm
-          </Button>
-          <Button size="sm" leftIcon={<Mail className="h-3.5 w-3.5" />} onClick={onInvite}>
-            Mời ứng tuyển
-          </Button>
+          {!isJobStopped && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<HeartOff className="h-3.5 w-3.5" />}
+                onClick={onRemove}
+              >
+                Bỏ quan tâm
+              </Button>
+              <Button size="sm" leftIcon={<Mail className="h-3.5 w-3.5" />} onClick={onInvite}>
+                Mời ứng tuyển
+              </Button>
+            </>
+          )}
         </div>
       </CardContent>
     </Card>

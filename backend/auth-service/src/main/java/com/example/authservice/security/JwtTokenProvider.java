@@ -158,10 +158,12 @@ public class JwtTokenProvider {
             if (claims.getExpiration() == null) {
                 return false;
             }
-            if (TOKEN_USE_REFRESH.equals(claims.get(CLAIM_TOKEN_USE, String.class))) {
+            String tokenUse = claims.get(CLAIM_TOKEN_USE, String.class);
+            if (tokenUse != null && !tokenUse.isBlank() && !"access".equalsIgnoreCase(tokenUse.trim())) {
                 return false;
             }
-            if ("grafana-sso".equals(claims.get("type", String.class))) {
+            String tokenType = claims.get("type", String.class);
+            if (tokenType != null && !tokenType.isBlank() && !"access".equalsIgnoreCase(tokenType.trim())) {
                 return false;
             }
             return true;

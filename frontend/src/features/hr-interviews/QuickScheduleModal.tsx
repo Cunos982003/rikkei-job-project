@@ -24,6 +24,7 @@ import {
   toLocalDateTimeInput,
   validateAndBuildSlotInputs,
 } from "./interviewCalendarUtils";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 interface QuickScheduleModalProps {
   isOpen: boolean;
@@ -89,7 +90,11 @@ function QuickScheduleModalBody({
         allRes.data?.content ?? [],
       ]) {
         for (const item of list) {
-          if (SCHEDULABLE_STATUSES.has(item.status) && !combined.has(item.id)) {
+          if (
+            SCHEDULABLE_STATUSES.has(item.status) &&
+            (item.jobStatus ?? jobsById.get(item.jobId)?.status) !== "CLOSED" &&
+            !combined.has(item.id)
+          ) {
             combined.set(item.id, item);
           }
         }
@@ -203,11 +208,13 @@ function QuickScheduleModalBody({
       onClose();
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể tạo lịch phỏng vấn"
       );
+      }
     },
   });
 

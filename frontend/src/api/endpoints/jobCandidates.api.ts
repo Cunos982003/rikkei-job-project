@@ -94,6 +94,7 @@ export interface JobInvitationItem {
   updatedAt: string;
   jobTitle: string | null;
   companyName: string | null;
+  jobStatus?: string | null;
 }
 
 export interface JobSummaryItem {

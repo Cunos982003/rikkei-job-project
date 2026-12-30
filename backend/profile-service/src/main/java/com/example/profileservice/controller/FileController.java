@@ -2,6 +2,7 @@ package com.example.profileservice.controller;
 
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.service.CVService;
+import com.example.profileservice.service.FileOwnershipService;
 import com.example.profileservice.service.FileUploadService;
 import com.example.profileservice.service.MagicBytesValidator;
 import com.example.profileservice.service.MinioFileUploadService;
@@ -54,6 +55,9 @@ public class FileController {
     @Autowired(required = false)
     private SignedFileUrlService signedFileUrlService;
 
+    @Autowired(required = false)
+    private FileOwnershipService fileOwnershipService;
+
     public record FileUploadResponse(String url, String signedUrl) {
         public FileUploadResponse(String url) {
             this(url, null);
@@ -64,16 +68,20 @@ public class FileController {
     @PostMapping
     public ResponseEntity<ApiResponse<FileUploadResponse>> upload(
             @RequestParam(value = "file", required = false) MultipartFile file,
-            @RequestParam(value = "category", required = false) String category) {
+            @RequestParam(value = "category", required = false) String category,
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader) {
         if (file == null || file.isEmpty()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Thiếu tệp tải lên"));
         }
         boolean isAvatar = "avatar".equalsIgnoreCase(category != null ? category.trim() : null);
         String url;
+        MagicBytesValidator.FileType detected;
+        long sizeBytes;
         try {
             byte[] bytes = file.getBytes();
-            MagicBytesValidator.FileType detected = MagicBytesValidator.detect(bytes).orElse(null);
+            sizeBytes = bytes.length;
+            detected = MagicBytesValidator.detect(bytes).orElse(null);
             if (detected == null) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận PDF, JPG, PNG"));
@@ -97,6 +105,33 @@ public class FileController {
         } catch (java.io.IOException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Không thể đọc nội dung tệp tải lên"));
+        }
+        UUID uploaderId = resolveUserId(userIdHeader);
+        if (uploaderId != null) {
+            String mimeType = switch (detected) {
+                case JPG -> "image/jpeg";
+                case PNG -> "image/png";
+                case PDF -> "application/pdf";
+            };
+            String purpose = isAvatar ? "AVATAR" : "CERTIFICATE";
+            if (fileOwnershipService != null) {
+                fileOwnershipService.recordUploadedFile(
+                        uploaderId, url, file.getOriginalFilename(), mimeType, sizeBytes, purpose);
+            } else if (jdbcTemplate != null) {
+                try {
+                    String safeName = file.getOriginalFilename() != null && !file.getOriginalFilename().isBlank()
+                            ? file.getOriginalFilename().trim()
+                            : url;
+                    if (safeName.length() > 255) {
+                        safeName = safeName.substring(safeName.length() - 255);
+                    }
+                    jdbcTemplate.update(
+                            "INSERT INTO files (user_id, filename, content_type, size_bytes, storage_path, purpose) "
+                                    + "VALUES (?, ?, ?, ?, ?, ?)",
+                            uploaderId, safeName, mimeType, Math.max(1L, sizeBytes), url, purpose);
+                } catch (Exception ignored) {
+                }
+            }
         }
         String signedUrl = signedFileUrlService != null
                 ? signedFileUrlService.createSignedUrl(url, SignedFileUrlService.DEFAULT_TTL_SECONDS)
@@ -187,9 +222,13 @@ public class FileController {
         String role = resolveRole(roleHeader);
         boolean isPrivileged = "ADMIN".equals(role) || "STAFF".equals(role);
 
-        List<UUID> certOwners = queryOwnerIds(
-                "SELECT user_id FROM certificates WHERE file_url = ? OR file_url = ? OR file_url LIKE ? ESCAPE '\\'",
+        List<UUID> uploadedOwners = queryOwnerIdsQuietly(
+                "SELECT user_id FROM files WHERE storage_path = ? OR storage_path = ? OR storage_path LIKE ? ESCAPE '\\'",
                 localUrl, minioUrl, suffixPattern);
+
+        List<UUID> certOwners = intersectWithUploadedOwners(queryOwnerIds(
+                "SELECT user_id FROM certificates WHERE file_url = ? OR file_url = ? OR file_url LIKE ? ESCAPE '\\'",
+                localUrl, minioUrl, suffixPattern), uploadedOwners);
         if (certOwners == null) {
             return false;
         }
@@ -197,9 +236,9 @@ public class FileController {
             return hasProfileAccess(certOwners, requesterId, role, isPrivileged, false);
         }
 
-        List<UUID> avatarOwners = queryOwnerIds(
+        List<UUID> avatarOwners = intersectWithUploadedOwners(queryOwnerIds(
                 "SELECT user_id FROM candidate_profiles WHERE avatar_url = ? OR avatar_url = ? OR avatar_url LIKE ? ESCAPE '\\'",
-                localUrl, minioUrl, suffixPattern);
+                localUrl, minioUrl, suffixPattern), uploadedOwners);
         if (avatarOwners == null) {
             return false;
         }
@@ -210,30 +249,30 @@ public class FileController {
         String jsonLocalPattern = "%" + escapeSqlLike(localUrl) + "%";
         String jsonMinioPattern = "%" + escapeSqlLike(minioUrl) + "%";
         if (isPrivileged || requesterId != null) {
-            List<UUID> cvAvatarOwners = queryPairOwners(
+            List<UUID> cvAvatarOwners = intersectWithUploadedOwners(queryPairOwners(
                     "SELECT user_id FROM cvs WHERE CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\' "
                             + "OR CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\'",
-                    jsonLocalPattern, jsonMinioPattern);
+                    jsonLocalPattern, jsonMinioPattern), uploadedOwners);
             if (cvAvatarOwners != null && !cvAvatarOwners.isEmpty()
                     && hasProfileAccess(cvAvatarOwners, requesterId, role, isPrivileged, false)) {
                 return true;
             }
         } else {
-            List<UUID> publicCvAvatarOwners = queryPairOwners(
+            List<UUID> publicCvAvatarOwners = intersectWithUploadedOwners(queryPairOwners(
                     "SELECT user_id FROM cvs WHERE is_public = true AND "
                             + "(CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\' "
                             + "OR CAST(header_json AS VARCHAR) LIKE ? ESCAPE '\\')",
-                    jsonLocalPattern, jsonMinioPattern);
+                    jsonLocalPattern, jsonMinioPattern), uploadedOwners);
             if (publicCvAvatarOwners != null && !publicCvAvatarOwners.isEmpty()
                     && hasProfileAccess(publicCvAvatarOwners, null, role, false, true)) {
                 return true;
             }
         }
 
-        List<UUID> visibleMediaOwners = queryOwnerIds(
+        List<UUID> visibleMediaOwners = intersectWithUploadedOwners(queryOwnerIds(
                 "SELECT p.user_id FROM portfolio_media m JOIN portfolio_projects p ON m.project_id = p.id "
                         + "WHERE p.visible = true AND (m.url = ? OR m.url = ? OR m.url LIKE ? ESCAPE '\\')",
-                localUrl, minioUrl, suffixPattern);
+                localUrl, minioUrl, suffixPattern), uploadedOwners);
         if (visibleMediaOwners == null) {
             return false;
         }
@@ -242,10 +281,10 @@ public class FileController {
         }
 
         if (isPrivileged || requesterId != null) {
-            List<UUID> hiddenMediaOwners = queryOwnerIds(
+            List<UUID> hiddenMediaOwners = intersectWithUploadedOwners(queryOwnerIds(
                     "SELECT p.user_id FROM portfolio_media m JOIN portfolio_projects p ON m.project_id = p.id "
                             + "WHERE p.visible = false AND (m.url = ? OR m.url = ? OR m.url LIKE ? ESCAPE '\\')",
-                    localUrl, minioUrl, suffixPattern);
+                    localUrl, minioUrl, suffixPattern), uploadedOwners);
             if (hiddenMediaOwners != null && !hiddenMediaOwners.isEmpty()) {
                 if (isPrivileged) {
                     return true;
@@ -256,8 +295,30 @@ public class FileController {
                     }
                 }
             }
+            if (uploadedOwners != null && !uploadedOwners.isEmpty()) {
+                if (isPrivileged) {
+                    return true;
+                }
+                return uploadedOwners.contains(requesterId);
+            }
         }
         return false;
+    }
+
+    private List<UUID> queryOwnerIdsQuietly(String sql, String localUrl, String minioUrl, String suffixPattern) {
+        try {
+            List<UUID> ids = jdbcTemplate.queryForList(sql, UUID.class, localUrl, minioUrl, suffixPattern);
+            return ids != null ? ids : List.of();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    private static List<UUID> intersectWithUploadedOwners(List<UUID> assetOwners, List<UUID> uploadedOwners) {
+        if (assetOwners == null || uploadedOwners == null || uploadedOwners.isEmpty()) {
+            return assetOwners;
+        }
+        return assetOwners.stream().filter(uploadedOwners::contains).toList();
     }
 
     private List<UUID> queryOwnerIds(String sql, String localUrl, String minioUrl, String suffixPattern) {

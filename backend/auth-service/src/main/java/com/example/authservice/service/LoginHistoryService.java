@@ -114,9 +114,23 @@ public class LoginHistoryService {
         if (isTrustedProxy(trimmedRemote)) {
             String forwardedFor = request.getHeader("X-Forwarded-For");
             if (forwardedFor != null && !forwardedFor.isBlank()) {
-                String first = forwardedFor.split(",")[0].trim();
-                if (!first.isBlank()) {
-                    return first;
+                // M1-07: Duyệt X-Forwarded-For từ phải sang trái để bỏ qua trusted proxies và tránh spoof đầu chuỗi
+                String[] parts = forwardedFor.split(",");
+                String fallback = null;
+                for (int i = parts.length - 1; i >= 0; i--) {
+                    String candidate = parts[i].trim();
+                    if (candidate.isBlank()) {
+                        continue;
+                    }
+                    if (fallback == null) {
+                        fallback = candidate;
+                    }
+                    if (!isTrustedProxy(candidate)) {
+                        return candidate;
+                    }
+                }
+                if (fallback != null) {
+                    return fallback;
                 }
             }
             String realIp = request.getHeader("X-Real-IP");

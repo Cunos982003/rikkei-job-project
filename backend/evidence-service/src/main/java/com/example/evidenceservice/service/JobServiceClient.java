@@ -272,8 +272,13 @@ public class JobServiceClient {
     public record PrivateJobOwner(UUID jobId, UUID ownerHrId) {}
 
     public Set<UUID> findRestrictedPrivateJobIdsForHr(UUID companyId, UUID hrUserId) {
-        if (companyId == null || hrUserId == null || serviceToken.isBlank()) {
+        if (companyId == null || hrUserId == null) {
             return Set.of();
+        }
+        if (serviceToken.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Thiếu cấu hình X-Internal-Service-Token để xác minh quyền truy cập JD nội bộ");
         }
         try {
             var spec = restClient.get()
@@ -292,9 +297,14 @@ public class JobServiceClient {
                 }
             }
             return restricted;
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (Exception ex) {
-            log.debug("Không thể tải danh sách chủ sở hữu JD nội bộ cho companyId={}: {}", companyId, ex.getMessage());
-            return Set.of();
+            log.warn("Không thể tải danh sách chủ sở hữu JD nội bộ cho companyId={}: {}", companyId, ex.getMessage());
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không thể xác minh quyền truy cập JD nội bộ từ job-service",
+                    ex);
         }
     }
 

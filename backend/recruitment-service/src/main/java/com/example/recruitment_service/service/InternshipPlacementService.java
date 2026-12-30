@@ -426,11 +426,16 @@ public class InternshipPlacementService {
                 }
             }
             if (placement.getMentorId() != null && ("CANCELLED".equals(eventType) || "COMPLETED".equals(eventType))) {
-                String mentorTitle = "COMPLETED".equals(eventType)
-                        ? "Thực tập sinh đã hoàn thành đợt IOC"
+                boolean isCompleted = "COMPLETED".equals(eventType);
+                String candName = recruitment != null && StringUtils.hasText(recruitment.getCandidate_email())
+                        ? recruitment.getCandidate_email()
+                        : "Thực tập sinh";
+                String mentorTitle = isCompleted
+                        ? "Thực tập sinh đã hoàn thành đợt " + batchId + " — nhắc chấm điểm"
                         : "Thực tập sinh đã bị hủy khỏi đợt IOC";
-                String mentorBody = "COMPLETED".equals(eventType)
-                        ? "Một thực tập sinh trong đợt " + batchId + " bạn phụ trách đã được xác nhận hoàn thành."
+                String mentorBody = isCompleted
+                        ? candName + " trong đợt " + batchId
+                                + " đã hoàn thành thực tập. Vui lòng hoàn tất chấm điểm phiếu đánh giá cho học viên này."
                         : "Một thực tập sinh trong đợt " + batchId + " bạn phụ trách đã bị hủy ghép khỏi đợt.";
                 notificationClient.sendNotification(
                         placement.getMentorId(),
@@ -438,7 +443,7 @@ public class InternshipPlacementService {
                         "INTERNSHIP_PLACEMENT",
                         mentorTitle,
                         mentorBody,
-                        "/mentor/interns",
+                        isCompleted ? "/mentor/evaluations" : "/mentor/interns",
                         meta,
                         "placement-" + eventType.toLowerCase(Locale.ROOT) + "-mentor:" + placement.getId());
             }

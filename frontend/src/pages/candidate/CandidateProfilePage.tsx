@@ -48,6 +48,7 @@ import {
   resolveSignedFileUrl,
   useSignedFileUrl,
 } from "../../hooks/useSignedFileUrl";
+import { toSafeExternalUrl, toSafeFileOrExternalUrl } from "../../utils/jobSafety";
 import {
   profileApi,
   type CandidateProfile,
@@ -68,6 +69,7 @@ import { CandidateContactAccessLogs } from "../../components/candidate/Candidate
 import { OverallCompetencyBlock } from "../../features/profile/components/OverallCompetencyBlock";
 // BỔ SUNG: Import component TT-03
 import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const VN_PHONE_REGEX = /^(03|05|07|08|09)[0-9]{8}$/;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -275,7 +277,9 @@ export function CandidateProfilePage() {
       setEvidenceReportReason("");
     } catch (error: any) {
       const msg = error?.response?.data?.message || "Không thể gửi báo sai bằng chứng lúc này.";
-      toast.error(msg);
+      if (shouldToastInCatch(error)) {
+        toast.error(msg);
+      }
     } finally {
       setIsSubmittingEvidenceReport(false);
     }
@@ -407,7 +411,9 @@ export function CandidateProfilePage() {
         apiErr?.response?.data?.error ||
         apiErr?.message ||
         "Lưu thay đổi thất bại. Vui lòng thử lại.";
-      toast.error(msg);
+      if (shouldToastInCatch(error)) {
+        toast.error(msg);
+      }
     },
   });
 
@@ -1156,7 +1162,9 @@ export function CandidateProfilePage() {
                                   }
                                 } catch (err: any) {
                                   const msg = err?.response?.data?.message || "Không thể tải ảnh đại diện lên (chỉ hỗ trợ JPG, PNG).";
-                                  toast.error(msg);
+                                  if (shouldToastInCatch(err)) {
+                                    toast.error(msg);
+                                  }
                                 }
                               }}
                             />
@@ -1309,11 +1317,14 @@ export function CandidateProfilePage() {
                             <FileText className="h-3.5 w-3.5" />
                             Ngày cấp: {formatDate(cert.issuedAt)}
                           </span>
-                                  {cert.fileUrl && (
+                                  {(() => {
+                                    const safeCertUrl = toSafeFileOrExternalUrl(cert.fileUrl);
+                                    if (!safeCertUrl) return null;
+                                    return (
                                       <button
                                           type="button"
                                           onClick={async () => {
-                                            const signed = await resolveSignedFileUrl(cert.fileUrl);
+                                            const signed = await resolveSignedFileUrl(safeCertUrl);
                                             if (signed) {
                                               window.open(signed, "_blank", "noopener,noreferrer");
                                             }
@@ -1323,7 +1334,8 @@ export function CandidateProfilePage() {
                                         <Paperclip className="h-3.5 w-3.5" />
                                         Tệp đính kèm
                                       </button>
-                                  )}
+                                    );
+                                  })()}
                                 </div>
                               </div>
                               <div className="flex items-center gap-2">
@@ -1796,9 +1808,12 @@ export function CandidateProfilePage() {
                                       {project.endDate ? ` - ${formatDate(project.endDate)}` : " - Hiện tại"}
                                     </span>
                                 )}
-                                {project.repoUrl && (
+                                {(() => {
+                                  const safeRepoUrl = toSafeExternalUrl(project.repoUrl);
+                                  if (!safeRepoUrl) return null;
+                                  return (
                                     <a
-                                        href={project.repoUrl}
+                                        href={safeRepoUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex items-center gap-1 text-primary hover:underline hover:text-primary/80 transition-colors"
@@ -1807,10 +1822,14 @@ export function CandidateProfilePage() {
                                       <Link2 className="h-3.5 w-3.5" />
                                       Repo
                                     </a>
-                                )}
-                                {project.demoUrl && (
+                                  );
+                                })()}
+                                {(() => {
+                                  const safeDemoUrl = toSafeExternalUrl(project.demoUrl);
+                                  if (!safeDemoUrl) return null;
+                                  return (
                                     <a
-                                        href={project.demoUrl}
+                                        href={safeDemoUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex items-center gap-1 text-primary hover:underline hover:text-primary/80 transition-colors"
@@ -1819,7 +1838,8 @@ export function CandidateProfilePage() {
                                       <ExternalLink className="h-3.5 w-3.5" />
                                       Demo
                                     </a>
-                                )}
+                                  );
+                                })()}
                               </div>
 
                               {/* Media Gallery */}

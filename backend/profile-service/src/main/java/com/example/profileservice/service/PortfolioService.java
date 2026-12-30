@@ -9,6 +9,7 @@ import com.example.profileservice.repository.PortfolioMediaRepository;
 import com.example.profileservice.repository.PortfolioProjectRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,6 +27,9 @@ public class PortfolioService {
     private final PortfolioProjectRepository projectRepository;
     private final PortfolioMediaRepository mediaRepository;
     private final MinioFileUploadService minioFileUploadService;
+
+    @Autowired(required = false)
+    private FileOwnershipService fileOwnershipService;
 
     public static final int MAX_IMAGES_PER_PROJECT = 6;
 
@@ -156,6 +160,10 @@ public class PortfolioService {
         }
 
         String url = minioFileUploadService.store(file);
+        if (fileOwnershipService != null) {
+            fileOwnershipService.recordUploadedFile(
+                    userId, url, file.getOriginalFilename(), file.getContentType(), file.getSize(), "EVIDENCE");
+        }
 
         PortfolioMedia media = new PortfolioMedia();
         media.setProjectId(projectId);

@@ -38,6 +38,7 @@ import {
   parseUserAgentSummary,
   translateLoginFailureReason,
 } from "./utils/userManagementFormatter";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const ROLE_OPTIONS: { value: "" | AdminUserRole; label: string }[] = [
   { value: "", label: "Tất cả vai trò" },
@@ -166,7 +167,9 @@ export function AdminUsersPage() {
       }
     },
     onError: (err: unknown) => {
-      toast.error(extractApiError(err, "Không thể tạo tài khoản"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractApiError(err, "Không thể tạo tài khoản"));
+      }
     },
   });
 
@@ -179,7 +182,9 @@ export function AdminUsersPage() {
       setLockReason("");
     },
     onError: (err: unknown) => {
-      toast.error(extractApiError(err, "Không thể khóa tài khoản"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractApiError(err, "Không thể khóa tài khoản"));
+      }
     },
   });
 
@@ -190,7 +195,9 @@ export function AdminUsersPage() {
       invalidateUsers();
     },
     onError: (err: unknown) => {
-      toast.error(extractApiError(err, "Không thể mở khóa tài khoản"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractApiError(err, "Không thể mở khóa tài khoản"));
+      }
     },
   });
 
@@ -208,7 +215,9 @@ export function AdminUsersPage() {
       }
     },
     onError: (err: unknown) => {
-      toast.error(extractApiError(err, "Không thể cấp lại mật khẩu"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractApiError(err, "Không thể cấp lại mật khẩu"));
+      }
     },
   });
 
@@ -222,7 +231,9 @@ export function AdminUsersPage() {
       setRoleReason("");
     },
     onError: (err: unknown) => {
-      toast.error(extractApiError(err, "Không thể đổi vai trò"));
+      if (shouldToastInCatch(err)) {
+        toast.error(extractApiError(err, "Không thể đổi vai trò"));
+      }
     },
   });
 
@@ -230,8 +241,10 @@ export function AdminUsersPage() {
     try {
       await navigator.clipboard.writeText(text);
       toast.success(`Đã sao chép ${label}`);
-    } catch {
-      toast.error("Không thể sao chép vào bộ nhớ tạm");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể sao chép vào bộ nhớ tạm");
+      }
     }
   };
 

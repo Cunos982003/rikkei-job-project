@@ -90,6 +90,45 @@ export function toSafeExternalUrl(rawUrl?: string | null): string | null {
   }
 }
 
+/**
+ * Cho phép đường dẫn tệp nội bộ (/api/v1/files/..., /files/...) hoặc URL http(s) an toàn.
+ * Chặn javascript:, data:, vbscript: và protocol-relative URL (//...).
+ */
+export function toSafeFileOrExternalUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("//") || hasControlOrWhitespaceChar(trimmed)) {
+    return null;
+  }
+  if (trimmed.startsWith("/api/v1/files/") || trimmed.startsWith("/files/")) {
+    return trimmed;
+  }
+  return toSafeExternalUrl(trimmed);
+}
+
+/**
+ * Chống CSV Formula Injection (=, +, -, @, Tab, CR) và escape dấu ngoặc kép theo RFC 4180.
+ */
+export function escapeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? "" : String(value);
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Xóa tham số nhạy cảm (như ?token=...) khỏi thanh địa chỉ trình duyệt sau khi đọc vào state,
+ * tránh lộ qua referrer hoặc browser history.
+ */
+export function stripSensitiveQueryParam(paramName = "token"): void {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has(paramName)) return;
+  params.delete(paramName);
+  const nextQs = params.toString();
+  const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}${window.location.hash}`;
+  window.history.replaceState(null, "", nextUrl);
+}
+
 export interface EnrolledInternStatusMeta {
   label: string;
   badgeClassName: string;

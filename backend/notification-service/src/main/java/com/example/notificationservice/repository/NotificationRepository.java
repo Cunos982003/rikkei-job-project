@@ -33,6 +33,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
     Optional<Notification> findByUserIdAndIdempotencyKey(String userId, String idempotencyKey);
 
+    long countByIdempotencyKeyStartingWith(String idempotencyKeyPrefix);
+
     @Query("SELECT n.idempotencyKey FROM Notification n WHERE n.userId IN :userIds AND n.idempotencyKey IN :keys")
     List<String> findExistingIdempotencyKeysForUsers(
             @Param("userIds") Collection<String> userIds,

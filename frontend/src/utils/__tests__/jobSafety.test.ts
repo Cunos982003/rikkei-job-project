@@ -3,10 +3,12 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
 import {
+  escapeCsvCell,
   extractJobErrorMessage,
   getEnrolledInternStatusMeta,
   shouldToastInCatch,
   toSafeExternalUrl,
+  toSafeFileOrExternalUrl,
 } from "@/utils/jobSafety";
 
 function createMockAxiosError(
@@ -147,6 +149,27 @@ describe("jobSafety & client error toast deduplication", () => {
     expect(getEnrolledInternStatusMeta("COMPLETED", true).label).toBe("Đã hoàn thành");
     expect(getEnrolledInternStatusMeta("CLOSED", true).label).toBe("Đã đóng");
     expect(getEnrolledInternStatusMeta("REMOVED", true).label).toBe("Đã gỡ");
+  });
+
+  it("validates relative file paths and external URLs in toSafeFileOrExternalUrl", () => {
+    expect(toSafeFileOrExternalUrl("/api/v1/files/certs/abc.pdf")).toBe("/api/v1/files/certs/abc.pdf");
+    expect(toSafeFileOrExternalUrl("/files/cv/123.pdf")).toBe("/files/cv/123.pdf");
+    expect(toSafeFileOrExternalUrl("https://creds.example.com/cert/1")).toBe("https://creds.example.com/cert/1");
+
+    expect(toSafeFileOrExternalUrl("javascript:alert(1)")).toBeNull();
+    expect(toSafeFileOrExternalUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
+    expect(toSafeFileOrExternalUrl("//evil.example.com/payload.pdf")).toBeNull();
+    expect(toSafeFileOrExternalUrl("  ")).toBeNull();
+  });
+
+  it("neutralizes CSV formula injection characters and escapes quotes", () => {
+    expect(escapeCsvCell("=CMD('calc')")).toBe(`"'=CMD('calc')"`);
+    expect(escapeCsvCell("+1+1")).toBe(`"'+1+1"`);
+    expect(escapeCsvCell("-2+3")).toBe(`"'-2+3"`);
+    expect(escapeCsvCell("@SUM(A1:A2)")).toBe(`"'@SUM(A1:A2)"`);
+    expect(escapeCsvCell("\t=1")).toBe(`"'\t=1"`);
+    expect(escapeCsvCell(`He said "Hi"`)).toBe(`"He said ""Hi"""`);
+    expect(escapeCsvCell(null)).toBe(`""`);
   });
 });
 

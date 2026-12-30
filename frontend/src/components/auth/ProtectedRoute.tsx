@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { getAccessToken } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
+import { ForceChangePasswordModal } from "./ForceChangePasswordModal";
 
 interface ProtectedRouteProps {
   children?: React.ReactNode;
@@ -71,6 +72,17 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
           <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
           <p className="text-xs text-muted font-medium">Đang tải thông tin người dùng...</p>
         </div>
+      </div>
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <ForceChangePasswordModal isOpen />
+        <p className="text-sm text-muted text-center">
+          Vui lòng thiết lập mật khẩu mới lần đầu để tiếp tục truy cập hệ thống.
+        </p>
       </div>
     );
   }

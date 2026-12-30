@@ -13,6 +13,7 @@ import { UpskillingFilterBar } from "../../features/learning/components/staff/Up
 import { UpskillingTable } from "../../features/learning/components/staff/UpskillingTable";
 import { CandidateLearningPathDrawer } from "../../features/learning/components/staff/CandidateLearningPathDrawer";
 import { ListErrorState } from "../../components/feedback/ListErrorState";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const DEFAULT_FILTERS: StaffUpskillingFilterParams = {
   classCode: "",
@@ -79,8 +80,10 @@ export function StaffUpskillingPage() {
         try {
           const errJson = JSON.parse(text);
           toast.error(errJson.message || "Không thể xuất tệp Excel.");
-        } catch {
-          toast.error("Không thể xuất tệp Excel.");
+        } catch (_catchErr) {
+          if (shouldToastInCatch(_catchErr)) {
+            toast.error("Không thể xuất tệp Excel.");
+          }
         }
         return;
       }
@@ -97,8 +100,10 @@ export function StaffUpskillingPage() {
       a.remove();
       window.URL.revokeObjectURL(url);
       toast.success("Xuất tệp Excel báo cáo đào tạo bổ sung thành công!");
-    } catch {
-      toast.error("Không thể xuất tệp Excel. Vui lòng thử lại sau.");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể xuất tệp Excel. Vui lòng thử lại sau.");
+      }
     } finally {
       setIsExporting(false);
     }

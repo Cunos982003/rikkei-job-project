@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -135,44 +136,61 @@ public class AdminAiService {
         Instant start = fromDate.atStartOfDay(zoneId).toInstant();
         Instant endExclusive = toDate.plusDays(1).atStartOfDay(zoneId).toInstant();
 
-        List<AiLogRepository.AiLogSummaryProjection> logs = aiLogRepository.findSummaryBetween(start, endExclusive);
-
-        long totalRequests = logs.size();
+        long totalRequests = 0;
         long okCount = 0;
         long errorCount = 0;
         long blockedCount = 0;
         long totalTokensIn = 0;
         long totalTokensOut = 0;
 
-        Map<LocalDate, long[]> dailyBuckets = new TreeMap<>();
-        for (LocalDate d = fromDate; !d.isAfter(toDate); d = d.plusDays(1)) {
-            dailyBuckets.put(d, new long[3]);
-        }
-
         Map<AiFeature, long[]> featureBuckets = new EnumMap<>(AiFeature.class);
         for (AiFeature f : AiFeature.values()) {
             featureBuckets.put(f, new long[3]);
         }
 
-        for (AiLogRepository.AiLogSummaryProjection entry : logs) {
-            switch (entry.getStatus()) {
-                case OK -> okCount++;
-                case ERROR -> errorCount++;
-                case BLOCKED -> blockedCount++;
+        // F-10: Tổng hợp theo nhóm feature/status trực tiếp tại DB thay vì tải toàn bộ 90 ngày lên heap
+        List<Object[]> grouped = aiLogRepository.aggregateByFeatureAndStatus(start, endExclusive);
+        if (grouped != null) {
+            for (Object[] row : grouped) {
+                AiFeature feature = (AiFeature) row[0];
+                AiLogStatus status = (AiLogStatus) row[1];
+                long cnt = ((Number) row[2]).longValue();
+                long inTokens = ((Number) row[3]).longValue();
+                long outTokens = ((Number) row[4]).longValue();
+
+                totalRequests += cnt;
+                totalTokensIn += inTokens;
+                totalTokensOut += outTokens;
+                if (status != null) {
+                    switch (status) {
+                        case OK -> okCount += cnt;
+                        case ERROR -> errorCount += cnt;
+                        case BLOCKED -> blockedCount += cnt;
+                    }
+                }
+                if (feature != null) {
+                    long[] featAgg = featureBuckets.computeIfAbsent(feature, k -> new long[3]);
+                    featAgg[0] += cnt;
+                    featAgg[1] += inTokens;
+                    featAgg[2] += outTokens;
+                }
             }
-            totalTokensIn += entry.getTokensIn();
-            totalTokensOut += entry.getTokensOut();
+        }
 
-            LocalDate logDate = entry.getCreatedAt().atZone(zoneId).toLocalDate();
-            long[] dayAgg = dailyBuckets.computeIfAbsent(logDate, k -> new long[3]);
-            dayAgg[0]++;
-            dayAgg[1] += entry.getTokensIn();
-            dayAgg[2] += entry.getTokensOut();
+        Map<LocalDate, long[]> dailyBuckets = new TreeMap<>();
+        for (LocalDate d = fromDate; !d.isAfter(toDate); d = d.plusDays(1)) {
+            dailyBuckets.put(d, new long[3]);
+        }
 
-            long[] featAgg = featureBuckets.computeIfAbsent(entry.getFeature(), k -> new long[3]);
-            featAgg[0]++;
-            featAgg[1] += entry.getTokensIn();
-            featAgg[2] += entry.getTokensOut();
+        try (Stream<AiLogRepository.AiLogDailyBucketProjection> stream =
+                aiLogRepository.streamDailyBucketsBetween(start, endExclusive)) {
+            stream.forEach(entry -> {
+                LocalDate logDate = entry.getCreatedAt().atZone(zoneId).toLocalDate();
+                long[] dayAgg = dailyBuckets.computeIfAbsent(logDate, k -> new long[3]);
+                dayAgg[0]++;
+                dayAgg[1] += entry.getTokensIn();
+                dayAgg[2] += entry.getTokensOut();
+            });
         }
 
         List<DailyUsageItem> byDate = dailyBuckets.entrySet().stream()

@@ -5,6 +5,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Separator } from "@/components/ui/separator";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/utils/cn";
+import { toSafeFileOrExternalUrl } from "@/utils/jobSafety";
+import { resolveAssetUrl } from "@/api/client";
 import type { StaffPreviewProfile } from "@/api/endpoints/profile.api";
 
 function formatDate(dateStr?: string): string {
@@ -273,11 +275,16 @@ export function StaffCandidatePreview({ profile, isLoading = false }: StaffCandi
                     )}
                   </div>
                 </div>
-                {cert.fileUrl && (
-                  <a href={cert.fileUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-primary hover:underline text-sm">
-                    <FileText className="h-3.5 w-3.5" /> Xem tệp
-                  </a>
-                )}
+                {(() => {
+                  const safeCertUrl = toSafeFileOrExternalUrl(cert.fileUrl);
+                  if (!safeCertUrl) return null;
+                  const href = safeCertUrl.startsWith("/") ? resolveAssetUrl(safeCertUrl) : safeCertUrl;
+                  return (
+                    <a href={href} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-primary hover:underline text-sm">
+                      <FileText className="h-3.5 w-3.5" /> Xem tệp
+                    </a>
+                  );
+                })()}
               </div>
             ))}
           </CardContent>

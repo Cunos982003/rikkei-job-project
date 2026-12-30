@@ -1,4 +1,4 @@
-import { api, getAccessToken, handleUnauthorizedSession } from "../client";
+import { api, fetchWithAuthRetry, handleUnauthorizedSession } from "../client";
 import type { ApiResponse } from "../types/api";
 import type { InterviewRoundResult, RecruitmentStatus } from "./recruitment.api";
 
@@ -53,6 +53,7 @@ export interface CandidateInterviewItem {
   interviewExpiredCount: number;
   slots: InterviewSlotItem[];
   schedule: InterviewScheduleItem | null;
+  jobStatus?: string | null;
 }
 
 export interface CompanyInterviewItem {
@@ -82,6 +83,7 @@ export interface CompanyInterviewItem {
   recordingDurationSeconds?: number | null;
   recordingSizeBytes?: number | null;
   recordedAt?: string | null;
+  jobStatus?: string | null;
 }
 
 export interface InterviewRecordingResult {
@@ -120,6 +122,7 @@ export interface CompanyInterviewInvitationItem {
   openSlotsCount: number;
   slots: InterviewSlotItem[];
   schedule: InterviewScheduleItem | null;
+  jobStatus?: string | null;
 }
 
 export interface RescheduleResponse {
@@ -299,16 +302,13 @@ export const interviewsApi = {
     download = false,
     recordingId?: string
   ): Promise<{ blob: Blob; filename: string }> => {
-    const token = getAccessToken();
     const baseUrl = import.meta.env.VITE_API_BASE_URL || "/api/v1";
     const params = new URLSearchParams();
     if (download) params.set("download", "true");
     if (recordingId) params.set("recordingId", recordingId);
     const qs = params.toString();
     const url = `${baseUrl}/interviews/${scheduleId}/recording${qs ? `?${qs}` : ""}`;
-    const response = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
+    const response = await fetchWithAuthRetry(url);
     if (response.status === 401) {
       handleUnauthorizedSession();
       throw new Error("Phiên đăng nhập đã hết hạn hoặc bạn chưa được xác thực");

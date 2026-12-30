@@ -517,11 +517,16 @@ export function InternalDiscussionsPage() {
                   title={`Trao đổi: ${selectedProposal.title}`}
                   canSend={
                     selectedProposal.status !== "REJECTED" &&
-                    selectedProposal.status !== "CANCELLED"
+                    selectedProposal.status !== "CANCELLED" &&
+                    selectedProposal.createdJobStatus !== "CLOSED"
                   }
                   isSending={sendMutation.isPending}
                   isLiveSyncing={isDetailFetching}
-                  placeholder="Nhập nội dung trao đổi (Enter để gửi, Shift+Enter xuống dòng)..."
+                  placeholder={
+                    selectedProposal.createdJobStatus === "CLOSED"
+                      ? "JD nội bộ đã đóng — cuộc trao đổi ở chế độ chỉ đọc."
+                      : "Nhập nội dung trao đổi (Enter để gửi, Shift+Enter xuống dòng)..."
+                  }
                   onSend={(content) =>
                     sendMutation.mutate({ id: selectedProposal.id, content })
                   }

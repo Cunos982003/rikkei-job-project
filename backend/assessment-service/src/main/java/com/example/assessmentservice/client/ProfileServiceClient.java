@@ -251,7 +251,7 @@ public class ProfileServiceClient {
     }
 
     public List<MentorInternshipRow> getMentorInternships(String mentorEmail) {
-        return getMentorInternships(mentorEmail, false);
+        return getMentorInternships(mentorEmail, true);
     }
 
     public List<MentorInternshipRow> getMentorInternships(String mentorEmail, boolean includeEnded) {

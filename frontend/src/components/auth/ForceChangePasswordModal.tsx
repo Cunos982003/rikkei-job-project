@@ -10,6 +10,7 @@ import { Button } from "../common/Button";
 import { authApi } from "../../api/endpoints/auth.api";
 import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const firstTimePasswordSchema = z
   .object({
@@ -80,7 +81,9 @@ export function ForceChangePasswordModal({ isOpen }: ForceChangePasswordModalPro
         displayMessage = "Không thể thiết lập mật khẩu. Vui lòng kiểm tra lại thông tin.";
       }
 
-      toast.error(displayMessage);
+      if (shouldToastInCatch(error)) {
+        toast.error(displayMessage);
+      }
     } finally {
       setIsSubmitting(false);
     }

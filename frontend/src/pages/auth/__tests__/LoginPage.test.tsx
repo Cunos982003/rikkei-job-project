@@ -114,4 +114,27 @@ describe("LoginPage default initial landing page per role", () => {
       expect(screen.getByText("LANDED_CANDIDATE_JOBS")).toBeInTheDocument();
     });
   });
+
+  it("never sends hardcoded X-Service-Key from client JS when requesting a mock SSO ticket", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      json: async () => ({ ticket: "TICKET-MOCK-123" }),
+    } as Response);
+
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const mockBtn = screen.getByRole("button", { name: /Lấy vé mẫu nhanh/i });
+    fireEvent.click(mockBtn);
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    expect(headers["X-Service-Key"]).toBeUndefined();
+    expect(headers["x-service-key"]).toBeUndefined();
+  });
 });

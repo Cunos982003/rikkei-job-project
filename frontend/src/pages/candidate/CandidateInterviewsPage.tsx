@@ -10,6 +10,7 @@ import {
   Clock,
   ExternalLink,
   Gift,
+  Lock,
   Mail,
   MessageSquareText,
   RefreshCw,
@@ -35,6 +36,7 @@ import {
 import { candidateKeys } from "@/api/queryKeys";
 import { isSlotSelectable } from "@/features/hr-interviews/interviewCalendarUtils";
 import { useAuthStore } from "@/store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 function formatRange(startIso: string, endIso: string): string {
   const start = new Date(startIso);
@@ -108,11 +110,13 @@ export function CandidateInterviewsPage() {
     },
     onError: (err: any) => {
       queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message ||
           err?.message ||
           "Không thể xác nhận khung giờ phỏng vấn"
       );
+      }
     },
   });
 
@@ -307,6 +311,7 @@ export function CandidateInterviewsPage() {
             const selectedSlotId = selectedSlotByRound[item.roundId] || "";
             const hasResultReport =
               item.result !== "PENDING" || item.score !== null || Boolean(item.note);
+            const isJobClosed = item.jobStatus === "CLOSED";
 
             return (
               <Card key={item.roundId} className="overflow-hidden">
@@ -350,6 +355,12 @@ export function CandidateInterviewsPage() {
                           Điểm: {item.score}/100
                         </Badge>
                       )}
+                      {isJobClosed && (
+                        <Badge variant="outline" size="sm" className="bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300">
+                          <Lock className="h-3 w-3 mr-1" />
+                          Tin đã đóng • Chỉ xem
+                        </Badge>
+                      )}
                     </CardTitle>
                     {item.interviewerEmail && (
                       <p className="text-xs text-muted flex items-center gap-1.5 mt-1">
@@ -367,6 +378,12 @@ export function CandidateInterviewsPage() {
                 </CardHeader>
 
                 <CardContent className="p-5 space-y-4">
+                  {isJobClosed && (
+                    <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <Lock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <span>Tin tuyển dụng đã đóng — bạn chỉ có thể xem thông tin và lịch sử buổi phỏng vấn này.</span>
+                    </div>
+                  )}
                   {/* Báo cáo điểm & kết quả phỏng vấn từ HR */}
                   {hasResultReport && (
                     <div
@@ -489,7 +506,7 @@ export function CandidateInterviewsPage() {
                         </div>
                       </div>
 
-                      {activeSchedule.status === "SCHEDULED" && (
+                      {activeSchedule.status === "SCHEDULED" && !isJobClosed && (
                         <MeetRoomLink
                           meetUrl={activeSchedule.meetUrl}
                           scheduleId={activeSchedule.id}
@@ -523,7 +540,7 @@ export function CandidateInterviewsPage() {
                   )}
 
                   {/* Slot Selection Block */}
-                  {!activeSchedule && !isAutoRejectedByExpiry && openSlots.length > 0 && (
+                  {!activeSchedule && !isAutoRejectedByExpiry && !isJobClosed && openSlots.length > 0 && (
                     <div className="space-y-3">
                       <p className="text-xs font-semibold text-foreground">
                         Chọn 1 khung giờ thuận tiện nhất cho bạn:

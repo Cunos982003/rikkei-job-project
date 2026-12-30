@@ -317,11 +317,13 @@ export function HrInternalProposalsPage() {
     },
     onError: (err: unknown) => {
       const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         apiErr?.response?.data?.detail ||
           apiErr?.response?.data?.message ||
           "Không thể gửi lại JD cho Staff duyệt"
       );
+      }
     },
     onSettled: () => {
       setResubmittingJobId(null);
@@ -817,11 +819,17 @@ export function HrInternalProposalsPage() {
               participants={selectedProposal.participants}
               currentRole="HR"
               currentUserId={currentUser?.id}
-              canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
+              canSend={
+                selectedProposal.status !== "REJECTED" &&
+                selectedProposal.status !== "CANCELLED" &&
+                selectedProposal.createdJobStatus !== "CLOSED"
+              }
               isSending={replyMutation.isPending}
               isLiveSyncing={isLiveChatFetching}
               placeholder={
-                selectedProposal.createdByRole === "STAFF"
+                selectedProposal.createdJobStatus === "CLOSED"
+                  ? "JD nội bộ đã đóng — cuộc trao đổi ở chế độ chỉ đọc."
+                  : selectedProposal.createdByRole === "STAFF"
                   ? "Nhắn tin phản hồi cho Cán bộ vận hành (Staff) & Mentor (nhấn Enter để gửi)..."
                   : "Nhắn tin phản hồi cho Mentor (nhấn Enter để gửi)..."
               }

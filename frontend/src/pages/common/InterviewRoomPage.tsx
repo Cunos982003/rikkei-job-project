@@ -42,6 +42,7 @@ import { closeMeetRoomOrNavigate } from "@/features/interview-room/meetLinkUtils
 import { VideoTile } from "@/features/interview-room/VideoTile";
 import { useInterviewRecorder } from "@/features/interview-room/useInterviewRecorder";
 import { useInterviewWebRtcRoom } from "@/features/interview-room/useInterviewWebRtcRoom";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 type SidebarTab = "participants" | "chat" | "evaluation";
 
@@ -98,6 +99,8 @@ export function InterviewRoomPage() {
   });
 
   const recruitmentDetail = recruitmentRes?.data ?? null;
+  const isJobClosed =
+    recruitmentDetail?.jobStatus === "CLOSED" || recruitmentDetail?.jobStatus === "EXPIRED";
 
   const currentRound = useMemo(
     () => recruitmentDetail?.rounds?.find((r) => r.id === access?.roundId) ?? null,
@@ -111,6 +114,7 @@ export function InterviewRoomPage() {
     maxScoreEdits: currentRound?.maxScoreEdits,
     scoreLocked: currentRound?.scoreLocked,
     recruitmentStatus: recruitmentDetail?.recruitment?.status,
+    jobStatus: recruitmentDetail?.jobStatus,
   });
 
   const evalSyncedRef = useRef<string | null>(null);
@@ -128,7 +132,7 @@ export function InterviewRoomPage() {
   const room = useInterviewWebRtcRoom(access);
   const recorder = useInterviewRecorder({
     scheduleId,
-    enabled: Boolean(isHost && room.roomPhase === "in_room"),
+    enabled: Boolean(isHost && room.roomPhase === "in_room" && !isJobClosed),
     selfDisplayName: access?.displayName ?? "Host",
     selfIsHost: isHost,
     localStream: room.localStream,
@@ -245,6 +249,10 @@ export function InterviewRoomPage() {
 
   const handleEndInterviewForAll = async () => {
     if (!scheduleId || !isHost) return;
+    if (isJobClosed) {
+      toast.error("Tin tuyển dụng đã đóng hoặc hết hạn, không thể thao tác kết thúc buổi phỏng vấn");
+      return;
+    }
     setEndingInterview(true);
     try {
       if (hasPendingRecordingToFinalize()) {
@@ -257,8 +265,10 @@ export function InterviewRoomPage() {
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
       room.endRoomForAll();
       toast.success("Đã kết thúc buổi phỏng vấn");
-    } catch {
-      toast.error("Không thể cập nhật trạng thái kết thúc buổi phỏng vấn");
+    } catch (_catchErr) {
+      if (shouldToastInCatch(_catchErr)) {
+        toast.error("Không thể cập nhật trạng thái kết thúc buổi phỏng vấn");
+      }
     } finally {
       setEndingInterview(false);
     }
@@ -270,6 +280,10 @@ export function InterviewRoomPage() {
   ) => {
     e.preventDefault();
     if (!access || !isHost) return;
+    if (isJobClosed) {
+      toast.error("Tin tuyển dụng đã đóng hoặc hết hạn, không thể chấm hoặc sửa điểm");
+      return;
+    }
     if (scoreMeta.isLocked) {
       toast.error("Vòng phỏng vấn này đã khóa sửa điểm");
       return;
@@ -309,7 +323,9 @@ export function InterviewRoomPage() {
       const msg =
         (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
         "Không thể lưu đánh giá vòng phỏng vấn";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(msg);
+      }
     } finally {
       setSavingEval(false);
     }
@@ -767,7 +783,7 @@ export function InterviewRoomPage() {
                               onClick={() =>
                                 void recruitmentApi
                                   .openCvSnapshot(access.recruitmentId)
-                                  .catch(() => toast.error("Không thể mở snapshot CV"))
+                                  .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở snapshot CV"); })
                               }
                               className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                             >
@@ -788,6 +804,12 @@ export function InterviewRoomPage() {
                 onSubmit={(e) => void handleSaveEvaluation(e, { closeAfterSave: true })}
                 className="border-t border-white/10 bg-black/20 p-6 space-y-4"
               >
+                {isJobClosed && (
+                  <div className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+                    <Lock className="h-4 w-4 shrink-0" />
+                    <span>Tin tuyển dụng đã đóng/hết hạn — chỉ được xem thông tin, không thể chấm hoặc sửa điểm.</span>
+                  </div>
+                )}
                 {scoreMeta.isScored && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs">
                     <span className="text-emerald-300 font-medium">
@@ -820,7 +842,7 @@ export function InterviewRoomPage() {
                     )}
                   </div>
                 )}
-                {(!scoreMeta.isScored || (isEditingScore && !scoreMeta.isLocked)) && (
+                {!isJobClosed && (!scoreMeta.isScored || (isEditingScore && !scoreMeta.isLocked)) && (
                   <>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
@@ -1284,7 +1306,7 @@ export function InterviewRoomPage() {
                         onClick={() =>
                           void recruitmentApi
                             .openCvSnapshot(access.recruitmentId)
-                            .catch(() => toast.error("Không thể mở snapshot CV"))
+                            .catch((_catchErr) => { if (shouldToastInCatch(_catchErr)) toast.error("Không thể mở snapshot CV"); })
                         }
                         className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                       >
@@ -1296,7 +1318,7 @@ export function InterviewRoomPage() {
                     <a
                       href={`/hr/applications/${access.recruitmentId}`}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
                     >
                       <ClipboardCheck className="h-3.5 w-3.5 text-emerald-400" />
@@ -1306,6 +1328,12 @@ export function InterviewRoomPage() {
                 </div>
 
                 <form onSubmit={(e) => void handleSaveEvaluation(e)} className="space-y-3">
+                  {isJobClosed && (
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Tin tuyển dụng đã đóng/hết hạn — chỉ xem, không thể chấm hoặc sửa điểm.</span>
+                    </div>
+                  )}
                   {scoreMeta.isScored && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs">
                       <span className="text-emerald-300 font-medium">
@@ -1338,7 +1366,7 @@ export function InterviewRoomPage() {
                       )}
                     </div>
                   )}
-                  {(!scoreMeta.isScored || (isEditingScore && !scoreMeta.isLocked)) && (
+                  {!isJobClosed && (!scoreMeta.isScored || (isEditingScore && !scoreMeta.isLocked)) && (
                     <>
                       <div>
                         <label className="mb-1 block text-xs font-medium text-white/75">
@@ -1626,8 +1654,10 @@ export function InterviewRoomPage() {
             recorder.recorderState === "error" ? (
               <button
                 type="button"
+                disabled={isJobClosed}
+                title={isJobClosed ? "Tin tuyển dụng đã đóng/hết hạn" : undefined}
                 onClick={() => void recorder.startRecording()}
-                className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20"
+                className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Circle className="h-3.5 w-3.5 fill-red-500 text-red-500" />
                 Ghi hình
@@ -1730,9 +1760,10 @@ export function InterviewRoomPage() {
         {isHost && (
           <button
             type="button"
-            disabled={endingInterview}
+            disabled={endingInterview || isJobClosed}
+            title={isJobClosed ? "Tin tuyển dụng đã đóng/hết hạn" : undefined}
             onClick={() => void handleEndInterviewForAll()}
-            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-60 cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             {endingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Kết thúc phỏng vấn

@@ -565,7 +565,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                             <p className="text-xs text-muted mt-1 line-clamp-1">{round.note}</p>
                           )}
                           <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-border/70">
-                            {onEvaluateRound && (
+                            {onEvaluateRound && !isReadOnly && (
                               !isScored ? (
                                 <Button
                                   type="button"

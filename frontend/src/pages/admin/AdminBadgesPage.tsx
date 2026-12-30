@@ -45,6 +45,7 @@ import {
     type CompetencyProfileData,
     type SkillCompetencyItem,
 } from "../../api/endpoints/profile.api";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
     if (error && typeof error === "object" && "response" in error) {
@@ -375,12 +376,14 @@ export function AdminBadgesPage() {
             return true;
         } catch (error) {
             console.error("Load badge rules error:", error);
-            toast.error(
+            if (shouldToastInCatch(error)) {
+              toast.error(
                 getApiErrorMessage(
                     error,
                     "Không thể tải danh sách quy tắc huy hiệu."
                 )
             );
+            }
             return false;
         } finally {
             setRulesLoading(false);
@@ -455,9 +458,11 @@ export function AdminBadgesPage() {
             setCompetency(null);
             setAdjustments([]);
 
-            toast.error(
+            if (shouldToastInCatch(error)) {
+              toast.error(
                 getApiErrorMessage(error, "Không thể tải lịch sử huy hiệu.")
             );
+            }
         } finally {
             if (requestId === historyRequestId.current) {
                 setHistoryLoading(false);
@@ -481,12 +486,14 @@ export function AdminBadgesPage() {
             .catch((error) => {
                 if (!active) return;
                 console.error("Load badge rules error:", error);
-                toast.error(
+                if (shouldToastInCatch(error)) {
+                  toast.error(
                     getApiErrorMessage(
                         error,
                         "Không thể tải danh sách quy tắc huy hiệu."
                     )
                 );
+                }
             })
             .finally(() => {
                 if (active) setRulesLoading(false);
@@ -714,9 +721,11 @@ export function AdminBadgesPage() {
         } catch (error) {
             console.error("Grant badge error:", error);
 
-            toast.error(
+            if (shouldToastInCatch(error)) {
+              toast.error(
                 getApiErrorMessage(error, "Không thể trao huy hiệu.")
             );
+            }
         } finally {
             setSubmitting(false);
         }
@@ -760,9 +769,11 @@ export function AdminBadgesPage() {
         } catch (error) {
             console.error("Revoke badge error:", error);
 
-            toast.error(
+            if (shouldToastInCatch(error)) {
+              toast.error(
                 getApiErrorMessage(error, "Không thể thu hồi huy hiệu.")
             );
+            }
         } finally {
             setSubmitting(false);
         }
@@ -803,7 +814,9 @@ export function AdminBadgesPage() {
             setAdjustReason("");
             await loadHistory(selectedCandidate.userId);
         } catch (error) {
-            toast.error(getApiErrorMessage(error, "Không thể điều chỉnh điểm kỹ năng."));
+            if (shouldToastInCatch(error)) {
+              toast.error(getApiErrorMessage(error, "Không thể điều chỉnh điểm kỹ năng."));
+            }
         } finally {
             setSubmitting(false);
         }
@@ -834,7 +847,9 @@ export function AdminBadgesPage() {
             setRemoveReason("");
             await loadHistory(selectedCandidate.userId);
         } catch (error) {
-            toast.error(getApiErrorMessage(error, "Không thể gỡ bỏ điểm chỉnh tay."));
+            if (shouldToastInCatch(error)) {
+              toast.error(getApiErrorMessage(error, "Không thể gỡ bỏ điểm chỉnh tay."));
+            }
         } finally {
             setSubmitting(false);
         }

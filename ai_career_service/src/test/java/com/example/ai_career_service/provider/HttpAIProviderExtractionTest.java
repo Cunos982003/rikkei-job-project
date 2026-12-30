@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.ai_career_service.security.JwtTokenProvider;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class HttpAIProviderExtractionTest {
@@ -113,5 +115,39 @@ class HttpAIProviderExtractionTest {
         assertThatThrownBy(() -> claudeProvider.extractText(refused))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("refused");
+    }
+
+    @Test
+    void geminiRejectsModelTraversalAndJwtRejectsShortSecrets() {
+        assertThatThrownBy(() -> geminiProvider.createRequest(
+                "sys",
+                List.of(ChatTurn.user("hi")),
+                new AiExecutionOptions("../../hack:evil", 0.5, 100)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Gemini model name");
+
+        assertThatThrownBy(() -> geminiProvider.createRequest(
+                "sys",
+                List.of(ChatTurn.user("hi")),
+                new AiExecutionOptions("gemini/foo", 0.5, 100)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Gemini model name");
+
+        assertThatThrownBy(() -> new JwtTokenProvider("short-secret-under-32-bytes"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("at least 32 bytes");
+    }
+
+    @Test
+    void providersPreserveMultiTurnRolesInStructuredRequests() throws Exception {
+        var turns = List.of(
+                ChatTurn.user("Tin 1"),
+                ChatTurn.assistant("Trả lời 1"),
+                ChatTurn.user("Tin 2"));
+        var reqOpenAi = openAIProvider.createRequest("sys", turns, new AiExecutionOptions("gpt-4o-mini", 0.5, 256));
+        assertThat(reqOpenAi.uri().toString()).endsWith("/chat/completions");
+
+        var reqGemini = geminiProvider.createRequest("sys", turns, new AiExecutionOptions("gemini-2.0-flash", 0.5, 256));
+        assertThat(reqGemini.uri().toString()).contains("/models/gemini-2.0-flash:generateContent");
     }
 }

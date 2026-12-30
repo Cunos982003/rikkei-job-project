@@ -4,6 +4,7 @@ import { Button } from "@/components/common/Button";
 import { syncApi, type ExternalRecordDetail } from "@/api/endpoints/sync.api";
 import { toast } from "sonner";
 import { AlertTriangle, ShieldAlert, ChevronDown, ChevronUp, Code2, History } from "lucide-react";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const KNOWN_SUBJECTS: Record<string, { title: string; score: number; extra?: string; attendance?: number; homework?: number }> = {
   "JV-01": { title: "Java Core & Lập trình Hướng đối tượng (OOP)", score: 8.8, attendance: 100, homework: 96 },
@@ -159,9 +160,11 @@ const ManualOverrideModalContent: React.FC<
       onSuccess();
       onClose();
     } catch (err: any) {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message || err?.message || "Lỗi khi lưu can thiệp sửa tay."
       );
+      }
     } finally {
       setLoading(false);
     }

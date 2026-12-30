@@ -25,6 +25,7 @@ import {
   type ExternalRecordDetail,
 } from "@/api/endpoints/sync.api";
 import { toast } from "sonner";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const SAMPLE_CANDIDATES = [
   {
@@ -224,7 +225,9 @@ export function StaffSyncPage() {
     onError: (err: any) => {
       const errorMsg =
         err?.response?.data?.message || err?.message || "Đồng bộ thất bại";
-      toast.error(`Lỗi đồng bộ: ${errorMsg}`);
+      if (shouldToastInCatch(err)) {
+        toast.error(`Lỗi đồng bộ: ${errorMsg}`);
+      }
       queryClient.invalidateQueries({ queryKey: ["syncRuns"] });
     },
   });
@@ -242,9 +245,11 @@ export function StaffSyncPage() {
       queryClient.invalidateQueries({ queryKey: ["externalRecords"] });
     },
     onError: (err: any) => {
-      toast.error(
+      if (shouldToastInCatch(err)) {
+        toast.error(
         err?.response?.data?.message || err?.message || "Lỗi khi chạy Job đêm"
       );
+      }
     },
   });
 

@@ -381,7 +381,7 @@ public class DN07IntegrationTest {
     }
 
     @Test
-    @DisplayName("h) Tự động đóng tin hết hạn: APPROVED hạn hôm qua -> CLOSED; hôm nay & ngày mai -> APPROVED; DRAFT hết hạn -> DRAFT")
+    @DisplayName("h) Tự động chuyển tin hết hạn sang EXPIRED: APPROVED hạn hôm qua -> EXPIRED; hôm nay & ngày mai -> APPROVED; DRAFT hết hạn -> DRAFT")
     void h_closeExpiredJobs_scenario() {
         LocalDate today = LocalDate.now(clock);
 
@@ -394,7 +394,7 @@ public class DN07IntegrationTest {
         assertThat(closedCount).isGreaterThanOrEqualTo(1);
 
         Job updatedExpiredApproved = jobRepository.findById(expiredApproved.getId()).orElseThrow();
-        assertThat(updatedExpiredApproved.getStatus()).isEqualTo(JobStatus.CLOSED);
+        assertThat(updatedExpiredApproved.getStatus()).isEqualTo(JobStatus.EXPIRED);
 
         Job updatedTodayApproved = jobRepository.findById(todayApproved.getId()).orElseThrow();
         assertThat(updatedTodayApproved.getStatus()).isEqualTo(JobStatus.APPROVED);

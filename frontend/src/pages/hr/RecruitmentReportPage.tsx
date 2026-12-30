@@ -39,6 +39,7 @@ import {
     type RecruitmentReportParams,
 } from "../../api/endpoints/report.api";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const PAGE_SIZE = 10;
 type SortDir = "asc" | "desc";
@@ -142,8 +143,10 @@ export default function RecruitmentReportPage() {
             a.click();
             window.URL.revokeObjectURL(url);
             toast.success("Xuất báo cáo tuyển dụng thành công!");
-        } catch {
-            toast.error("Không thể xuất file Excel. Vui lòng thử lại sau.");
+        } catch (_catchErr) {
+            if (shouldToastInCatch(_catchErr)) {
+              toast.error("Không thể xuất file Excel. Vui lòng thử lại sau.");
+            }
         } finally {
             setIsExporting(false);
         }

@@ -53,7 +53,7 @@ public class MentorTaskService {
     @Autowired(required = false)
     private JwtTokenProvider jwtTokenProvider;
 
-    @Value("${app.internal.service-token:local-internal-token}")
+    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
     private String internalServiceToken;
 
     public MentorTaskService(

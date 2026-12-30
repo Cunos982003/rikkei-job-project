@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,6 +18,8 @@ import { toast } from "sonner";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { authApi } from "../../api/endpoints/auth.api";
+import { stripSensitiveQueryParam } from "../../utils/jobSafety";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const resetPasswordSchema = z
   .object({
@@ -38,7 +40,11 @@ type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 export function ResetPasswordPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const token = searchParams.get("token")?.trim() || "";
+  const [token] = useState(() => searchParams.get("token")?.trim() || "");
+
+  useEffect(() => {
+    stripSensitiveQueryParam("token");
+  }, []);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -107,7 +113,9 @@ export function ResetPasswordPage() {
             : "Liên kết đặt lại mật khẩu không hợp lệ hoặc không tồn tại trên hệ thống."
         );
       } else {
-        toast.error(errorMsg);
+        if (shouldToastInCatch(err)) {
+          toast.error(errorMsg);
+        }
       }
     } finally {
       setIsSubmitting(false);

@@ -16,6 +16,7 @@ import com.example.ai_career_service.repository.AIDraftRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -171,13 +172,35 @@ public class AIDraftService {
     }
 
     public AIDraftResponse accept(UUID userId, UUID draftId) {
-        AIDraft draft = findOwnedDraft(userId, draftId);
-        requireDraftStatus(draft);
-        cvWriter.writeDraft(draft);
-        AIDraft saved = txTemplate != null
+        // F-09: Claim trạng thái DRAFT -> ACCEPTED trước khi gọi profile-service để chặn duplicate write khi double-click/race
+        AIDraft claimed = txTemplate != null
                 ? txTemplate.execute(status -> transitionDraftStatus(userId, draftId, AIDraftStatus.ACCEPTED))
                 : transitionDraftStatus(userId, draftId, AIDraftStatus.ACCEPTED);
-        return mapper.toResponse(saved);
+        try {
+            cvWriter.writeDraft(claimed);
+        } catch (RuntimeException ex) {
+            try {
+                if (txTemplate != null) {
+                    txTemplate.executeWithoutResult(status -> revertAcceptedDraftToDraft(userId, draftId));
+                } else {
+                    revertAcceptedDraftToDraft(userId, draftId);
+                }
+            } catch (Exception revertEx) {
+                log.warn("Không hoàn tác được trạng thái DRAFT cho draftId={}: {}", draftId, revertEx.getMessage());
+            }
+            throw ex;
+        }
+        return mapper.toResponse(claimed);
+    }
+
+    private void revertAcceptedDraftToDraft(UUID userId, UUID draftId) {
+        int reverted = repository.updateStatusIfMatches(draftId, userId, AIDraftStatus.ACCEPTED, AIDraftStatus.DRAFT);
+        if (reverted == 0 && txTemplate == null) {
+            repository.findByIdAndUserId(draftId, userId).ifPresent(d -> {
+                d.setStatus(AIDraftStatus.DRAFT);
+                repository.save(d);
+            });
+        }
     }
 
     @Transactional
@@ -287,7 +310,8 @@ public class AIDraftService {
         }
 
         String content = contentNode.asText().trim();
-        String inputText = inputSnapshot.toString().toLowerCase(Locale.ROOT);
+        JsonNode candidateEvidenceSnapshot = buildCandidateEvidenceSnapshot(inputSnapshot);
+        String inputText = candidateEvidenceSnapshot.toString().toLowerCase(Locale.ROOT);
         List<String> warnings = new ArrayList<>();
         for (JsonNode skillNode : skillsNode) {
             if (!skillNode.isTextual() || skillNode.asText().isBlank()) {
@@ -305,6 +329,25 @@ public class AIDraftService {
         }
         warnings.addAll(findUnsupportedNumbers(content, inputText));
         return new GeneratedDraft(content, List.copyOf(warnings));
+    }
+
+    /**
+     * F-03: Tách riêng dữ liệu chứng thực thuộc về ứng viên (loại bỏ các trường từ JD như
+     * targetJobTitle, jobSkills, jobRequirements) làm nguồn đối chiếu chống bịa đặt duy nhất.
+     */
+    static JsonNode buildCandidateEvidenceSnapshot(JsonNode inputSnapshot) {
+        if (inputSnapshot == null || !inputSnapshot.isObject()) {
+            return inputSnapshot;
+        }
+        ObjectNode copy = ((ObjectNode) inputSnapshot).deepCopy();
+        copy.remove(List.of(
+                "targetJobTitle",
+                "jobSkills",
+                "jobRequirements",
+                "jobDescription",
+                "jobTitle",
+                "requestedSection"));
+        return copy;
     }
 
     private List<String> findUnsupportedNumbers(String content, String inputText) {

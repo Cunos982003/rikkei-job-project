@@ -37,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/ta
 import { format } from "date-fns";
 import { vi } from "date-fns/locale";
 import { cn } from "../../utils/cn";
+import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const TEMPLATE_LABELS: Record<string, string> = {
   INTERVIEW_INVITATION: "Mời phỏng vấn",
@@ -150,7 +151,9 @@ export const AdminEmailTemplatesPage: React.FC = () => {
       setPreviewData(null);
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể cập nhật template");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể cập nhật template");
+      }
     },
   });
 
@@ -165,7 +168,9 @@ export const AdminEmailTemplatesPage: React.FC = () => {
       setPreviewData(null);
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể khôi phục template");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể khôi phục template");
+      }
     },
   });
 
@@ -178,7 +183,9 @@ export const AdminEmailTemplatesPage: React.FC = () => {
       setPreviewDialogOpen(true);
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || "Không thể xem trước template");
+      if (shouldToastInCatch(error)) {
+        toast.error(error?.response?.data?.message || "Không thể xem trước template");
+      }
     },
   });
 

@@ -14,13 +14,16 @@ import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.provider.AIProviderRegistry;
 import com.example.ai_career_service.provider.AiCallResult;
 import com.example.ai_career_service.provider.AiExecutionOptions;
+import com.example.ai_career_service.provider.ChatTurn;
 import com.example.ai_career_service.repository.AiLogRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
 import com.example.ai_career_service.utils.PromptInjectionGuard;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -128,14 +131,76 @@ public class AiGatewayService {
             boolean consumeQuota,
             Integer timeoutSeconds,
             String injectionScanInput) {
+        return executeInternal(
+                userId,
+                feature,
+                systemPrompt,
+                userPrompt,
+                null,
+                maxTokensOverride,
+                consumeQuota,
+                timeoutSeconds,
+                injectionScanInput);
+    }
+
+    public AiExecutionOutcome executeMessages(
+            UUID userId,
+            AiFeature feature,
+            String systemPrompt,
+            List<ChatTurn> messages,
+            Integer maxTokensOverride,
+            boolean consumeQuota,
+            Integer timeoutSeconds,
+            String injectionScanInput) {
+        return executeInternal(
+                userId,
+                feature,
+                systemPrompt,
+                null,
+                messages != null ? messages : List.of(),
+                maxTokensOverride,
+                consumeQuota,
+                timeoutSeconds,
+                injectionScanInput);
+    }
+
+    private AiExecutionOutcome executeInternal(
+            UUID userId,
+            AiFeature feature,
+            String systemPrompt,
+            String rawUserPrompt,
+            List<ChatTurn> rawMessages,
+            Integer maxTokensOverride,
+            boolean consumeQuota,
+            Integer timeoutSeconds,
+            String injectionScanInput) {
         AiConfig config = aiConfigService.getCurrentConfig();
         String candidateName = (userId != null && candidateContextService != null)
                 ? candidateContextService.fetchCandidateFullName(userId).orElse(null)
                 : null;
         String maskedSystem = AiPiiMasker.mask(
                 AiPiiMasker.pseudonymizeName(systemPrompt, candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER));
-        String maskedUser = AiPiiMasker.mask(
-                AiPiiMasker.pseudonymizeName(userPrompt, candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER));
+
+        final String maskedUser;
+        final List<ChatTurn> maskedTurns;
+        if (rawMessages != null) {
+            List<ChatTurn> sanitized = new ArrayList<>(rawMessages.size());
+            for (ChatTurn turn : rawMessages) {
+                if (turn == null) {
+                    continue;
+                }
+                String maskedTurnContent = AiPiiMasker.mask(
+                        AiPiiMasker.pseudonymizeName(
+                                turn.content(), candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER));
+                sanitized.add(new ChatTurn(turn.role(), maskedTurnContent));
+            }
+            maskedTurns = List.copyOf(sanitized);
+            maskedUser = AIProvider.flattenTurns(maskedTurns);
+        } else {
+            maskedTurns = null;
+            maskedUser = AiPiiMasker.mask(
+                    AiPiiMasker.pseudonymizeName(rawUserPrompt, candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER));
+        }
         String promptForLog = formatPromptForLog(maskedSystem, maskedUser);
 
         if (!config.isEnabled()) {
@@ -143,8 +208,17 @@ public class AiGatewayService {
         }
 
         long startNanos = System.nanoTime();
-        String textToScan = injectionScanInput != null ? injectionScanInput : userPrompt;
-        if (PromptInjectionGuard.isSuspicious(textToScan)) {
+        boolean suspicious = PromptInjectionGuard.isSuspicious(
+                injectionScanInput != null ? injectionScanInput : rawUserPrompt);
+        if (!suspicious && rawMessages != null) {
+            for (ChatTurn turn : rawMessages) {
+                if (turn != null && "user".equals(turn.role()) && PromptInjectionGuard.isSuspicious(turn.content())) {
+                    suspicious = true;
+                    break;
+                }
+            }
+        }
+        if (suspicious) {
             long latencyMs = elapsedMs(startNanos);
             saveLog(
                     userId,
@@ -208,7 +282,9 @@ public class AiGatewayService {
         long providerStartNanos = System.nanoTime();
         try {
             AIProvider provider = providerRegistry.get(providerName);
-            AiCallResult result = provider.execute(maskedSystem, maskedUser, options);
+            AiCallResult result = maskedTurns != null
+                    ? provider.executeMessages(maskedSystem, maskedTurns, options)
+                    : provider.execute(maskedSystem, maskedUser, options);
             long latencyMs = elapsedMs(startNanos);
             if (aiMetrics != null) {
                 aiMetrics.recordRequestDuration(providerName, System.nanoTime() - providerStartNanos);

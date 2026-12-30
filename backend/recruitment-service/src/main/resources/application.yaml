@@ -62,6 +62,7 @@ app:
     assessment-service-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
     audit-service-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   interview:
+    room-jwt-secret: ${INTERVIEW_ROOM_JWT_SECRET:}
     reminder-cron: ${INTERVIEW_REMINDER_CRON:0 */15 * * * *}
     expiration-cron: ${INTERVIEW_EXPIRATION_CRON:0 * * * * *}
     stun-urls: ${INTERVIEW_STUN_URLS:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
@@ -83,7 +84,7 @@ app:
     simulate-local: ${MAIL_SIMULATE_LOCAL:false}
     from: ${MAIL_FROM:${SMTP_USERNAME:no-reply@rikkeijobs.local}}
   pm:
-    service-key: ${PM_SERVICE_KEY:pm-service-key}
+    service-key: ${PM_SERVICE_KEY:}
   # --- KẾT THÚC PHẦN THÊM MỚI CHO TT-04 ---
   admin-dashboard:
     cache-ttl-seconds: ${ADMIN_DASHBOARD_CACHE_TTL_SECONDS:45}
