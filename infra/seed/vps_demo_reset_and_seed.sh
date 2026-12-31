@@ -142,10 +142,15 @@ echo "Backup OK: $BACKUP_DIR"
 
 echo ">>> [3/11] Trích xuất password_hash live của ducanhn2810@gmail.com..."
 docker exec "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -d auth_db -At \
-  -c "SELECT password_hash FROM users WHERE email = 'ducanhn2810@gmail.com' LIMIT 1;" > "$HASH_FILE"
+  -c "SELECT password_hash FROM users WHERE lower(email) = 'ducanhn2810@gmail.com' LIMIT 1;" > "$HASH_FILE"
 DUCANH_HASH="$(tr -d '\r\n' < "$HASH_FILE")"
-if [ -z "$DUCANH_HASH" ] || [[ ! "$DUCANH_HASH" =~ ^\$2[aby]\$ ]]; then
-  echo "ERROR: Không lấy được bcrypt password_hash hợp lệ của ducanhn2810@gmail.com từ VPS!" >&2
+if [ -z "$DUCANH_HASH" ]; then
+  echo "ERROR: Không tìm thấy tài khoản ducanhn2810@gmail.com trong auth_db.users trên VPS!" >&2
+  exit 1
+fi
+HASH_RE='^(\{argon2\}\$argon2(id|i|d)?\$|\{bcrypt\}\$2[aby]\$|\$2[aby]\$)'
+if [[ ! "$DUCANH_HASH" =~ $HASH_RE ]]; then
+  echo "ERROR: password_hash của ducanhn2810@gmail.com không thuộc định dạng argon2/bcrypt hợp lệ (len=${#DUCANH_HASH})!" >&2
   exit 1
 fi
 echo "Đã capture hash hợp lệ (độ dài ${#DUCANH_HASH} ký tự)."
