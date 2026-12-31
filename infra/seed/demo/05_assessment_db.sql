@@ -257,7 +257,7 @@ INSERT INTO evaluations (
     evaluation_mode, job_id, job_title_snapshot, company_name_snapshot, job_visibility_snapshot
 )
 SELECT v.id::uuid, 0,
-       CASE WHEN v.mode = 'TEMPLATE' THEN (SELECT id FROM evaluation_templates WHERE name = v.tpl_name LIMIT 1) ELSE NULL END,
+       CASE WHEN v.mode = 'TEMPLATE' THEN COALESCE((SELECT id FROM evaluation_templates WHERE name = v.tpl_name LIMIT 1), (SELECT id FROM evaluation_templates ORDER BY created_at LIMIT 1)) ELSE NULL END,
        v.uid::uuid, v.mid::uuid, v.ctx, v.bid, NULL,
        v.plabel, v.st, v.cmt, v.sub_at, v.cat, NOW(),
        v.mode, v.jid::uuid, v.jtitle, v.cname, v.jvis
@@ -303,7 +303,7 @@ ON CONFLICT (evaluation_id, job_skill_ref) DO NOTHING;
 
 -- 4 self_assessments + scores (so sánh Verified vs Self!)
 INSERT INTO self_assessments (id, user_id, template_id, submitted_at)
-SELECT v.id::uuid, v.uid::uuid, (SELECT id FROM evaluation_templates WHERE name = v.tpl LIMIT 1), v.sub_at
+SELECT v.id::uuid, v.uid::uuid, COALESCE((SELECT id FROM evaluation_templates WHERE name = v.tpl LIMIT 1), (SELECT id FROM evaluation_templates ORDER BY created_at LIMIT 1)), v.sub_at
 FROM (VALUES
     ('49000001-0000-4000-8000-000000000001', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'Java Backend – Thực tập', TIMESTAMPTZ '2026-12-05 10:00:00+07'),
     ('49000001-0000-4000-8000-000000000002', '797c5663-386b-4e96-9112-6d3e414b4449', 'Frontend / Mobile – Thực tập', TIMESTAMPTZ '2026-12-05 10:30:00+07'),
@@ -336,5 +336,5 @@ INSERT INTO change_logs (id, entity, entity_id, field, old_value, new_value, rea
     ('4a000001-0000-4000-8000-000000000003', 'WEIGHT', '41000001-0000-4000-8000-000000000001', 'score_weights', '30/20/25/25', '25/25/25/25', 'Cân bằng 4 nguồn bằng chứng.', '7f07e166-c18f-41c0-9e4c-083c62812272', TIMESTAMPTZ '2026-11-01 09:00:00+07'),
     ('4a000001-0000-4000-8000-000000000004', 'EVIDENCE', '45000001-0000-4000-8000-000000000020', 'verified', 'false', 'true', 'Đối chiếu xong bảng điểm thi Spring Boot của std-003.', '7f07e166-c18f-41c0-9e4c-083c62812272', TIMESTAMPTZ '2026-10-06 09:00:00+07'),
     ('4a000001-0000-4000-8000-000000000005', 'SKILL', (SELECT id FROM skills WHERE code = 'JAVA_CORE' LIMIT 1), 'code', 'JAVA', 'JAVA_CORE', 'Chuẩn hóa mã kỹ năng JAVA -> JAVA_CORE.', '7f07e166-c18f-41c0-9e4c-083c62812272', TIMESTAMPTZ '2026-11-05 09:00:00+07'),
-    ('4a000001-0000-4000-8000-000000000006', 'TEMPLATE', (SELECT id FROM evaluation_templates WHERE name = 'Java Backend – Thực tập' LIMIT 1), 'active', 'false', 'true', 'Kích hoạt mẫu phiếu cho đợt IOC.', '7f07e166-c18f-41c0-9e4c-083c62812272', TIMESTAMPTZ '2026-09-12 09:00:00+07')
+    ('4a000001-0000-4000-8000-000000000006', 'TEMPLATE', COALESCE((SELECT id FROM evaluation_templates WHERE name = 'Java Backend – Thực tập' LIMIT 1), (SELECT id FROM evaluation_templates ORDER BY created_at LIMIT 1)), 'active', 'false', 'true', 'Kích hoạt mẫu phiếu cho đợt IOC.', '7f07e166-c18f-41c0-9e4c-083c62812272', TIMESTAMPTZ '2026-09-12 09:00:00+07')
 ON CONFLICT (id) DO NOTHING;
