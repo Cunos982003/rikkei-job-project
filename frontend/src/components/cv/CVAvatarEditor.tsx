@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { Upload, X, Check, Loader2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { profileApi, updateCV } from "../../api/endpoints/profile.api";
@@ -7,29 +7,6 @@ import { toast } from "sonner";
 import { shouldToastInCatch } from "@/utils/jobSafety";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-const CUSTOM_AVATAR_STORAGE_PREFIX = "rikkei_cv_custom_avatar_";
-
-function getStoredCustomAvatar(cvId?: string): string {
-  if (!cvId) return "";
-  try {
-    return localStorage.getItem(`${CUSTOM_AVATAR_STORAGE_PREFIX}${cvId}`) || "";
-  } catch {
-    return "";
-  }
-}
-
-function setStoredCustomAvatar(cvId: string | undefined, url: string) {
-  if (!cvId) return;
-  try {
-    if (url) {
-      localStorage.setItem(`${CUSTOM_AVATAR_STORAGE_PREFIX}${cvId}`, url);
-    } else {
-      localStorage.removeItem(`${CUSTOM_AVATAR_STORAGE_PREFIX}${cvId}`);
-    }
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
-}
 
 function getInitials(name?: string): string {
   if (!name?.trim()) return "CV";
@@ -77,32 +54,6 @@ export function CVAvatarEditor({
 
   const [isSyncingProfileAvatar, setIsSyncingProfileAvatar] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [customAvatarOverride, setCustomAvatarOverride] = useState<{
-    cvId: string | undefined;
-    url: string;
-  } | null>(null);
-
-  const savedCustomAvatarUrl =
-    isUsingCustomAvatar && currentAvatarUrl
-      ? currentAvatarUrl
-      : customAvatarOverride && customAvatarOverride.cvId === cvId
-        ? customAvatarOverride.url
-        : getStoredCustomAvatar(cvId);
-
-  const updateSavedCustomAvatar = useCallback(
-    (url: string) => {
-      setCustomAvatarOverride({ cvId, url });
-      setStoredCustomAvatar(cvId, url);
-    },
-    [cvId]
-  );
-
-  // Sync custom uploaded avatar into localStorage when viewing a CV that uses an override
-  useEffect(() => {
-    if (isUsingCustomAvatar && currentAvatarUrl) {
-      setStoredCustomAvatar(cvId, currentAvatarUrl);
-    }
-  }, [cvId, isUsingCustomAvatar, currentAvatarUrl]);
 
   const isProfileAvatarActive = !isUsingCustomAvatar && Boolean(currentAvatarUrl);
   const currentAvatarSrc = useSignedFileUrl(currentAvatarUrl);
@@ -112,6 +63,11 @@ export function CVAvatarEditor({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+
+    if (!cvId) {
+      toast.error("Vui lòng lưu CV trước khi tải ảnh riêng cho CV.");
+      return;
+    }
 
     if (file.size > MAX_UPLOAD_BYTES) {
       toast.error("Ảnh không được vượt quá 5MB.");
@@ -159,15 +115,10 @@ export function CVAvatarEditor({
       const uploadedUrl = res.data?.url;
       if (uploadedUrl) {
         registerSignedFileUrl(uploadedUrl, res.data?.signedUrl);
-        if (cvId) {
-          // Save avatar override on this CV only so Thông tin cá nhân avatar stays intact
-          await updateCV(cvId, { headerOverride: { avatarUrl: uploadedUrl } });
-        } else {
-          await profileApi.updateMyProfile({ avatarUrl: uploadedUrl });
-        }
-        updateSavedCustomAvatar(uploadedUrl);
+        // Save one-time avatar override on this CV only; Thông tin cá nhân stays intact
+        await updateCV(cvId, { headerOverride: { avatarUrl: uploadedUrl } });
         onAvatarChange(uploadedUrl, "custom");
-        toast.success("Đã cập nhật ảnh đại diện tải lên cho CV");
+        toast.success("Đã cập nhật ảnh đại diện riêng cho CV này (không thay đổi hồ sơ cá nhân)");
       }
     } catch (err: unknown) {
       const apiErr = err as { response?: { data?: { message?: string } } };
@@ -179,41 +130,32 @@ export function CVAvatarEditor({
     } finally {
       setIsUploading(false);
     }
-  }, [cvId, onAvatarChange, setUploadError, updateSavedCustomAvatar]);
+  }, [cvId, onAvatarChange, setUploadError]);
 
   const handleToggleProfileAvatar = useCallback(async () => {
+    if (!cvId) {
+      toast.error("Vui lòng lưu CV trước khi chỉnh ảnh đại diện.");
+      return;
+    }
     setIsSyncingProfileAvatar(true);
     setUploadError(null);
     try {
       if (isProfileAvatarActive) {
-        // Currently ON -> toggle OFF and restore previously uploaded custom avatar (if any)
-        const fallbackCustomUrl = savedCustomAvatarUrl || getStoredCustomAvatar(cvId);
-        if (cvId) {
-          await updateCV(cvId, { headerOverride: { avatarUrl: fallbackCustomUrl } });
-        }
-        if (fallbackCustomUrl) {
-          onAvatarChange(fallbackCustomUrl, "custom");
-          toast.success("Đã tắt avatar hồ sơ và hiển thị ảnh bạn đã tải lên");
-        } else {
-          onAvatarChange("", "remove");
-          toast.info("Đã tắt avatar hồ sơ. Bạn có thể bấm 'Tải ảnh mới lên' để chọn ảnh riêng.");
-        }
+        // Currently ON -> toggle OFF for this CV only (one-time uploads are not restored)
+        await updateCV(cvId, { headerOverride: { avatarUrl: "" } });
+        onAvatarChange("", "remove");
+        toast.info("Đã tắt avatar hồ sơ trên CV này. Bạn có thể bấm 'Tải ảnh mới lên' để dùng ảnh riêng.");
         return;
       }
 
-      // Currently OFF -> toggle ON and fetch latest avatar from Thông tin cá nhân
+      // Currently OFF or custom -> switch this CV back to Thông tin cá nhân avatar
       const res = await profileApi.getMyProfile();
       const profileAvatarUrl = res.data?.avatarUrl?.trim() || "";
       if (!profileAvatarUrl) {
         toast.info("Thông tin cá nhân chưa có ảnh đại diện. Vui lòng cập nhật ở Hồ sơ cá nhân hoặc tải ảnh mới lên.");
         return;
       }
-      if (isUsingCustomAvatar && currentAvatarUrl) {
-        updateSavedCustomAvatar(currentAvatarUrl);
-      }
-      if (cvId) {
-        await updateCV(cvId, { clearHeaderOverride: true });
-      }
+      await updateCV(cvId, { clearHeaderOverride: true });
       onAvatarChange(profileAvatarUrl, "profile");
       toast.success("Đã bật dùng avatar từ thông tin cá nhân");
     } catch (_catchErr) {
@@ -225,27 +167,16 @@ export function CVAvatarEditor({
     }
   }, [
     cvId,
-    currentAvatarUrl,
     isProfileAvatarActive,
-    isUsingCustomAvatar,
     onAvatarChange,
-    savedCustomAvatarUrl,
     setUploadError,
-    updateSavedCustomAvatar,
   ]);
 
   const handleRemoveAvatar = useCallback(async () => {
-    if (!currentAvatarUrl) return;
+    if (!currentAvatarUrl || !cvId) return;
     try {
-      if (cvId) {
-        // Clear avatar only on this CV (does not delete personal profile avatar)
-        await updateCV(cvId, { headerOverride: { avatarUrl: "" } });
-      } else {
-        await profileApi.updateMyProfile({ avatarUrl: "" });
-      }
-      if (isUsingCustomAvatar) {
-        updateSavedCustomAvatar("");
-      }
+      // Clear avatar only on this CV (does not delete personal profile avatar)
+      await updateCV(cvId, { headerOverride: { avatarUrl: "" } });
       onAvatarChange("", "remove");
       toast.success("Đã xóa ảnh đại diện trên CV (sẽ dùng chữ cái đầu)");
     } catch (_catchErr) {
@@ -253,7 +184,7 @@ export function CVAvatarEditor({
         toast.error("Không thể xóa ảnh đại diện");
       }
     }
-  }, [cvId, currentAvatarUrl, isUsingCustomAvatar, onAvatarChange, updateSavedCustomAvatar]);
+  }, [cvId, currentAvatarUrl, onAvatarChange]);
 
   return (
     <div className="space-y-3">
@@ -293,7 +224,9 @@ export function CVAvatarEditor({
                 : "Avatar hiện tại từ thông tin cá nhân"}
           </p>
           <p className="text-xs text-muted">
-            Avatar này hiển thị trên CV TopCV (cột trái, tròn 112px)
+            {isUsingCustomAvatar && currentAvatarUrl
+              ? "Chỉ áp dụng cho CV này (dùng 1 lần), không thay đổi ảnh hồ sơ cá nhân"
+              : "Avatar này hiển thị trên CV TopCV (cột trái, tròn 112px). Tải ảnh mới chỉ áp dụng cho CV này."}
           </p>
           {uploadError && <p className="text-xs text-rose-500">{uploadError}</p>}
         </div>
@@ -309,9 +242,7 @@ export function CVAvatarEditor({
           aria-pressed={isProfileAvatarActive}
           title={
             isProfileAvatarActive
-              ? savedCustomAvatarUrl
-                ? "Nhấn lần nữa để tắt và chuyển về ảnh bạn đã tải lên"
-                : "Nhấn lần nữa để tắt dùng avatar hồ sơ"
+              ? "Nhấn lần nữa để bỏ dùng avatar hồ sơ trên CV này"
               : "Nhấn để lấy avatar từ Thông tin cá nhân"
           }
           className={cn(
@@ -331,6 +262,7 @@ export function CVAvatarEditor({
 
         {/* Upload new avatar button */}
         <label
+          title="Tải ảnh dùng 1 lần cho riêng CV này (không đổi avatar hồ sơ cá nhân)"
           className={cn(
             "inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-white text-sm font-medium hover:bg-slate-50 cursor-pointer transition-colors",
             (isUploading || isSyncingProfileAvatar) && "opacity-60 pointer-events-none"
