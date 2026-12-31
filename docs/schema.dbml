@@ -1170,6 +1170,10 @@ Table recruitment_db.interview_rounds {
   score int
   note text
   created_at timestamp
+
+  indexes {
+    (`lower(interviewer_email)`) [name: 'idx_interview_rounds_interviewer_email_lower']
+  }
 }
 
 Table recruitment_db.interview_slots {
@@ -1179,6 +1183,10 @@ Table recruitment_db.interview_slots {
   end_at timestamptz [not null]
   status varchar(20) [not null]
   created_at timestamptz [not null]
+
+  indexes {
+    (round_id, status, start_at, end_at) [name: 'idx_interview_slots_round_status_time']
+  }
 }
 
 Table recruitment_db.interview_schedules {
@@ -1191,6 +1199,10 @@ Table recruitment_db.interview_schedules {
   status varchar(20) [not null]
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
+
+  indexes {
+    status [name: 'idx_interview_schedules_status']
+  }
 }
 
 Table recruitment_db.offers {
