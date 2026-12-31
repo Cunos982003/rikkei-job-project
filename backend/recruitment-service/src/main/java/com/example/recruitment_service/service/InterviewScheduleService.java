@@ -136,7 +136,8 @@ public class InterviewScheduleService {
             String candidateEmail,
             int slotsCount,
             boolean isResendAfterExpiry,
-            boolean isReschedule) {}
+            boolean isReschedule,
+            UUID firstSlotId) {}
 
     private record HrSlotConfirmedSnapshot(
             UUID roundId,
@@ -432,6 +433,12 @@ public class InterviewScheduleService {
                         .filter(r -> r.getRecruitment() != null
                                 && request.applicationId().equals(r.getRecruitment().getId()))
                         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+                if (round.getResult() != null && round.getResult() != InterviewRoundResult.PENDING) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "Vòng phỏng vấn này đã có kết quả đánh giá, không thể đề xuất thêm khung giờ",
+                            "ROUND_ALREADY_SCORED");
+                }
                 if (scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
                         round.getId(), InterviewScheduleStatus.SCHEDULED).isPresent()) {
                     throw new ApiException(
@@ -490,7 +497,8 @@ public class InterviewScheduleService {
                     recruitment.getCandidate_email(),
                     savedSlots.size(),
                     hadPreviousExpiryWithoutPending,
-                    false);
+                    false,
+                    savedSlots.isEmpty() ? null : savedSlots.get(0).getId());
             String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
             return new QuickScheduleOutcome(
                     new QuickScheduleResponse(
@@ -629,7 +637,8 @@ public class InterviewScheduleService {
                     rec.getCandidate_email(),
                     saved.size(),
                     hadPreviousExpiryWithoutPending,
-                    false);
+                    false,
+                    saved.isEmpty() ? null : saved.get(0).getId());
             return new ProposeResult(
                     snapshot,
                     saved.stream().map(InterviewSlotResponse::from).toList());
@@ -754,7 +763,8 @@ public class InterviewScheduleService {
                     rec.getCandidate_email(),
                     createdSlotsCount,
                     reschedulingAfterExpiry,
-                    true);
+                    true,
+                    createdSlots.isEmpty() ? null : createdSlots.get(0).getId());
             RescheduleResponse response = new RescheduleResponse(
                     roundId,
                     activeSchedules.size(),
@@ -2423,6 +2433,9 @@ public class InterviewScheduleService {
         String body = roundLabel + " vừa có " + snapshot.slotsCount() + " khung giờ đề xuất mới."
                 + deadlineText + " Vui lòng truy cập Lịch phỏng vấn để chọn khung giờ phù hợp.";
 
+        String idempotencyKey = snapshot.firstSlotId() != null
+                ? "interview-slots-proposed:" + snapshot.roundId() + ":" + snapshot.firstSlotId()
+                : null;
         notificationClient.sendNotification(
                 snapshot.candidateUserId(),
                 "CANDIDATE",
@@ -2434,7 +2447,8 @@ public class InterviewScheduleService {
                         "kind", snapshot.isReschedule() ? "INTERVIEW_SLOTS_RESCHEDULED" : "INTERVIEW_SLOTS_PROPOSED",
                         "recruitmentId", snapshot.recruitmentId().toString(),
                         "roundId", snapshot.roundId().toString(),
-                        "slotsCount", String.valueOf(snapshot.slotsCount())));
+                        "slotsCount", String.valueOf(snapshot.slotsCount())),
+                idempotencyKey);
         if (emailNotifier != null && StringUtils.hasText(snapshot.candidateEmail())) {
             emailNotifier.sendSlotsProposedEmail(
                     snapshot.candidateEmail(),
@@ -2468,14 +2482,16 @@ public class InterviewScheduleService {
                 "recruitmentId", snapshot.recruitmentId().toString());
 
         if (hrUserIds.size() == 1) {
+            UUID hrUserId = hrUserIds.get(0);
             notificationClient.sendNotification(
-                    hrUserIds.get(0),
+                    hrUserId,
                     "HR",
                     "INTERVIEW_SCHEDULED",
                     "Ứng viên đã xác nhận lịch phỏng vấn",
                     body,
                     "/hr/interviews",
-                    metadata);
+                    metadata,
+                    "interview-slot-confirmed:" + snapshot.scheduleId() + ":" + hrUserId);
         } else {
             List<NotificationClient.BatchNotificationItem> batch = hrUserIds.stream()
                     .map(hrUserId -> new NotificationClient.BatchNotificationItem(
@@ -2486,7 +2502,7 @@ public class InterviewScheduleService {
                             body,
                             "/hr/interviews",
                             metadata,
-                            null))
+                            "interview-slot-confirmed:" + snapshot.scheduleId() + ":" + hrUserId))
                     .toList();
             notificationClient.sendNotificationsBatch(batch);
         }

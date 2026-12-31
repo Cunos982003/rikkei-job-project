@@ -78,10 +78,13 @@ public class OfferController {
             @RequestParam(required = false) UUID jobId,
             @RequestParam(required = false) RecruitmentStatus status,
             @RequestParam(required = false) List<RecruitmentStatus> statuses,
-            @RequestParam(defaultValue = "0") @Min(0) int page) {
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) int size) {
         Page<RecruitmentStaffSummary> result;
         if (statuses != null && !statuses.isEmpty()) {
-            result = recruitmentService.listForHrByStatuses(hr, jobId, statuses, page);
+            result = recruitmentService.listForHrByStatuses(hr, jobId, statuses, page, size);
+        } else if (size != 20) {
+            result = recruitmentService.listForHrByStatuses(hr, jobId, status != null ? List.of(status) : null, page, size);
         } else {
             result = recruitmentService.listForHr(hr, jobId, status, page);
         }

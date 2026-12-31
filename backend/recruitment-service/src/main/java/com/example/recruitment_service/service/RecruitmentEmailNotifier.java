@@ -62,6 +62,10 @@ public class RecruitmentEmailNotifier {
     }
 
     private void runAsync(Runnable task) {
+        if (Thread.currentThread().getName().startsWith("recruit-async-")) {
+            task.run();
+            return;
+        }
         AsyncContextSupport.execute(asyncExecutor, task);
     }
 

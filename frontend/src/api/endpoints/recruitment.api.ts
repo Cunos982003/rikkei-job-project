@@ -248,6 +248,7 @@ export const recruitmentApi = {
     status?: RecruitmentStatus;
     statuses?: RecruitmentStatus[];
     page?: number;
+    size?: number;
   }): Promise<ApiResponse<SpringPage<RecruitmentStaffSummary>>> => {
     const queryParams = params
       ? {
@@ -255,6 +256,7 @@ export const recruitmentApi = {
           status: params.status,
           statuses: params.statuses?.length ? params.statuses.join(",") : undefined,
           page: params.page,
+          size: params.size,
         }
       : undefined;
     return api.get<SpringPage<RecruitmentStaffSummary>>("/hr/applications", {

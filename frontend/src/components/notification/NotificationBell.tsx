@@ -78,75 +78,115 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
         return;
       }
 
+      const keysToInvalidate: Array<readonly unknown[]> = [];
+      const seenKeys = new Set<string>();
+      const addKey = (queryKey: readonly unknown[]) => {
+        const serialized = JSON.stringify(queryKey);
+        if (!seenKeys.has(serialized)) {
+          seenKeys.add(serialized);
+          keysToInvalidate.push(queryKey);
+        }
+      };
+
+      let matched = false;
+
+      if (token.includes("JOB_CLOSED")) {
+        matched = true;
+        addKey(candidateKeys.jobs.all());
+        addKey(candidateKeys.recruitments.all());
+        addKey(["candidateRecruitments"]);
+        addKey(candidateKeys.interviews.all());
+        addKey(["me", "interviews"]);
+        addKey(candidateKeys.offers.all());
+        addKey(["candidateOffers"]);
+        addKey(["companyInterviews"]);
+        addKey(["companyInterviewInvitations"]);
+        addKey(["hrApplications"]);
+        addKey(["hr", "jobs"]);
+        addKey(["recruitment"]);
+      }
+
       if (token.includes("INTERVIEW")) {
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
-        void queryClient.invalidateQueries({ queryKey: ["me", "interviews"] });
-        void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
-        void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
-        void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
-        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
-        void queryClient.invalidateQueries({ queryKey: ["recruitment"] });
-        void queryClient.invalidateQueries({ queryKey: ["recruitment-rounds"] });
-        void queryClient.invalidateQueries({ queryKey: ["interview-practices"] });
-        return;
+        matched = true;
+        addKey(candidateKeys.interviews.all());
+        addKey(["me", "interviews"]);
+        addKey(candidateKeys.recruitments.all());
+        addKey(["candidateRecruitments"]);
+        addKey(["companyInterviews"]);
+        addKey(["companyInterviewHistory"]);
+        addKey(["companyInterviewInvitations"]);
+        addKey(["hrApplications"]);
+        addKey(["recruitment"]);
+        addKey(["recruitment-rounds"]);
+        addKey(["interview-practices"]);
       }
 
       if (token.includes("OFFER")) {
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.offers.all() });
-        void queryClient.invalidateQueries({ queryKey: ["candidateOffers"] });
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
-        void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
-        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
-        void queryClient.invalidateQueries({ queryKey: ["recruitment"] });
-        return;
+        matched = true;
+        addKey(candidateKeys.offers.all());
+        addKey(["candidateOffers"]);
+        addKey(candidateKeys.recruitments.all());
+        addKey(["candidateRecruitments"]);
+        addKey(candidateKeys.profile.all());
+        addKey(["hrApplications"]);
+        addKey(["recruitment"]);
       }
 
       if (token.includes("APPLICATION")) {
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
-        void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
-        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
-        void queryClient.invalidateQueries({ queryKey: ["recruitment"] });
-        void queryClient.invalidateQueries({ queryKey: jobCandidateKeys.all });
-        return;
+        matched = true;
+        addKey(candidateKeys.recruitments.all());
+        addKey(["candidateRecruitments"]);
+        addKey(["hrApplications"]);
+        addKey(["recruitment"]);
+        addKey(jobCandidateKeys.all);
       }
 
       if (token.includes("CONTACT_REQUEST")) {
-        void queryClient.invalidateQueries({ queryKey: ["candidate", "contact-requests"] });
-        void queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] });
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
-        return;
+        matched = true;
+        addKey(["candidate", "contact-requests"]);
+        addKey(["staff", "contact-requests"]);
+        addKey(candidateKeys.profile.all());
       }
 
       if (token.includes("INTERNSHIP") || token.includes("PLACEMENT") || token.includes("COMPLAINT")) {
-        void queryClient.invalidateQueries({ queryKey: ["company", "interns"] });
-        void queryClient.invalidateQueries({ queryKey: ["hr", "intern-complaints"] });
-        void queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
-        void queryClient.invalidateQueries({ queryKey: ["mentor", "intern-complaints"] });
-        void queryClient.invalidateQueries({ queryKey: ["mentor-students"] });
-        void queryClient.invalidateQueries({ queryKey: ["mentor-student-evaluations"] });
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
-        return;
+        matched = true;
+        addKey(["company", "interns"]);
+        addKey(["hr", "intern-complaints"]);
+        addKey(["staff", "intern-complaints"]);
+        addKey(["mentor", "intern-complaints"]);
+        addKey(["mentor-students"]);
+        addKey(["mentor-student-evaluations"]);
+        addKey(["mentor-assigned-candidates"]);
+        addKey(["mentor-candidate-jds"]);
+        addKey(candidateKeys.profile.all());
       }
 
       if (token.includes("PROPOSAL")) {
-        void queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
-        void queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
-        void queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
-        void queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail"] });
-        void queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job"] });
-        return;
+        matched = true;
+        addKey(["hr-internal-proposals"]);
+        addKey(["staff-internal-proposals"]);
+        addKey(["mentor-internal-proposals"]);
+        addKey(["internal-proposal-detail"]);
+        addKey(["internal-proposal-by-job"]);
       }
 
       if (token.includes("JOB") || token.includes("INVITATION")) {
-        void queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.all() });
-        void queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
-        void queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
-        void queryClient.invalidateQueries({ queryKey: jobCandidateKeys.all });
+        matched = true;
+        addKey(candidateKeys.jobs.all());
+        addKey(jobCandidateKeys.candidateInvitations());
+        addKey(["hr", "jobs"]);
+        addKey(["staff", "jobs"]);
+        addKey(jobCandidateKeys.all);
+      }
+
+      if (!matched) {
+        invalidateAllNotificationQueries();
         return;
       }
 
-      invalidateAllNotificationQueries();
+      for (const queryKey of keysToInvalidate) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
     },
     [queryClient, invalidateAllNotificationQueries]
   );

@@ -740,7 +740,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/candidate/interviews"),
-                any());
+                any(),
+                anyString());
     }
 
     @Test
@@ -774,7 +775,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/candidate/interviews"),
-                any());
+                any(),
+                anyString());
     }
 
     @Test
@@ -805,7 +807,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/hr/interviews"),
-                any());
+                any(),
+                anyString());
         verify(authHrClient, never()).findActiveHrUserIdsByCompany(any());
     }
 
@@ -839,7 +842,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/hr/interviews"),
-                any());
+                any(),
+                anyString());
     }
 
     @Test
@@ -1366,7 +1370,34 @@ class InterviewScheduleServiceTest {
         verify(eventPublisher, times(2)).publishEvent(statusCaptor.capture());
         assertTrue(statusCaptor.getAllValues().stream().allMatch(e -> e.skipCandidateEmail() && e.skipCandidateInApp()));
         verify(notificationClient, times(1)).sendNotification(
-                eq(CANDIDATE_ID), eq("CANDIDATE"), eq("INTERVIEW_INVITATION"), anyString(), anyString(), anyString(), any());
+                eq(CANDIDATE_ID), eq("CANDIDATE"), eq("INTERVIEW_INVITATION"), anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void quickSchedule_rejectsAlreadyScoredRoundWith409() {
+        InterviewRound scoredRound = sampleRound();
+        scoredRound.setResult(InterviewRoundResult.PASS);
+        Recruitment recruitment = scoredRound.getRecruitment();
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(Optional.of(recruitment));
+        when(recruitmentRepository.findByIdForUpdate(RECRUITMENT_ID)).thenReturn(Optional.of(recruitment));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(
+                new JobServiceClient.JobDetails("APPROVED", FIXED_NOW.plus(48, ChronoUnit.HOURS), COMPANY_ID, List.of()));
+        when(roundRepository.findByIdForUpdate(ROUND_ID)).thenReturn(Optional.of(scoredRound));
+
+        QuickScheduleRequest req = new QuickScheduleRequest(
+                RECRUITMENT_ID,
+                ROUND_ID,
+                null,
+                null,
+                List.of(slotInput(2, 3)),
+                FIXED_NOW.plus(12, ChronoUnit.HOURS));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.quickSchedule(req, hrActor, "Bearer tok", HR_ID.toString(), "HR"));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("ROUND_ALREADY_SCORED", ex.getCode());
+        verify(slotRepository, never()).saveAll(anyList());
     }
 
     @Test

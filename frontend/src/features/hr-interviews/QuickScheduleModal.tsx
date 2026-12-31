@@ -82,6 +82,7 @@ function QuickScheduleModalBody({
       const res = await recruitmentApi.listForHr({
         statuses: ["INTERVIEW", "SCREENING", "SUBMITTED"],
         page: 0,
+        size: 100,
       });
       const combined = new Map<string, RecruitmentStaffSummary>();
       for (const item of res.data?.content ?? []) {

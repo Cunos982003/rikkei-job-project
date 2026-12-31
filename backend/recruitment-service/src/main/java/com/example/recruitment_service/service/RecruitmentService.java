@@ -468,7 +468,7 @@ public class RecruitmentService {
             UUID jobId,
             RecruitmentStatus status,
             int page) {
-        return listForHrByStatuses(actor, jobId, status != null ? List.of(status) : null, page);
+        return listForHrByStatuses(actor, jobId, status != null ? List.of(status) : null, page, 20);
     }
 
     public Page<RecruitmentStaffSummary> listForHrByStatuses(
@@ -476,17 +476,27 @@ public class RecruitmentService {
             UUID jobId,
             java.util.Collection<RecruitmentStatus> statuses,
             int page) {
+        return listForHrByStatuses(actor, jobId, statuses, page, 20);
+    }
+
+    public Page<RecruitmentStaffSummary> listForHrByStatuses(
+            UserPrincipal actor,
+            UUID jobId,
+            java.util.Collection<RecruitmentStatus> statuses,
+            int page,
+            int size) {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can list applications");
         }
         if (page < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Page must be zero or greater", "INVALID_PAGE");
         }
+        int safeSize = Math.max(1, Math.min(100, size));
         Set<UUID> excludedJobIds = jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id());
         if (jobId != null && excludedJobIds.contains(jobId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
         }
-        PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
+        PageRequest pageable = PageRequest.of(page, safeSize, Sort.by(Sort.Direction.DESC, "created_at"));
         Page<Recruitment> rawPage;
         if (statuses == null || statuses.isEmpty()) {
             rawPage = runInTx(true,

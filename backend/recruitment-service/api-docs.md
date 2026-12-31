@@ -120,7 +120,7 @@
 |:---:|---|---|---|---|
 | `POST` | `/api/v1` | JWT Bearer | JSON body | Gửi thư mời nhận việc (Offer) |
 | `POST` | `/api/v1` | JWT Bearer | — | Xác nhận onboard |
-| `GET` | `/api/v1/hr/applications` / `/api/v1/applications` | JWT: HR (hoặc STAFF/ADMIN) | query: `jobId`, `status`, `statuses` (danh sách nhiều trạng thái cách nhau bởi dấu phẩy), `page` | Lấy danh sách cho HR |
+| `GET` | `/api/v1/hr/applications` / `/api/v1/applications` | JWT: HR (hoặc STAFF/ADMIN) | query: `jobId`, `status`, `statuses` (danh sách nhiều trạng thái cách nhau bởi dấu phẩy), `page`, `size` (mặc định `20`, tối đa `100`) | Lấy danh sách cho HR |
 | `GET` | `/api/v1/me/offers` | JWT Bearer | — | Lấy danh sách thư mời nhận việc (Offer) của tôi |
 | `GET` | `/api/v1/me/offers/{id}` | JWT Bearer | — | Lấy thư mời nhận việc (Offer) của tôi |
 | `POST` | `/api/v1/me/offers/{id}/accept` | JWT Bearer | — | Chấp nhận thư mời nhận việc (Offer) |

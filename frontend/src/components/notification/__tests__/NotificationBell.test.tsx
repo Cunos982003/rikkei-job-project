@@ -266,6 +266,23 @@ describe("NotificationBell SSE lifecycle", () => {
       expect(keys).not.toContain(JSON.stringify(["mentor-evidence-reports"]));
     });
 
+    invalidateSpy.mockClear();
+    const jobClosedPayload = JSON.stringify({
+      type: "APPLICATION_STATUS_CHANGED",
+      metadata: JSON.stringify({ kind: "JOB_CLOSED" }),
+    });
+    act(() => {
+      controllerRef?.enqueue(new TextEncoder().encode(`event: notification\ndata: ${jobClosedPayload}\n\n`));
+    });
+
+    await waitFor(() => {
+      const keys = invalidateSpy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+      expect(keys).toContain(JSON.stringify(["candidate", "offers"]));
+      expect(keys).toContain(JSON.stringify(["candidate", "interviews"]));
+      expect(keys).toContain(JSON.stringify(["candidate", "recruitments"]));
+      expect(keys).not.toContain(JSON.stringify(["mentor-evidence-reports"]));
+    });
+
     unmount();
   });
 });
