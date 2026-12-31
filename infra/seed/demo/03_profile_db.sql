@@ -62,28 +62,32 @@ INSERT INTO educations (id, user_id, school, major, from_date, to_date, gpa, not
     ('12000001-0000-4000-8000-000000000012', '1c1cae0c-2691-4876-a05e-e1c133a1f013', 'Đại học Thương mại', 'Hệ thống Thông tin Quản lý', DATE '2023-09-01', DATE '2027-06-30', 3.05, NULL)
 ON CONFLICT (id) DO NOTHING;
 
--- 8 files (khớp 1-1 với infra/seed/assets/profile-uploads/<uuid>.(pdf|png) & đúng kích thước byte thật!)
+-- 12 files (khớp 1-1 với infra/seed/assets/profile-uploads/<uuid>.(pdf|png) & đúng kích thước byte thật!)
 INSERT INTO files (id, user_id, filename, content_type, size_bytes, storage_path, purpose, created_at) VALUES
     ('77770001-0000-4000-8000-000000000001', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'aws-cloud-practitioner-an.pdf', 'application/pdf', 84610, '/api/v1/files/77770001-0000-4000-8000-000000000001.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-08-20 09:00:00+07'),
     ('77770001-0000-4000-8000-000000000002', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'jlpt-n3-an.png', 'image/png', 46220, '/api/v1/files/77770001-0000-4000-8000-000000000002.png', 'CERTIFICATE', TIMESTAMPTZ '2026-09-05 09:00:00+07'),
     ('77770001-0000-4000-8000-000000000003', '797c5663-386b-4e96-9112-6d3e414b4449', 'meta-frontend-binh.pdf', 'application/pdf', 82609, '/api/v1/files/77770001-0000-4000-8000-000000000003.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-08-18 09:00:00+07'),
     ('77770001-0000-4000-8000-000000000004', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'spring-professional-cuong.pdf', 'application/pdf', 81046, '/api/v1/files/77770001-0000-4000-8000-000000000004.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-10-25 09:00:00+07'),
+    ('77770001-0000-4000-8000-000000000005', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'toeic-780-cuong.pdf', 'application/pdf', 83676, '/api/v1/files/77770001-0000-4000-8000-000000000005.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-05-12 09:00:00+07'),
+    ('77770001-0000-4000-8000-000000000006', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'sql-fundamentals-dung.pdf', 'application/pdf', 79569, '/api/v1/files/77770001-0000-4000-8000-000000000006.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-07-02 09:00:00+07'),
+    ('77770001-0000-4000-8000-000000000007', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'google-ux-giang.pdf', 'application/pdf', 78162, '/api/v1/files/77770001-0000-4000-8000-000000000007.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-06-16 09:00:00+07'),
+    ('77770001-0000-4000-8000-000000000008', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'git-agile-huong.pdf', 'application/pdf', 78180, '/api/v1/files/77770001-0000-4000-8000-000000000008.pdf', 'CERTIFICATE', TIMESTAMPTZ '2026-10-13 09:00:00+07'),
     ('77770002-0000-4000-8000-000000000001', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'banking-gateway-arch.png', 'image/png', 31828, '/api/v1/files/77770002-0000-4000-8000-000000000001.png', 'EVIDENCE', TIMESTAMPTZ '2026-11-10 10:00:00+07'),
     ('77770002-0000-4000-8000-000000000002', '797c5663-386b-4e96-9112-6d3e414b4449', 'ecommerce-ui-preview.png', 'image/png', 27903, '/api/v1/files/77770002-0000-4000-8000-000000000002.png', 'EVIDENCE', TIMESTAMPTZ '2026-11-12 10:00:00+07'),
     ('77770002-0000-4000-8000-000000000003', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'rikkei-jobs-mvp.png', 'image/png', 29583, '/api/v1/files/77770002-0000-4000-8000-000000000003.png', 'EVIDENCE', TIMESTAMPTZ '2026-11-15 10:00:00+07'),
     ('77770002-0000-4000-8000-000000000004', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'analytics-dashboard.png', 'image/png', 27493, '/api/v1/files/77770002-0000-4000-8000-000000000004.png', 'EVIDENCE', TIMESTAMPTZ '2026-11-16 10:00:00+07')
 ON CONFLICT (id) DO NOTHING;
 
--- 8 certificates (4 chứng chỉ có file PDF/PNG thật mở/tải được ngay qua /api/v1/files/...)
+-- 8 certificates (đủ 8/8 chứng chỉ có file PDF/PNG thật mở/tải được ngay qua /api/v1/files/...)
 INSERT INTO certificates (id, user_id, name, issuer, issued_at, expires_at, file_url, file_type) VALUES
     ('13000001-0000-4000-8000-000000000001', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'AWS Certified Cloud Practitioner', 'Amazon Web Services', DATE '2026-08-15', DATE '2029-08-15', '/api/v1/files/77770001-0000-4000-8000-000000000001.pdf', 'application/pdf'),
     ('13000001-0000-4000-8000-000000000002', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'JLPT N3 — Năng lực Nhật ngữ', 'Japan Foundation', DATE '2026-09-02', NULL, '/api/v1/files/77770001-0000-4000-8000-000000000002.png', 'image/png'),
     ('13000001-0000-4000-8000-000000000003', '797c5663-386b-4e96-9112-6d3e414b4449', 'Meta Front-End Developer Certificate', 'Meta / Coursera', DATE '2026-08-12', NULL, '/api/v1/files/77770001-0000-4000-8000-000000000003.pdf', 'application/pdf'),
     ('13000001-0000-4000-8000-000000000004', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'Spring Certified Professional', 'VMware / Broadcom', DATE '2026-10-20', DATE '2029-10-20', '/api/v1/files/77770001-0000-4000-8000-000000000004.pdf', 'application/pdf'),
-    ('13000001-0000-4000-8000-000000000005', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'TOEIC 780', 'ETS', DATE '2026-05-10', DATE '2028-05-10', NULL, NULL),
-    ('13000001-0000-4000-8000-000000000006', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'SQL Fundamentals', 'Rikkei Academy', DATE '2026-07-01', NULL, NULL, NULL),
-    ('13000001-0000-4000-8000-000000000007', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'Google UX Design Essentials', 'Google / Coursera', DATE '2026-06-15', NULL, NULL, NULL),
-    ('13000001-0000-4000-8000-000000000008', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'Git & Agile Collaboration', 'Rikkei Academy', DATE '2026-10-12', NULL, NULL, NULL)
+    ('13000001-0000-4000-8000-000000000005', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'TOEIC 780', 'ETS', DATE '2026-05-10', DATE '2028-05-10', '/api/v1/files/77770001-0000-4000-8000-000000000005.pdf', 'application/pdf'),
+    ('13000001-0000-4000-8000-000000000006', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'SQL Fundamentals', 'Rikkei Academy', DATE '2026-07-01', NULL, '/api/v1/files/77770001-0000-4000-8000-000000000006.pdf', 'application/pdf'),
+    ('13000001-0000-4000-8000-000000000007', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'Google UX Design Essentials', 'Google / Coursera', DATE '2026-06-15', NULL, '/api/v1/files/77770001-0000-4000-8000-000000000007.pdf', 'application/pdf'),
+    ('13000001-0000-4000-8000-000000000008', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'Git & Agile Collaboration', 'Rikkei Academy', DATE '2026-10-12', NULL, '/api/v1/files/77770001-0000-4000-8000-000000000008.pdf', 'application/pdf')
 ON CONFLICT (id) DO NOTHING;
 
 -- 6 internships (5 IOC-2026-B1 + 1 IOC-2026-B2)
@@ -148,19 +152,19 @@ INSERT INTO portfolio_media (id, project_id, url, media_type, sort_order, create
     ('16100001-0000-4000-8000-000000000004', '16000001-0000-4000-8000-000000000005', '/api/v1/files/77770002-0000-4000-8000-000000000004.png', 'IMAGE', 1, TIMESTAMPTZ '2026-11-16 10:05:00+07')
 ON CONFLICT (id) DO NOTHING;
 
--- 11 cvs (An có 2 CV; Bình, Cường, Giang có PDF thật trong profile-uploads/cvs/)
+-- 11 cvs (đủ 11/11 CV có cặp PDF đầy đủ + bản công khai trong profile-uploads/cvs/)
 INSERT INTO cvs (id, user_id, title, target_position, template, public_token, is_public, pdf_url, created_at, updated_at) VALUES
     ('11000001-0000-4000-8000-000000000001', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'CV Java Backend — Nguyễn Văn An', 'Java Backend Developer', 'RIKKEI_STANDARD', 'demo-cv-an-public-0001', TRUE, 'cvs/11000001-0000-4000-8000-000000000001.pdf', TIMESTAMPTZ '2026-12-01 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000011', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'CV Fullstack (Bản nháp) — Nguyễn Văn An', 'Fullstack Engineer', 'RIKKEI_STANDARD', 'demo-cv-an-draft-0011', FALSE, NULL, TIMESTAMPTZ '2026-12-20 09:00:00+07', NOW()),
+    ('11000001-0000-4000-8000-000000000011', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'CV Fullstack (Bản nháp) — Nguyễn Văn An', 'Fullstack Engineer', 'RIKKEI_STANDARD', 'demo-cv-an-draft-0011', FALSE, 'cvs/11000001-0000-4000-8000-000000000011.pdf', TIMESTAMPTZ '2026-12-20 09:00:00+07', NOW()),
     ('11000001-0000-4000-8000-000000000002', '797c5663-386b-4e96-9112-6d3e414b4449', 'CV React Frontend — Trần Thị Bình', 'React Frontend Developer', 'RIKKEI_STANDARD', 'demo-cv-binh-public-0002', TRUE, 'cvs/11000001-0000-4000-8000-000000000002.pdf', TIMESTAMPTZ '2026-12-02 09:00:00+07', NOW()),
     ('11000001-0000-4000-8000-000000000003', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'CV Fullstack Engineer — Lê Hoàng Cường', 'Fullstack Software Engineer', 'RIKKEI_STANDARD', 'demo-cv-cuong-public-0003', TRUE, 'cvs/11000001-0000-4000-8000-000000000003.pdf', TIMESTAMPTZ '2026-12-03 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000004', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'CV Java Backend Intern — Phạm Thu Dung', 'Java Backend Intern', 'RIKKEI_STANDARD', 'demo-cv-dung-0004', TRUE, NULL, TIMESTAMPTZ '2026-12-04 09:00:00+07', NOW()),
+    ('11000001-0000-4000-8000-000000000004', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'CV Java Backend Intern — Phạm Thu Dung', 'Java Backend Intern', 'RIKKEI_STANDARD', 'demo-cv-dung-0004', TRUE, 'cvs/11000001-0000-4000-8000-000000000004.pdf', TIMESTAMPTZ '2026-12-04 09:00:00+07', NOW()),
     ('11000001-0000-4000-8000-000000000005', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'CV Frontend Engineer — Vũ Đức Giang', 'Frontend Engineer', 'RIKKEI_STANDARD', 'demo-cv-giang-public-0005', TRUE, 'cvs/11000001-0000-4000-8000-000000000005.pdf', TIMESTAMPTZ '2026-12-05 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000006', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'CV Fullstack Intern — Đỗ Thị Hương', 'Fullstack Intern', 'RIKKEI_STANDARD', 'demo-cv-huong-0006', TRUE, NULL, TIMESTAMPTZ '2026-12-06 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000007', '41c15f25-065b-4c8c-a3b6-ed4eab80c201', 'CV Java Backend — Hoàng Văn Hải', 'Java Backend Junior', 'RIKKEI_STANDARD', 'demo-cv-hai-0007', FALSE, NULL, TIMESTAMPTZ '2026-12-07 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000008', '7d26abe3-98c9-4af8-a904-e57f81783d54', 'CV QA Automation — Bùi Thị Khánh', 'QA Automation Engineer', 'RIKKEI_STANDARD', 'demo-cv-khanh-0008', FALSE, NULL, TIMESTAMPTZ '2026-12-08 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000009', '6f7d791c-8ef0-4404-ab53-5871eb562621', 'CV Java Fullstack — Đặng Quốc Khánh', 'Java Fullstack Developer', 'RIKKEI_STANDARD', 'demo-cv-dkhanh-0009', TRUE, NULL, TIMESTAMPTZ '2026-12-09 09:00:00+07', NOW()),
-    ('11000001-0000-4000-8000-000000000010', '1c1cae0c-2691-4876-a05e-e1c133a1f013', 'CV Data Analytics — Ngô Mai Linh', 'Data Analytics Intern', 'RIKKEI_STANDARD', 'demo-cv-linh-0010', FALSE, NULL, TIMESTAMPTZ '2026-12-10 09:00:00+07', NOW())
+    ('11000001-0000-4000-8000-000000000006', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'CV Fullstack Intern — Đỗ Thị Hương', 'Fullstack Intern', 'RIKKEI_STANDARD', 'demo-cv-huong-0006', TRUE, 'cvs/11000001-0000-4000-8000-000000000006.pdf', TIMESTAMPTZ '2026-12-06 09:00:00+07', NOW()),
+    ('11000001-0000-4000-8000-000000000007', '41c15f25-065b-4c8c-a3b6-ed4eab80c201', 'CV Java Backend — Hoàng Văn Hải', 'Java Backend Junior', 'RIKKEI_STANDARD', 'demo-cv-hai-0007', FALSE, 'cvs/11000001-0000-4000-8000-000000000007.pdf', TIMESTAMPTZ '2026-12-07 09:00:00+07', NOW()),
+    ('11000001-0000-4000-8000-000000000008', '7d26abe3-98c9-4af8-a904-e57f81783d54', 'CV QA Automation — Bùi Thị Khánh', 'QA Automation Engineer', 'RIKKEI_STANDARD', 'demo-cv-khanh-0008', FALSE, 'cvs/11000001-0000-4000-8000-000000000008.pdf', TIMESTAMPTZ '2026-12-08 09:00:00+07', NOW()),
+    ('11000001-0000-4000-8000-000000000009', '6f7d791c-8ef0-4404-ab53-5871eb562621', 'CV Java Fullstack — Đặng Quốc Khánh', 'Java Fullstack Developer', 'RIKKEI_STANDARD', 'demo-cv-dkhanh-0009', TRUE, 'cvs/11000001-0000-4000-8000-000000000009.pdf', TIMESTAMPTZ '2026-12-09 09:00:00+07', NOW()),
+    ('11000001-0000-4000-8000-000000000010', '1c1cae0c-2691-4876-a05e-e1c133a1f013', 'CV Data Analytics — Ngô Mai Linh', 'Data Analytics Intern', 'RIKKEI_STANDARD', 'demo-cv-linh-0010', FALSE, 'cvs/11000001-0000-4000-8000-000000000010.pdf', TIMESTAMPTZ '2026-12-10 09:00:00+07', NOW())
 ON CONFLICT (id) DO NOTHING;
 
 -- cv_sections: đủ 7 loại (SUMMARY, SKILLS, EDUCATION, PROJECTS, CERTIFICATES, INTERNSHIP, BADGES) cho 11 CV

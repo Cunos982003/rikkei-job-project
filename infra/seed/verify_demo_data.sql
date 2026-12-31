@@ -42,8 +42,14 @@ BEGIN
     IF (SELECT COUNT(*) FROM candidate_profiles) <> 10 THEN
         RAISE EXCEPTION 'profile_db.candidate_profiles phải có đúng 10 dòng';
     END IF;
-    IF (SELECT COUNT(*) FROM cvs) <> 11 OR (SELECT COUNT(*) FROM files) <> 8 THEN
-        RAISE EXCEPTION 'profile_db cvs (11) hoặc files (8) không khớp';
+    IF (SELECT COUNT(*) FROM cvs) <> 11 OR (SELECT COUNT(*) FROM files) <> 12 THEN
+        RAISE EXCEPTION 'profile_db cvs (11) hoặc files (12) không khớp';
+    END IF;
+    IF EXISTS (SELECT 1 FROM cvs WHERE pdf_url IS NULL) THEN
+        RAISE EXCEPTION 'profile_db còn CV thiếu pdf_url';
+    END IF;
+    IF EXISTS (SELECT 1 FROM certificates WHERE file_url IS NULL) THEN
+        RAISE EXCEPTION 'profile_db còn chứng chỉ thiếu file_url';
     END IF;
     IF (SELECT COUNT(*) FROM external_records WHERE synced_at < NOW() - interval '2 hours') > 0 THEN
         RAISE EXCEPTION 'profile_db.external_records có bản ghi synced_at cũ > 2 giờ';
@@ -108,6 +114,9 @@ DO $$
 BEGIN
     IF (SELECT COUNT(*) FROM recruitments) <> 10 THEN
         RAISE EXCEPTION 'recruitment_db.recruitments phải có đúng 10 dòng';
+    END IF;
+    IF EXISTS (SELECT 1 FROM recruitments WHERE cv_snapshot_url IS NULL) THEN
+        RAISE EXCEPTION 'recruitment_db còn đơn ứng tuyển thiếu cv_snapshot_url';
     END IF;
     IF EXISTS (
         SELECT 1 FROM interview_schedules
