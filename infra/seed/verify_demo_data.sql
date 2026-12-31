@@ -12,8 +12,18 @@ BEGIN
     IF (SELECT COUNT(*) FROM users) <> 21 THEN
         RAISE EXCEPTION 'auth_db.users phải có đúng 21 dòng';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM users WHERE email = 'ducanhn2810@gmail.com' AND status = 'ACTIVE' AND must_change_password = FALSE AND left(password_hash, 4) IN ('$2a$', '$2b$', '$2y$')) THEN
-        RAISE EXCEPTION 'Tài khoản ducanhn2810@gmail.com không hợp lệ hoặc mất password_hash bcrypt';
+    IF NOT EXISTS (
+        SELECT 1 FROM users
+        WHERE email = 'ducanhn2810@gmail.com'
+          AND status = 'ACTIVE'
+          AND must_change_password = FALSE
+          AND (
+              left(password_hash, 4) IN ('$2a$', '$2b$', '$2y$')
+              OR left(password_hash, 12) IN ('{bcrypt}$2a$', '{bcrypt}$2b$', '{bcrypt}$2y$')
+              OR left(password_hash, 15) = '{argon2}$argon2'
+          )
+    ) THEN
+        RAISE EXCEPTION 'Tài khoản ducanhn2810@gmail.com không hợp lệ hoặc mất password_hash (argon2/bcrypt)';
     END IF;
     IF EXISTS (SELECT 1 FROM users WHERE status <> 'ACTIVE' OR failed_login_count > 0) THEN
         RAISE EXCEPTION 'Có tài khoản demo bị khóa hoặc failed_login_count > 0';

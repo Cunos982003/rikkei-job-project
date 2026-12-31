@@ -17,7 +17,11 @@
 
 SELECT CASE
     WHEN length(trim(:'ducanh_password_hash')) >= 20
-         AND left(:'ducanh_password_hash', 4) IN ('$2a$', '$2b$', '$2y$')
+         AND (
+             left(:'ducanh_password_hash', 4) IN ('$2a$', '$2b$', '$2y$')
+             OR left(:'ducanh_password_hash', 12) IN ('{bcrypt}$2a$', '{bcrypt}$2b$', '{bcrypt}$2y$')
+             OR left(:'ducanh_password_hash', 15) = '{argon2}$argon2'
+         )
     THEN 'OK'
     ELSE (SELECT (1/0)::text)
 END AS _hash_guard \gset
