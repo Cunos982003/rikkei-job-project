@@ -172,9 +172,9 @@ BEGIN
     IF (SELECT COUNT(*) FROM ai_config) = 0 THEN
         RAISE EXCEPTION 'ai_db.ai_config bị rỗng!';
     END IF;
-    IF EXISTS (SELECT 1 FROM ai_usage WHERE date IN (DATE '2026-12-31', DATE '2027-01-04'))
-       OR EXISTS (SELECT 1 FROM ai_draft_usage WHERE date IN (DATE '2026-12-31', DATE '2027-01-04'))
-       OR EXISTS (SELECT 1 FROM ai_practice_usage WHERE date IN (DATE '2026-12-31', DATE '2027-01-04')) THEN
+    IF EXISTS (SELECT 1 FROM ai_usage WHERE date IN (CURRENT_DATE, DATE '2027-01-04'))
+       OR EXISTS (SELECT 1 FROM ai_draft_usage WHERE date IN (CURRENT_DATE, DATE '2027-01-04'))
+       OR EXISTS (SELECT 1 FROM ai_practice_usage WHERE date IN (CURRENT_DATE, DATE '2027-01-04')) THEN
         RAISE EXCEPTION 'AI usage ngày hôm nay/ngày demo chưa về 0!';
     END IF;
 END $$;

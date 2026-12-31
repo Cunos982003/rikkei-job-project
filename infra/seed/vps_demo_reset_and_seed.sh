@@ -103,7 +103,7 @@ resolve_volume() {
 }
 
 resolve_owner() {
-  local svc="$1" cid uid gid
+  local svc="$1" cid img uid gid out
   cid="$("${COMPOSE_CMD[@]}" ps -q "$svc" 2>/dev/null || true)"
   if [ -n "$cid" ]; then
     uid="$(docker exec "$cid" id -u 2>/dev/null || true)"
@@ -111,6 +111,17 @@ resolve_owner() {
     if [[ "$uid" =~ ^[0-9]+$ ]] && [[ "$gid" =~ ^[0-9]+$ ]] && [ "$uid" != "0" ]; then
       echo "${uid}:${gid}"
       return 0
+    fi
+  fi
+  cid="$("${COMPOSE_CMD[@]}" ps -a -q "$svc" 2>/dev/null || true)"
+  if [ -n "$cid" ]; then
+    img="$(docker inspect --format '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
+    if [ -n "$img" ]; then
+      out="$(docker run --rm --entrypoint sh "$img" -c 'printf "%s:%s" "$(id -u)" "$(id -g)"' 2>/dev/null || true)"
+      if [[ "$out" =~ ^[0-9]+:[0-9]+$ ]] && [[ "$out" != 0:* ]]; then
+        echo "$out"
+        return 0
+      fi
     fi
   fi
   echo ""
