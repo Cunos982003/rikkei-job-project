@@ -14,9 +14,10 @@
 set -euo pipefail
 
 ENV_FILE="${ENV_FILE:-.env.prod}"
+IMAGE_TAGS_FILE="${IMAGE_TAGS_FILE:-.env.image-tags}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 SEED_DIR="infra/seed"
-BACKUP_ROOT="/var/backups/rikkei-jobs"
+BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/rikkei-jobs}"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 BACKUP_DIR="${BACKUP_ROOT}/pre_demo_reset_${STAMP}"
 DBS=(auth_db profile_db job_db assessment_db recruitment_db learning_db evidence_db ai_db notification_db audit_db)
@@ -34,8 +35,15 @@ source "$ENV_FILE"
 set +a
 
 POSTGRES_USER="${POSTGRES_USER:-postgres}"
-POSTGRES_CONTAINER="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q postgres)"
-REDIS_CONTAINER="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q redis)"
+POSTGRES_ADMIN_DB="${POSTGRES_DB:-postgres}"
+COMPOSE_CMD=(docker compose --env-file "$ENV_FILE")
+if [ -f "$IMAGE_TAGS_FILE" ]; then
+  COMPOSE_CMD+=(--env-file "$IMAGE_TAGS_FILE")
+fi
+COMPOSE_CMD+=(-f "$COMPOSE_FILE")
+
+POSTGRES_CONTAINER="$("${COMPOSE_CMD[@]}" ps -q postgres)"
+REDIS_CONTAINER="$("${COMPOSE_CMD[@]}" ps -q redis)"
 if [ -z "$POSTGRES_CONTAINER" ] || [ -z "$REDIS_CONTAINER" ]; then
   echo "ERROR: Container postgres hoặc redis chưa chạy!" >&2
   exit 1
@@ -80,7 +88,7 @@ fi
 echo ">>> [2/11] Xác định Docker volumes, UID/GID non-root & backup 10 DB + globals + 3 volumes -> ${BACKUP_DIR}..."
 resolve_volume() {
   local svc="$1" dest="$2" fallback="$3" cid name=""
-  cid="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q "$svc" 2>/dev/null || true)"
+  cid="$("${COMPOSE_CMD[@]}" ps -q "$svc" 2>/dev/null || true)"
   if [ -n "$cid" ]; then
     name="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"${dest}\"}}{{.Name}}{{end}}{{end}}" "$cid" 2>/dev/null || true)"
   fi
@@ -96,7 +104,7 @@ resolve_volume() {
 
 resolve_owner() {
   local svc="$1" cid uid gid
-  cid="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q "$svc" 2>/dev/null || true)"
+  cid="$("${COMPOSE_CMD[@]}" ps -q "$svc" 2>/dev/null || true)"
   if [ -n "$cid" ]; then
     uid="$(docker exec "$cid" id -u 2>/dev/null || true)"
     gid="$(docker exec "$cid" id -g 2>/dev/null || true)"
@@ -143,10 +151,10 @@ fi
 echo "Đã capture hash hợp lệ (độ dài ${#DUCANH_HASH} ký tự)."
 
 echo ">>> [4/11] Dừng tạm 11 microservice & frontend..."
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" stop "${APP_SERVICES[@]}"
+"${COMPOSE_CMD[@]}" stop "${APP_SERVICES[@]}"
 
 echo ">>> [5/11] Reset sạch dữ liệu nghiệp vụ cả 10 DB (bảo toàn config & triggers)..."
-docker exec -i "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -v ON_ERROR_STOP=1 -v ALLOW_DEMO_RESET=yes \
+docker exec -i "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -d "$POSTGRES_ADMIN_DB" -v ON_ERROR_STOP=1 -v ALLOW_DEMO_RESET=yes \
   < "${SEED_DIR}/reset_demo_data.sql"
 
 echo ">>> [6/11] Nạp 12 file demo seed theo thứ tự DAG..."
@@ -214,15 +222,15 @@ else
   docker exec "$REDIS_CONTAINER" redis-cli FLUSHDB
 fi
 
-echo ">>> [9/11] Restart PM2 rikkei-mock (đồng bộ mock/data/*.json)..."
+echo ">>> [9/11] Restart PM2 rikkei-mock (reload mock/data/*.json, giữ nguyên env PM2 từ deploy.yml)..."
 if command -v pm2 >/dev/null 2>&1; then
-  pm2 restart rikkei-mock --update-env || echo "WARN: pm2 restart rikkei-mock thất bại, vui lòng kiểm tra thủ công!"
+  pm2 restart rikkei-mock || echo "WARN: pm2 restart rikkei-mock thất bại, vui lòng kiểm tra thủ công!"
 else
   echo "WARN: pm2 không có trong PATH — nhớ restart rikkei-mock thủ công nếu mock/data đã cập nhật!"
 fi
 
 echo ">>> [10/11] Kiểm chứng 10 DB & tạo Golden Demo Snapshot (trước khi khởi động lại services)..."
-docker exec -i "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -v ON_ERROR_STOP=1 \
+docker exec -i "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -d "$POSTGRES_ADMIN_DB" -v ON_ERROR_STOP=1 \
   < "${SEED_DIR}/verify_demo_data.sql"
 
 if [ "${CREATE_GOLDEN_SNAPSHOT:-no}" = "yes" ]; then
@@ -245,6 +253,6 @@ if [ "${CREATE_GOLDEN_SNAPSHOT:-no}" = "yes" ]; then
 fi
 
 echo ">>> [11/11] Khởi động lại app services..."
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" start "${APP_SERVICES[@]}"
+"${COMPOSE_CMD[@]}" start "${APP_SERVICES[@]}"
 
 echo ">>> HOÀN TẤT! Chờ các service chuyển healthy (kiểm tra docker compose ps) rồi test CV PDF, chứng chỉ, WebRTC và AI."

@@ -97,6 +97,12 @@ BEGIN
     END IF;
     IF EXISTS (
         SELECT 1 FROM interview_schedules
+        WHERE status = 'SCHEDULED' AND meet_url NOT LIKE '/interviews/room/%'
+    ) THEN
+        RAISE EXCEPTION 'meet_url của lịch SCHEDULED không khớp định dạng /interviews/room/<scheduleId>';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM interview_schedules
         WHERE status = 'SCHEDULED' AND (reminded_24h_at IS NULL OR reminded_1h_at IS NULL)
     ) THEN
         RAISE EXCEPTION 'Còn lịch SCHEDULED chưa pre-mark reminded_24h_at/reminded_1h_at (nguy cơ spam SMTP .test!)';

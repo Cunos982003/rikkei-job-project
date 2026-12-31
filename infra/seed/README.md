@@ -25,8 +25,8 @@ CREATE_GOLDEN_SNAPSHOT=yes bash infra/seed/vps_demo_reset_and_seed.sh
 |---|---|---|
 | Admin | `admin1@rikkeijobs.test` | Dashboard, System Settings, AI Governance (có log Prompt Injection bị chặn), Audit Log, Announcements |
 | Staff | `staff1@rikkeijobs.test` | Duyệt hồ sơ `candidate7`, duyệt 2 JD `PENDING`, IOC 2 chiều, khiếu nại chờ tiếp nhận |
-| Mentor | `mentor1@rikkeijobs.test` | Phiếu `candidate4` (`DRAFT`), khiếu nại `candidate6` (`ASSIGNED_TO_MENTOR`), hội đồng PV WebRTC |
-| HR (cty 1) | `hr1@rikkeijobs.test` | JD `PUBLIC`/`PRIVATE`, Kanban PV, lịch WebRTC `04/01/2027 10:00` (`candidate2`), Offer `SENT` (`candidate3`) |
+| Mentor | `mentor1@rikkeijobs.test` | Phiếu `candidate4` (`DRAFT`), khiếu nại `candidate6` (`ASSIGNED_TO_MENTOR`), đề xuất Private JD IOC-2027-B1 |
+| HR (cty 1) | `hr1@rikkeijobs.test` | JD `PUBLIC`/`PRIVATE`, Kanban PV, **HOST phòng WebRTC `04/01/2027 10:00` (dự phòng `15:00`)** cùng `candidate2`, Offer `SENT` (`candidate3`) |
 | HR (cty 1, riêng) | `ducanhn2810@gmail.com` | Phân tách `owner_hr_id` (`j-pub-03`, `r-05` `candidate9`), nhận email SMTP thật |
 | HR (cty 2) | `hr2@rikkeijobs.test` | Yêu cầu mở liên hệ `PENDING` (`candidate2`), đề xuất Private JD `PENDING` |
 | Candidate 1 | `candidate1@rikkeijobs.test` | Java Backend nổi bật, 2 CV PDF thật, 2 chứng chỉ (PDF/PNG thật), chọn 3 slot PV, báo sai `OPEN`, AI Chat/Draft/Practice |
