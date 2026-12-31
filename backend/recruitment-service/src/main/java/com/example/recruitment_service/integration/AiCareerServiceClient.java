@@ -28,7 +28,7 @@ public class AiCareerServiceClient {
             @Value("${app.integrations.ai-career-service-url}") String baseUrl,
             @Value("${app.integrations.internal-service-token:}") String internalServiceToken,
             UpstreamResilienceSupport resilience) {
-        this(baseUrl, internalServiceToken, UpstreamResilienceSupport.defaultRestClientBuilder(), resilience);
+        this(baseUrl, internalServiceToken, UpstreamResilienceSupport.defaultRestClientBuilder(1500, 2500), resilience);
     }
 
     AiCareerServiceClient(String baseUrl, String internalServiceToken, RestClient.Builder builder) {

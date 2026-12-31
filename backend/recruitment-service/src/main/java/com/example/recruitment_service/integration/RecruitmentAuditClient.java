@@ -6,13 +6,11 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -52,13 +50,8 @@ public class RecruitmentAuditClient {
     }
 
     private static RestClient createRestClient(String auditBaseUrl) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofMillis(2000));
-        factory.setReadTimeout(Duration.ofMillis(3000));
-        return RestClient.builder()
+        return UpstreamResilienceSupport.defaultRestClientBuilder(3000, 3000)
                 .baseUrl(auditBaseUrl)
-                .requestFactory(factory)
-                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
     }
 

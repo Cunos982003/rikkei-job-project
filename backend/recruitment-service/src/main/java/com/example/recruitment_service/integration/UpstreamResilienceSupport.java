@@ -1,11 +1,12 @@
 package com.example.recruitment_service.integration;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -76,9 +77,21 @@ public class UpstreamResilienceSupport {
         this.retryRegistry = RetryRegistry.of(retryConfig);
     }
 
+    private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(3))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+
     public static RestClient.Builder defaultRestClientBuilder(int connectTimeoutMs, int readTimeoutMs) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
+        HttpClient client = connectTimeoutMs == 3000
+                ? SHARED_HTTP_CLIENT
+                : HttpClient.newBuilder()
+                        .version(HttpClient.Version.HTTP_1_1)
+                        .connectTimeout(Duration.ofMillis(connectTimeoutMs))
+                        .followRedirects(HttpClient.Redirect.NEVER)
+                        .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(client);
         requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         return RestClient.builder()
                 .requestFactory(requestFactory)
@@ -86,7 +99,7 @@ public class UpstreamResilienceSupport {
     }
 
     public static RestClient.Builder defaultRestClientBuilder() {
-        return defaultRestClientBuilder(2000, 5000);
+        return defaultRestClientBuilder(3000, 5000);
     }
 
     /**

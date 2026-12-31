@@ -5,8 +5,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,6 +20,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
+
+import com.example.recruitment_service.config.AsyncContextSupport;
 
 import com.example.recruitment_service.dto.DeclineOfferRequest;
 import com.example.recruitment_service.dto.EmploymentRecordResponse;
@@ -62,6 +66,32 @@ public class OfferService {
     private JdbcTemplate jdbcTemplate;
     private TransactionTemplate txTemplate;
     private TransactionTemplate requiresNewTxTemplate;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("recruitmentAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
+
+    private void runAsync(Runnable task) {
+        AsyncContextSupport.execute(asyncExecutor, task);
+    }
+
+    private record OfferStatusNotificationSnapshot(
+            UUID offerId,
+            UUID recruitmentId,
+            UUID companyId,
+            String candidateEmail,
+            String position,
+            String status,
+            String reason) {}
+
+    private record OnboardConfirmedSnapshot(
+            UUID offerId,
+            UUID recruitmentId,
+            UUID candidateUserId,
+            String companyName,
+            String position) {}
 
     @Autowired(required = false)
     public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
@@ -354,7 +384,7 @@ public class OfferService {
         }
         final boolean checkInternshipLimit = isInternship;
 
-        record AcceptOutcome(Recruitment recruitment, Offer offer, OfferResponse response) {}
+        record AcceptOutcome(OfferStatusNotificationSnapshot notification, OfferResponse response) {}
         AcceptOutcome outcome = CandidateInternshipLockSupport.withCandidateLock(candidate.id(), () -> runInTx(() -> {
             CandidateInternshipLockSupport.acquirePgAdvisoryLock(jdbcTemplate, candidate.id());
             Offer offer = offerRepository.findByIdAndCandidateIdForUpdate(offerId, candidate.id())
@@ -427,10 +457,19 @@ public class OfferService {
                     true,
                     true));
 
-            return new AcceptOutcome(savedRecruitment, savedOffer, OfferResponse.from(savedOffer));
+            return new AcceptOutcome(
+                    new OfferStatusNotificationSnapshot(
+                            savedOffer.getId(),
+                            savedRecruitment.getId(),
+                            savedRecruitment.getCompany_id(),
+                            savedRecruitment.getCandidate_email(),
+                            savedOffer.getPosition(),
+                            "ACCEPTED",
+                            null),
+                    OfferResponse.from(savedOffer));
         }));
 
-        notifyHrOfferStatusChanged(outcome.recruitment(), outcome.offer(), "ACCEPTED", null);
+        runAsync(() -> notifyHrOfferStatusChanged(outcome.notification()));
         return outcome.response();
     }
 
@@ -468,7 +507,7 @@ public class OfferService {
         }
 
         String trimmedReason = request.reason().trim();
-        record DeclineOutcome(Recruitment recruitment, Offer offer, OfferResponse response) {}
+        record DeclineOutcome(OfferStatusNotificationSnapshot notification, OfferResponse response) {}
         DeclineOutcome outcome = runInTx(() -> {
             Offer offer = offerRepository.findByIdAndCandidateId(offerId, candidate.id())
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offer not found"));
@@ -521,10 +560,19 @@ public class OfferService {
                     true,
                     true));
 
-            return new DeclineOutcome(savedRecruitment, savedOffer, OfferResponse.from(savedOffer));
+            return new DeclineOutcome(
+                    new OfferStatusNotificationSnapshot(
+                            savedOffer.getId(),
+                            savedRecruitment.getId(),
+                            savedRecruitment.getCompany_id(),
+                            savedRecruitment.getCandidate_email(),
+                            savedOffer.getPosition(),
+                            "DECLINED",
+                            trimmedReason),
+                    OfferResponse.from(savedOffer));
         });
 
-        notifyHrOfferStatusChanged(outcome.recruitment(), outcome.offer(), "DECLINED", trimmedReason);
+        runAsync(() -> notifyHrOfferStatusChanged(outcome.notification()));
         return outcome.response();
     }
 
@@ -538,7 +586,7 @@ public class OfferService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Application not found"));
         verifyHrOwnership(precheck, actor, authorization, userId, userRole);
 
-        record ConfirmOutcome(Recruitment recruitment, Offer offer, EmploymentRecordResponse response) {}
+        record ConfirmOutcome(OnboardConfirmedSnapshot notification, EmploymentRecordResponse response) {}
         ConfirmOutcome outcome = runInTx(() -> {
             Recruitment recruitment = recruitmentRepository.findById(applicationId)
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Application not found"));
@@ -565,10 +613,17 @@ public class OfferService {
 
             record.setConfirmedAt(clock.instant());
             EmploymentRecord saved = employmentRecordRepository.save(record);
-            return new ConfirmOutcome(recruitment, offer, EmploymentRecordResponse.from(saved));
+            return new ConfirmOutcome(
+                    new OnboardConfirmedSnapshot(
+                            offer.getId(),
+                            recruitment.getId(),
+                            recruitment.getUser_id(),
+                            offer.getCompanyName(),
+                            offer.getPosition()),
+                    EmploymentRecordResponse.from(saved));
         });
 
-        notifyCandidateOnboardConfirmed(outcome.recruitment(), outcome.offer());
+        runAsync(() -> notifyCandidateOnboardConfirmed(outcome.notification()));
         return outcome.response();
     }
 
@@ -699,13 +754,29 @@ public class OfferService {
             Offer offer,
             String status,
             String reason) {
-        if (notificationClient == null || authHrClient == null || recruitment.getCompany_id() == null) {
+        if (recruitment == null || offer == null) {
             return;
         }
-        String candidateLabel = StringUtils.hasText(recruitment.getCandidate_email())
-                ? recruitment.getCandidate_email()
+        notifyHrOfferStatusChanged(new OfferStatusNotificationSnapshot(
+                offer.getId(),
+                recruitment.getId(),
+                recruitment.getCompany_id(),
+                recruitment.getCandidate_email(),
+                offer.getPosition(),
+                status,
+                reason));
+    }
+
+    private void notifyHrOfferStatusChanged(OfferStatusNotificationSnapshot snapshot) {
+        if (snapshot == null || notificationClient == null || authHrClient == null || snapshot.companyId() == null) {
+            return;
+        }
+        String candidateLabel = StringUtils.hasText(snapshot.candidateEmail())
+                ? snapshot.candidateEmail()
                 : "Ứng viên";
-        String position = StringUtils.hasText(offer.getPosition()) ? offer.getPosition() : "vị trí đã ứng tuyển";
+        String position = StringUtils.hasText(snapshot.position()) ? snapshot.position() : "vị trí đã ứng tuyển";
+        String status = snapshot.status();
+        String reason = snapshot.reason();
         String title = switch (status) {
             case "ACCEPTED" -> "Ứng viên đã chấp nhận offer";
             case "EXPIRED" -> "Offer đã hết hạn phản hồi";
@@ -719,10 +790,10 @@ public class OfferService {
                     + (StringUtils.hasText(reason) ? " (Lý do: " + reason + ")." : ".");
         };
         Map<String, String> metadata = Map.of(
-                "offerId", offer.getId().toString(),
-                "recruitmentId", recruitment.getId().toString(),
+                "offerId", snapshot.offerId().toString(),
+                "recruitmentId", snapshot.recruitmentId().toString(),
                 "status", status);
-        List<AuthHrClient.HrAccount> hrAccounts = authHrClient.findActiveHrAccountsByCompany(recruitment.getCompany_id());
+        List<AuthHrClient.HrAccount> hrAccounts = authHrClient.findActiveHrAccountsByCompany(snapshot.companyId());
         if (hrAccounts != null && !hrAccounts.isEmpty()) {
             for (AuthHrClient.HrAccount hr : hrAccounts) {
                 if (hr == null || hr.id() == null) continue;
@@ -732,9 +803,9 @@ public class OfferService {
                         "OFFER_STATUS_CHANGED",
                         title,
                         body,
-                        "/hr/applications/" + recruitment.getId(),
+                        "/hr/applications/" + snapshot.recruitmentId(),
                         metadata,
-                        "offer-status-hr:" + offer.getId() + ":" + status + ":" + hr.id());
+                        "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hr.id());
             }
             if (emailNotifier != null) {
                 List<String> hrEmails = hrAccounts.stream()
@@ -742,19 +813,19 @@ public class OfferService {
                         .filter(StringUtils::hasText)
                         .distinct()
                         .toList();
-                emailNotifier.sendHrOfferStatusEmail(hrEmails, title, body, offer.getId());
+                emailNotifier.sendHrOfferStatusEmail(hrEmails, title, body, snapshot.offerId());
             }
         } else {
-            for (UUID hrUserId : authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())) {
+            for (UUID hrUserId : authHrClient.findActiveHrUserIdsByCompany(snapshot.companyId())) {
                 notificationClient.sendNotification(
                         hrUserId,
                         "HR",
                         "OFFER_STATUS_CHANGED",
                         title,
                         body,
-                        "/hr/applications/" + recruitment.getId(),
+                        "/hr/applications/" + snapshot.recruitmentId(),
                         metadata,
-                        "offer-status-hr:" + offer.getId() + ":" + status + ":" + hrUserId);
+                        "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hrUserId);
             }
         }
     }
@@ -779,23 +850,23 @@ public class OfferService {
                 "offer-status-expired:" + offer.getId());
     }
 
-    private void notifyCandidateOnboardConfirmed(Recruitment recruitment, Offer offer) {
-        if (notificationClient == null || recruitment.getUser_id() == null) {
+    private void notifyCandidateOnboardConfirmed(OnboardConfirmedSnapshot snapshot) {
+        if (snapshot == null || notificationClient == null || snapshot.candidateUserId() == null) {
             return;
         }
-        String company = StringUtils.hasText(offer.getCompanyName()) ? offer.getCompanyName() : "Nhà tuyển dụng";
-        String position = StringUtils.hasText(offer.getPosition()) ? offer.getPosition() : "vị trí đã ứng tuyển";
+        String company = StringUtils.hasText(snapshot.companyName()) ? snapshot.companyName() : "Nhà tuyển dụng";
+        String position = StringUtils.hasText(snapshot.position()) ? snapshot.position() : "vị trí đã ứng tuyển";
         notificationClient.sendNotification(
-                recruitment.getUser_id(),
+                snapshot.candidateUserId(),
                 "CANDIDATE",
                 "OFFER_STATUS_CHANGED",
                 "Chúc mừng! Bạn đã được xác nhận nhận việc",
                 company + " đã xác nhận bạn đã nhận việc cho vị trí " + position + ".",
                 "/candidate/offers",
                 Map.of(
-                        "offerId", offer.getId().toString(),
-                        "recruitmentId", recruitment.getId().toString(),
+                        "offerId", snapshot.offerId().toString(),
+                        "recruitmentId", snapshot.recruitmentId().toString(),
                         "status", "ONBOARDED"),
-                "offer-onboarded:" + offer.getId());
+                "offer-onboarded:" + snapshot.offerId());
     }
 }

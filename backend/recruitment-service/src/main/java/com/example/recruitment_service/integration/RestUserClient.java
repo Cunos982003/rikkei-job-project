@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -41,13 +40,8 @@ public class RestUserClient implements UserClient {
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken,
             UpstreamResilienceSupport resilience) {
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(3000);
-        factory.setReadTimeout(5000);
-        this.restClient = RestClient.builder()
-                .requestFactory(factory)
+        this.restClient = UpstreamResilienceSupport.defaultRestClientBuilder(3000, 5000)
                 .baseUrl(authServiceUrl)
-                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .requestInterceptor((request, body, execution) -> {
                     if (!this.internalServiceToken.isBlank()) {
                         request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);
@@ -55,10 +49,8 @@ public class RestUserClient implements UserClient {
                     return execution.execute(request, body);
                 })
                 .build();
-        this.profileRestClient = RestClient.builder()
-                .requestFactory(factory)
+        this.profileRestClient = UpstreamResilienceSupport.defaultRestClientBuilder(3000, 5000)
                 .baseUrl(profileServiceUrl)
-                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .requestInterceptor((request, body, execution) -> {
                     if (!this.internalServiceToken.isBlank()) {
                         request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);

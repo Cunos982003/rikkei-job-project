@@ -11,11 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailException;
@@ -27,6 +29,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.util.StringUtils;
 
+import com.example.recruitment_service.config.AsyncContextSupport;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.integration.AuthHrClient;
@@ -51,6 +54,16 @@ public class RecruitmentEmailNotifier {
     private final AuthHrClient authHrClient;
     private com.example.recruitment_service.metrics.EmailMetrics emailMetrics;
     private UserClient userClient;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("recruitmentAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
+
+    private void runAsync(Runnable task) {
+        AsyncContextSupport.execute(asyncExecutor, task);
+    }
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.recruitment_service.metrics.EmailMetrics emailMetrics) {
@@ -143,6 +156,10 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyHr(RecruitmentSubmittedEvent event) {
+        runAsync(() -> doNotifyHr(event));
+    }
+
+    private void doNotifyHr(RecruitmentSubmittedEvent event) {
         try {
             List<AuthHrClient.HrAccount> activeHrAccounts = (authHrClient != null && event.companyId() != null)
                     ? authHrClient.findActiveHrAccountsByCompany(event.companyId())
@@ -278,6 +295,10 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyCandidate(RecruitmentStatusChangedEvent event) {
+        runAsync(() -> doNotifyCandidate(event));
+    }
+
+    private void doNotifyCandidate(RecruitmentStatusChangedEvent event) {
         try {
             runInAppSafely("notifyCandidateStatus", event.recruitmentId(), () -> sendInAppCandidateNotification(event));
             runInAppSafely("notifyHrWithdrawn", event.recruitmentId(), () -> sendInAppHrWithdrawnNotification(event));
@@ -397,6 +418,10 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewScheduled(InterviewScheduledEvent event) {
+        runAsync(() -> doNotifyInterviewScheduled(event));
+    }
+
+    private void doNotifyInterviewScheduled(InterviewScheduledEvent event) {
         try {
             List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
             if (recipients.isEmpty()) {
@@ -491,6 +516,10 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewReminder(InterviewReminderEvent event) {
+        runAsync(() -> doNotifyInterviewReminder(event));
+    }
+
+    private void doNotifyInterviewReminder(InterviewReminderEvent event) {
         try {
             runInAppSafely("notifyInterviewReminder", event.scheduleId(), () -> sendInAppInterviewReminder(event));
             if (event.inAppOnly()) {
@@ -684,6 +713,10 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyOfferSent(OfferSentEvent event) {
+        runAsync(() -> doNotifyOfferSent(event));
+    }
+
+    private void doNotifyOfferSent(OfferSentEvent event) {
         try {
             runInAppSafely("notifyOfferReceived", event.offerId(), () -> sendInAppOfferReceived(event));
             if (!StringUtils.hasText(event.candidateEmail())) {
@@ -767,6 +800,10 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewResult(InterviewResultReportedEvent event) {
+        runAsync(() -> doNotifyInterviewResult(event));
+    }
+
+    private void doNotifyInterviewResult(InterviewResultReportedEvent event) {
         try {
             runInAppSafely("notifyInterviewResult", event.roundId(), () -> sendInAppInterviewResultNotification(event));
             if (!StringUtils.hasText(event.candidateEmail())) {
@@ -852,12 +889,13 @@ public class RecruitmentEmailNotifier {
     }
 
     public void sendHrOfferStatusEmail(List<String> hrEmails, String subject, String body, UUID offerId) {
-        sendPlainEmailSafely(
-                hrEmails,
+        List<String> safeRecipients = hrEmails != null ? List.copyOf(hrEmails) : List.of();
+        runAsync(() -> sendPlainEmailSafely(
+                safeRecipients,
                 "[Rikkei Jobs] " + subject,
                 body + "\nVui lòng đăng nhập Rikkei Jobs để xem chi tiết đơn ứng tuyển.",
                 com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
-                offerId);
+                offerId));
     }
 
     public void sendSlotsProposedEmail(
@@ -866,12 +904,13 @@ public class RecruitmentEmailNotifier {
             String body,
             UUID roundId) {
         if (!StringUtils.hasText(candidateEmail)) return;
-        sendPlainEmailSafely(
-                List.of(candidateEmail.trim()),
+        String recipient = candidateEmail.trim();
+        runAsync(() -> sendPlainEmailSafely(
+                List.of(recipient),
                 "[Rikkei Jobs] " + subject,
                 body,
                 com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
-                roundId);
+                roundId));
     }
 
     public void sendInterviewerEmail(
@@ -880,12 +919,13 @@ public class RecruitmentEmailNotifier {
             String body,
             UUID refId) {
         if (!StringUtils.hasText(interviewerEmail)) return;
-        sendPlainEmailSafely(
-                List.of(interviewerEmail.trim()),
+        String recipient = interviewerEmail.trim();
+        runAsync(() -> sendPlainEmailSafely(
+                List.of(recipient),
                 "[Rikkei Jobs] " + subject,
                 body,
                 com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
-                refId);
+                refId));
     }
 
     public void sendRoundCancelledEmails(
@@ -896,13 +936,13 @@ public class RecruitmentEmailNotifier {
         List<String> recipients = collectRecipients(candidateEmail,
                 StringUtils.hasText(interviewerEmail) ? List.of(interviewerEmail) : List.of());
         if (recipients.isEmpty()) return;
-        sendPlainEmailSafely(
+        runAsync(() -> sendPlainEmailSafely(
                 recipients,
                 "[Rikkei Jobs] Vòng phỏng vấn đã bị hủy: " + roundLabel,
                 "Nhà tuyển dụng đã hủy " + roundLabel + " cùng các lịch phỏng vấn liên quan.\n"
                         + "Vui lòng kiểm tra mục Lịch phỏng vấn trên Rikkei Jobs để theo dõi cập nhật mới nhất.",
                 com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
-                roundId);
+                roundId));
     }
 
     private void sendPlainEmailSafely(

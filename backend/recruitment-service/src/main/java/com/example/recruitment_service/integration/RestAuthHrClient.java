@@ -7,7 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -28,12 +27,7 @@ public class RestAuthHrClient implements AuthHrClient {
     }
 
     private static RestClient createRestClient(String authServiceUrl) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(3000);
-        factory.setReadTimeout(5000);
-        return RestClient.builder()
-                .requestFactory(factory)
-                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+        return UpstreamResilienceSupport.defaultRestClientBuilder(3000, 5000)
                 .baseUrl(authServiceUrl)
                 .build();
     }
