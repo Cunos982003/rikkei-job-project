@@ -219,6 +219,8 @@ INSERT INTO sync_runs (id, started_at, completed_at, status, error, trigger, use
     ('18000001-0000-4000-8000-000000000002', TIMESTAMPTZ '2026-12-20 01:00:00+07', TIMESTAMPTZ '2026-12-20 01:00:40+07', 'PARTIAL', 'Timeout kết nối PM thử nghiệm', 'NIGHTLY', NULL, TIMESTAMPTZ '2026-12-20 01:00:40+07', '{"lms":10,"exam":10,"pm":0}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
+SELECT (to_regclass('public.sync_run_sources') IS NOT NULL) AS has_sync_run_sources \gset
+\if :has_sync_run_sources
 INSERT INTO sync_run_sources (id, run_id, source, status, started_at, completed_at, records_processed, error) VALUES
     ('18100001-0000-4000-8000-000000000001', '18000001-0000-4000-8000-000000000001', 'LMS', 'SUCCESS', NOW() - interval '10 minutes', NOW() - interval '9 minutes 40 seconds', 10, NULL),
     ('18100001-0000-4000-8000-000000000002', '18000001-0000-4000-8000-000000000001', 'EXAM', 'SUCCESS', NOW() - interval '9 minutes 40 seconds', NOW() - interval '9 minutes 20 seconds', 10, NULL),
@@ -227,6 +229,7 @@ INSERT INTO sync_run_sources (id, run_id, source, status, started_at, completed_
     ('18100001-0000-4000-8000-000000000005', '18000001-0000-4000-8000-000000000002', 'EXAM', 'SUCCESS', TIMESTAMPTZ '2026-12-20 01:00:15+07', TIMESTAMPTZ '2026-12-20 01:00:30+07', 10, NULL),
     ('18100001-0000-4000-8000-000000000006', '18000001-0000-4000-8000-000000000002', 'PM', 'FAILED', TIMESTAMPTZ '2026-12-20 01:00:30+07', TIMESTAMPTZ '2026-12-20 01:00:40+07', 0, 'Connection timeout (read timed out)')
 ON CONFLICT (run_id, source) DO NOTHING;
+\endif
 
 -- 27 external_records (synced_at = NOW() & khớp 1-1 mock/data/{lms,exam,pm}.json cho std-001..std-010)
 INSERT INTO external_records (id, user_id, source, source_key, payload, synced_at) VALUES

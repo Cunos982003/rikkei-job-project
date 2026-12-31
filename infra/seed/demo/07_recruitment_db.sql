@@ -35,13 +35,16 @@ ON CONFLICT (batch_code) DO UPDATE SET
     name = EXCLUDED.name, start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date,
     status = EXCLUDED.status, description = EXCLUDED.description, updated_at = NOW();
 
--- 2. partner_accounts (đồng bộ hr1 & ducanhn2810@gmail.com)
+-- 2. partner_accounts (chỉ nạp nếu bảng V1 tồn tại; DB baseline V2 không dùng bảng này)
+SELECT (to_regclass('public.partner_accounts') IS NOT NULL) AS has_partner_accounts \gset
+\if :has_partner_accounts
 INSERT INTO partner_accounts (id, company_id, email, password_hash, full_name, must_change_password, failed_attempts, locked_until, created_at) VALUES
     ('f4c530f6-3b46-4e5d-b4db-ce699cd3db25', '11111111-1111-4111-8111-111111111111', 'hr1@rikkeijobs.test', '$2a$10$2Z6VwJiatiE4glJqyBe6B.zPas8w3WaPMKtfRns2.hGcmF/3U8.5S', 'HR Account One', FALSE, 0, NULL, TIMESTAMPTZ '2026-11-01 08:00:00+07'),
     ('5326dd94-3eef-481a-ab1c-1067d9697875', '11111111-1111-4111-8111-111111111111', 'ducanhn2810@gmail.com', :'ducanh_password_hash', 'Lê Tuyển Dụng', FALSE, 0, NULL, TIMESTAMPTZ '2026-11-01 08:00:00+07')
 ON CONFLICT (email) DO UPDATE SET
     id = EXCLUDED.id, company_id = EXCLUDED.company_id, password_hash = EXCLUDED.password_hash,
     full_name = EXCLUDED.full_name, must_change_password = FALSE, failed_attempts = 0, locked_until = NULL;
+\endif
 
 -- 3. 10 recruitments (r-01..r-04 có file PDF snapshot thật trong recruitment-uploads/<id>.pdf)
 INSERT INTO recruitments (

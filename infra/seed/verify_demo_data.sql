@@ -37,6 +37,7 @@ END $$;
 \c profile_db
 SELECT visibility, COUNT(*) FROM candidate_profiles GROUP BY visibility ORDER BY visibility;
 DO $$
+DECLARE _cnt INT;
 BEGIN
     IF (SELECT COUNT(*) FROM candidate_profiles) <> 10 THEN
         RAISE EXCEPTION 'profile_db.candidate_profiles phải có đúng 10 dòng';
@@ -47,8 +48,11 @@ BEGIN
     IF (SELECT COUNT(*) FROM external_records WHERE synced_at < NOW() - interval '2 hours') > 0 THEN
         RAISE EXCEPTION 'profile_db.external_records có bản ghi synced_at cũ > 2 giờ';
     END IF;
-    IF (SELECT COUNT(*) FROM gdpr_erasure_jobs) <> 0 THEN
-        RAISE EXCEPTION 'profile_db.gdpr_erasure_jobs phải rỗng';
+    IF to_regclass('public.gdpr_erasure_jobs') IS NOT NULL THEN
+        EXECUTE 'SELECT COUNT(*) FROM gdpr_erasure_jobs' INTO _cnt;
+        IF _cnt <> 0 THEN
+            RAISE EXCEPTION 'profile_db.gdpr_erasure_jobs phải rỗng';
+        END IF;
     END IF;
     IF (SELECT COUNT(*) FROM score_source_weights) = 0 THEN
         RAISE EXCEPTION 'profile_db.score_source_weights bị rỗng!';
@@ -196,13 +200,26 @@ SELECT tgname, tgenabled FROM pg_trigger
 WHERE tgname IN ('trg_audit_logs_no_truncate', 'trg_edit_history_no_truncate', 'trg_audit_logs_immutable', 'trg_edit_history_immutable')
 ORDER BY tgname;
 DO $$
+DECLARE _cnt INT;
 BEGIN
-    IF (SELECT COUNT(*) FROM audit_logs) <> 30 OR (SELECT COUNT(*) FROM edit_history) <> 8 THEN
-        RAISE EXCEPTION 'audit_db số lượng logs không khớp';
+    IF (SELECT COUNT(*) FROM audit_logs) <> 30 THEN
+        RAISE EXCEPTION 'audit_db.audit_logs phải có đúng 30 dòng';
     END IF;
-    IF (SELECT COUNT(*) FROM pg_trigger
+    IF to_regclass('public.edit_history') IS NOT NULL THEN
+        EXECUTE 'SELECT COUNT(*) FROM edit_history' INTO _cnt;
+        IF _cnt <> 8 THEN
+            RAISE EXCEPTION 'audit_db.edit_history phải có đúng 8 dòng';
+        END IF;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_trigger
         WHERE tgname IN ('trg_audit_logs_no_truncate', 'trg_edit_history_no_truncate')
-          AND tgenabled = 'O') <> 2 THEN
+          AND tgenabled <> 'O'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'trg_audit_logs_no_truncate'
+          AND tgenabled = 'O'
+    ) THEN
         RAISE EXCEPTION 'CRITICAL: Trigger chặn TRUNCATE trên audit_db chưa được ENABLE lại!';
     END IF;
 END $$;

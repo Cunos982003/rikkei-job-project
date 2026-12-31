@@ -40,6 +40,8 @@ INSERT INTO audit_logs (id, actor_type, actor_id, action, target_type, target_id
     ('a9000001-0000-4000-8000-000000000030', 'SYSTEM', NULL, 'SYNC_COMPLETED', 'SYNC_RUN', '18000001-0000-4000-8000-000000000001', '{"lms":10,"exam":10,"pm":6}'::jsonb, NOW() - interval '9 minutes', 'b9000001-0000-4000-8000-000000000030')
 ON CONFLICT (id) DO NOTHING;
 
+SELECT (to_regclass('public.edit_history') IS NOT NULL) AS has_edit_history \gset
+\if :has_edit_history
 INSERT INTO edit_history (id, entity_type, entity_id, action, value_before, value_after, reason, actor_id, created_at) VALUES
     ('a9100001-0000-4000-8000-000000000001', 'CANDIDATE_PROFILE', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'UPDATE', '{"headline":"Java Intern"}'::jsonb, '{"headline":"Java Backend Developer (Fresher / Junior)"}'::jsonb, 'Chuẩn hóa tiêu đề sau IOC-2026-B1.', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-12-08 09:30:00+07'),
     ('a9100001-0000-4000-8000-000000000002', 'COMPETENCY_SCORE', '46000001-0000-4000-8000-000000000001', 'UPDATE', '{"score":85}'::jsonb, '{"score":88}'::jsonb, 'Cộng bonus Unit Test.', '7f07e166-c18f-41c0-9e4c-083c62812272', TIMESTAMPTZ '2026-12-09 10:00:00+07'),
@@ -50,3 +52,4 @@ INSERT INTO edit_history (id, entity_type, entity_id, action, value_before, valu
     ('a9100001-0000-4000-8000-000000000007', 'CANDIDATE_PROFILE', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'UPDATE', '{"class_code":"JV-2026-00"}'::jsonb, '{"class_code":"JV-2026-01"}'::jsonb, 'Chỉnh mã lớp khớp LMS.', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-11-15 10:00:00+07'),
     ('a9100001-0000-4000-8000-000000000008', 'INTERNSHIP', '14000001-0000-4000-8000-000000000001', 'OVERRIDE', '{"finalScore":85.0}'::jsonb, '{"finalScore":85.5}'::jsonb, 'Xác nhận điểm bảo vệ bổ sung.', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-12-08 10:00:00+07')
 ON CONFLICT (id) DO NOTHING;
+\endif

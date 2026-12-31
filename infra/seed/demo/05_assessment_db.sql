@@ -27,7 +27,14 @@ INSERT INTO skills (code, name, "group", active) VALUES
     ('TEAMWORK', 'Làm việc nhóm', 'SOFT_SKILL', TRUE)
 ON CONFLICT (code) DO NOTHING;
 
--- 2 assessment_types
+-- 2 assessment_types + 3 assessments + 15 questions + 8 attempts (nếu bảng tồn tại)
+SELECT (
+    to_regclass('public.assessment_types') IS NOT NULL
+    AND to_regclass('public.assessments') IS NOT NULL
+    AND to_regclass('public.assessment_questions') IS NOT NULL
+    AND to_regclass('public.assessment_attempts') IS NOT NULL
+) AS has_assessment_quiz_tables \gset
+\if :has_assessment_quiz_tables
 INSERT INTO assessment_types (id, code, name, description, duration_minutes, max_score, created_at) VALUES
     ('41000001-0000-4000-8000-000000000001', 'TECH_QUIZ', 'Đánh giá kiến thức kỹ thuật', 'Bài kiểm tra trắc nghiệm & tình huống chuyên môn', 45, 100, TIMESTAMPTZ '2026-10-01 08:00:00+07'),
     ('41000001-0000-4000-8000-000000000002', 'SYSTEM_DESIGN', 'Đánh giá thiết kế hệ thống', 'Bài đánh giá thiết kế kiến trúc & CSDL thực tế', 60, 100, TIMESTAMPTZ '2026-10-01 08:00:00+07')
@@ -70,6 +77,7 @@ INSERT INTO assessment_attempts (id, assessment_id, user_id, started_at, complet
     ('44000001-0000-4000-8000-000000000007', '42000001-0000-4000-8000-000000000001', '41c15f25-065b-4c8c-a3b6-ed4eab80c201', TIMESTAMPTZ '2026-12-30 10:00:00+07', NULL, NULL, 100, NULL, 'IN_PROGRESS', '{}'::jsonb, TIMESTAMPTZ '2026-12-30 10:00:00+07', NOW()),
     ('44000001-0000-4000-8000-000000000008', '42000001-0000-4000-8000-000000000001', '6f7d791c-8ef0-4404-ab53-5871eb562621', TIMESTAMPTZ '2026-11-12 14:00:00+07', TIMESTAMPTZ '2026-11-12 14:26:00+07', 84, 100, 84.00, 'GRADED', '{}'::jsonb, TIMESTAMPTZ '2026-11-12 14:00:00+07', NOW())
 ON CONFLICT (id) DO NOTHING;
+\endif
 
 -- skill_evidences (~42 rows, khớp 1-1 mock/data/{lms,exam,pm}.json cho std-001..std-010)
 -- Đánh dấu ID cố định cho các bằng chứng được báo sai ở evidence_db (45000001-...0001, ...0009, ...0020, ...0030)
