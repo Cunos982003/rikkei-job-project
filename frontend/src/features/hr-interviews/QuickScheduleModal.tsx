@@ -73,30 +73,24 @@ function QuickScheduleModalBody({
   const [deadlineMode, setDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [customDeadline, setCustomDeadline] = useState("");
 
-  // Fetch HR applications suitable for scheduling
+  // Fetch HR applications suitable for scheduling (single multi-status request)
   const { data: schedulableApps = [], isLoading: appsLoading } = useQuery({
     queryKey: ["hrSchedulableApplications"],
     enabled: isOpen,
+    staleTime: 10_000,
     queryFn: async () => {
-      const [interviewRes, screeningRes, allRes] = await Promise.all([
-        recruitmentApi.listForHr({ status: "INTERVIEW", page: 0 }),
-        recruitmentApi.listForHr({ status: "SCREENING", page: 0 }),
-        recruitmentApi.listForHr({ page: 0 }),
-      ]);
+      const res = await recruitmentApi.listForHr({
+        statuses: ["INTERVIEW", "SCREENING", "SUBMITTED"],
+        page: 0,
+      });
       const combined = new Map<string, RecruitmentStaffSummary>();
-      for (const list of [
-        interviewRes.data?.content ?? [],
-        screeningRes.data?.content ?? [],
-        allRes.data?.content ?? [],
-      ]) {
-        for (const item of list) {
-          if (
-            SCHEDULABLE_STATUSES.has(item.status) &&
-            (item.jobStatus ?? jobsById.get(item.jobId)?.status) !== "CLOSED" &&
-            !combined.has(item.id)
-          ) {
-            combined.set(item.id, item);
-          }
+      for (const item of res.data?.content ?? []) {
+        if (
+          SCHEDULABLE_STATUSES.has(item.status) &&
+          (item.jobStatus ?? jobsById.get(item.jobId)?.status) !== "CLOSED" &&
+          !combined.has(item.id)
+        ) {
+          combined.set(item.id, item);
         }
       }
       return Array.from(combined.values());
@@ -113,21 +107,22 @@ function QuickScheduleModalBody({
     [schedulableApps, effectiveAppId]
   );
 
-  // Fetch rounds for the selected application
+  // Fetch rounds via lightweight endpoint (avoids calling AI match-score)
   const {
-    data: detailRes,
+    data: roundsRes,
     isLoading: detailLoading,
     isError: detailError,
     error: detailErrObj,
   } = useQuery({
-    queryKey: ["recruitment", effectiveAppId],
+    queryKey: ["recruitment-rounds", effectiveAppId],
     enabled: isOpen && Boolean(effectiveAppId),
-    queryFn: () => recruitmentApi.getReviewDetails(effectiveAppId),
+    staleTime: 10_000,
+    queryFn: () => recruitmentApi.listRounds(effectiveAppId),
   });
 
   const existingRounds: InterviewRoundSummary[] = useMemo(
-    () => detailRes?.data?.rounds ?? [],
-    [detailRes?.data?.rounds]
+    () => roundsRes?.data ?? [],
+    [roundsRes?.data]
   );
 
   const openRounds = useMemo(
@@ -162,40 +157,20 @@ function QuickScheduleModalBody({
         throw new Error(deadlineCheck.error);
       }
 
-      if (selectedApp.status === "SUBMITTED") {
-        await recruitmentApi.transitionStatus(selectedApp.id, {
-          toStatus: "SCREENING",
-          note: "Chuyển sang sàng lọc trước khi đặt lịch phỏng vấn",
-        });
-        await recruitmentApi.transitionStatus(selectedApp.id, {
-          toStatus: "INTERVIEW",
-          note: "Chuyển sang phỏng vấn để gửi khung giờ cho ứng viên",
-        });
-      } else if (selectedApp.status === "SCREENING") {
-        await recruitmentApi.transitionStatus(selectedApp.id, {
-          toStatus: "INTERVIEW",
-          note: "Chuyển sang phỏng vấn để gửi khung giờ cho ứng viên",
-        });
+      const isNewRound = effectiveRoundMode === "new";
+      const trimmedName = effectiveNewRoundName.trim();
+      if (isNewRound && !trimmedName) {
+        throw new Error("Vui lòng nhập tên vòng phỏng vấn");
       }
 
-      let targetRoundId = effectiveRoundMode;
-      if (effectiveRoundMode === "new") {
-        const trimmedName = effectiveNewRoundName.trim();
-        if (!trimmedName) {
-          throw new Error("Vui lòng nhập tên vòng phỏng vấn");
-        }
-        const roundRes = await recruitmentApi.createRound(selectedApp.id, {
-          name: trimmedName,
-          interviewerEmail: interviewerEmail.trim() || undefined,
-        });
-        targetRoundId = roundRes.data.id;
-      }
-
-      await interviewsApi.proposeSlots(
-        targetRoundId,
-        validation.slots,
-        deadlineCheck.responseDeadline
-      );
+      await interviewsApi.quickSchedule({
+        applicationId: selectedApp.id,
+        roundId: isNewRound ? undefined : effectiveRoundMode,
+        roundName: isNewRound ? trimmedName : undefined,
+        interviewerEmail: isNewRound ? interviewerEmail.trim() || undefined : undefined,
+        slots: validation.slots,
+        responseDeadline: deadlineCheck.responseDeadline,
+      });
       return selectedApp.id;
     },
     onSuccess: (appId) => {
@@ -205,6 +180,7 @@ function QuickScheduleModalBody({
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
       queryClient.invalidateQueries({ queryKey: ["hrSchedulableApplications"] });
       queryClient.invalidateQueries({ queryKey: ["recruitment", appId] });
+      queryClient.invalidateQueries({ queryKey: ["recruitment-rounds", appId] });
       onClose();
     },
     onError: (err: any) => {

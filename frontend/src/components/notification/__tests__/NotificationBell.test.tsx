@@ -219,4 +219,53 @@ describe("NotificationBell SSE lifecycle", () => {
     hiddenSpy.mockRestore();
     unmount();
   });
+
+  it("invalidates only interview-related queries and debounces SSE notification bursts", async () => {
+    let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controllerRef = controller;
+        controller.enqueue(new TextEncoder().encode('event: connected\ndata: {"status":"ok"}\n\n'));
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          })
+        )
+      )
+    );
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <NotificationBell />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => expect(controllerRef).not.toBeNull());
+    invalidateSpy.mockClear();
+
+    const payload = JSON.stringify({
+      type: "INTERVIEW_SCHEDULED",
+      metadata: JSON.stringify({ kind: "INTERVIEW_SLOT_CONFIRMED" }),
+    });
+    act(() => {
+      controllerRef?.enqueue(new TextEncoder().encode(`event: notification\ndata: ${payload}\n\n`));
+      controllerRef?.enqueue(new TextEncoder().encode(`event: notification\ndata: ${payload}\n\n`));
+    });
+
+    await waitFor(() => {
+      const keys = invalidateSpy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+      expect(keys).toContain(JSON.stringify(["companyInterviews"]));
+      expect(keys).not.toContain(JSON.stringify(["staff", "profile-reviews"]));
+      expect(keys).not.toContain(JSON.stringify(["mentor-evidence-reports"]));
+    });
+
+    unmount();
+  });
 });

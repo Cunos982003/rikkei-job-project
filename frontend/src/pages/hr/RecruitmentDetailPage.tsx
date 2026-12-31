@@ -300,22 +300,22 @@ export function RecruitmentDetailPage() {
     },
   });
 
-  // Mutation: Create interview round + propose initial slots (synced with QuickScheduleModal)
+  // Mutation: Create interview round + propose initial slots in 1 round-trip
   const createRoundMutation = useMutation({
     mutationFn: async (payload: {
       roundData: CreateInterviewRoundRequest;
       slots: InterviewSlotInput[];
       responseDeadline?: string;
     }) => {
-      const roundRes = await recruitmentApi.createRound(id!, payload.roundData);
-      await interviewsApi.proposeSlots(
-        roundRes.data.id,
-        payload.slots,
-        payload.responseDeadline
-      );
-      return roundRes;
+      return interviewsApi.quickSchedule({
+        applicationId: id!,
+        roundName: payload.roundData.name,
+        interviewerEmail: payload.roundData.interviewerEmail,
+        slots: payload.slots,
+        responseDeadline: payload.responseDeadline,
+      });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       toast.success("Đã tạo vòng phỏng vấn và gửi đề xuất khung giờ tới ứng viên");
       setIsCreateRoundOpen(false);
       setNewRoundName("");
@@ -323,7 +323,24 @@ export function RecruitmentDetailPage() {
       setNewRoundSlots([createDefaultSlotDraft()]);
       setNewRoundDeadlineMode("NONE");
       setNewRoundCustomDeadline("");
+      if (res?.data?.round) {
+        queryClient.setQueryData(
+          ["recruitment", id],
+          (prev: { data?: import("@/api/endpoints/recruitment.api").RecruitmentReviewDetails } | undefined) => {
+            if (!prev?.data) return prev;
+            const exists = prev.data.rounds.some((r) => r.id === res.data.round.id);
+            return {
+              ...prev,
+              data: {
+                ...prev.data,
+                rounds: exists ? prev.data.rounds : [...prev.data.rounds, res.data.round],
+              },
+            };
+          }
+        );
+      }
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
+      queryClient.invalidateQueries({ queryKey: ["recruitment-rounds", id] });
       queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
@@ -437,8 +454,26 @@ export function RecruitmentDetailPage() {
   // UT-07 Mutation: Confirm Onboard
   const confirmOnboardMutation = useMutation({
     mutationFn: () => offersApi.confirmOnboard(id!),
-    onSuccess: () => {
+    onSuccess: (res) => {
       toast.success("Đã xác nhận ứng viên đi làm thành công!");
+      if (res?.data) {
+        queryClient.setQueryData(
+          ["recruitment", id],
+          (prev: { data?: import("@/api/endpoints/recruitment.api").RecruitmentReviewDetails } | undefined) => {
+            if (!prev?.data) return prev;
+            return {
+              ...prev,
+              data: {
+                ...prev.data,
+                employmentRecord: res.data,
+                offer: prev.data.offer
+                  ? { ...prev.data.offer, confirmedAt: res.data.confirmedAt }
+                  : prev.data.offer,
+              },
+            };
+          }
+        );
+      }
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     },

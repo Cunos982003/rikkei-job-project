@@ -21,7 +21,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
   const { isAuthenticated, user } = useAuthStore();
   const canLoadNotifications = isAuthenticated && !user?.mustChangePassword;
 
-  const invalidateNotificationRelatedQueries = useCallback(() => {
+  const invalidateAllNotificationQueries = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
     void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
     void queryClient.invalidateQueries({ queryKey: jobCandidateKeys.all });
@@ -54,6 +54,103 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     void queryClient.invalidateQueries({ queryKey: ["interview-practices"] });
   }, [queryClient]);
 
+  const invalidateNotificationRelatedQueries = useCallback(
+    (payload?: { type?: string; metadata?: string | Record<string, unknown> }) => {
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+      const rawType = (payload?.type || "").toUpperCase();
+      let kind = "";
+      if (payload?.metadata) {
+        if (typeof payload.metadata === "string") {
+          try {
+            const parsed = JSON.parse(payload.metadata) as { kind?: string };
+            kind = (parsed?.kind || "").toUpperCase();
+          } catch {
+            // ignore malformed metadata JSON
+          }
+        } else if (typeof payload.metadata === "object" && "kind" in payload.metadata) {
+          kind = String(payload.metadata.kind || "").toUpperCase();
+        }
+      }
+      const token = `${rawType}:${kind}`;
+
+      if (!rawType && !kind) {
+        invalidateAllNotificationQueries();
+        return;
+      }
+
+      if (token.includes("INTERVIEW")) {
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
+        void queryClient.invalidateQueries({ queryKey: ["me", "interviews"] });
+        void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+        void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+        void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
+        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
+        void queryClient.invalidateQueries({ queryKey: ["recruitment"] });
+        void queryClient.invalidateQueries({ queryKey: ["recruitment-rounds"] });
+        void queryClient.invalidateQueries({ queryKey: ["interview-practices"] });
+        return;
+      }
+
+      if (token.includes("OFFER")) {
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.offers.all() });
+        void queryClient.invalidateQueries({ queryKey: ["candidateOffers"] });
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
+        void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
+        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
+        void queryClient.invalidateQueries({ queryKey: ["recruitment"] });
+        return;
+      }
+
+      if (token.includes("APPLICATION")) {
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
+        void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
+        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
+        void queryClient.invalidateQueries({ queryKey: ["recruitment"] });
+        void queryClient.invalidateQueries({ queryKey: jobCandidateKeys.all });
+        return;
+      }
+
+      if (token.includes("CONTACT_REQUEST")) {
+        void queryClient.invalidateQueries({ queryKey: ["candidate", "contact-requests"] });
+        void queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] });
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
+        return;
+      }
+
+      if (token.includes("INTERNSHIP") || token.includes("PLACEMENT") || token.includes("COMPLAINT")) {
+        void queryClient.invalidateQueries({ queryKey: ["company", "interns"] });
+        void queryClient.invalidateQueries({ queryKey: ["hr", "intern-complaints"] });
+        void queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
+        void queryClient.invalidateQueries({ queryKey: ["mentor", "intern-complaints"] });
+        void queryClient.invalidateQueries({ queryKey: ["mentor-students"] });
+        void queryClient.invalidateQueries({ queryKey: ["mentor-student-evaluations"] });
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
+        return;
+      }
+
+      if (token.includes("PROPOSAL")) {
+        void queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        void queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
+        void queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
+        void queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail"] });
+        void queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job"] });
+        return;
+      }
+
+      if (token.includes("JOB") || token.includes("INVITATION")) {
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.all() });
+        void queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+        void queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
+        void queryClient.invalidateQueries({ queryKey: jobCandidateKeys.all });
+        return;
+      }
+
+      invalidateAllNotificationQueries();
+    },
+    [queryClient, invalidateAllNotificationQueries]
+  );
+
   // Kết nối SSE realtime; fallback polling khi SSE chưa sẵn sàng hoặc mất kết nối
   useEffect(() => {
     if (!canLoadNotifications) {
@@ -65,9 +162,29 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     let sseRetried401 = false;
     let reconnectTimer: number | null = null;
     let fallbackAbortTimer: number | null = null;
+    let invalidateDebounceTimer: number | null = null;
+    const pendingPayloads: Array<{ type?: string; metadata?: string | Record<string, unknown> }> = [];
     let visibilityReconnectHandler: (() => void) | null = null;
     let activeController: AbortController | null = null;
     let retryDelayMs = 2000;
+
+    const scheduleInvalidation = (payload?: { type?: string; metadata?: string | Record<string, unknown> }) => {
+      pendingPayloads.push(payload ?? {});
+      if (invalidateDebounceTimer !== null) {
+        return;
+      }
+      invalidateDebounceTimer = window.setTimeout(() => {
+        invalidateDebounceTimer = null;
+        const batch = pendingPayloads.splice(0, pendingPayloads.length);
+        const seen = new Set<string>();
+        for (const item of batch) {
+          const key = `${item.type ?? ""}|${typeof item.metadata === "string" ? item.metadata : ""}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          invalidateNotificationRelatedQueries(item);
+        }
+      }, 250);
+    };
 
     const apiBase = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
     const streamUrl = `${apiBase}/notifications/stream`;
@@ -141,13 +258,28 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
           for (const frame of frames) {
             if (!frame.trim() || frame.startsWith(":")) continue;
             let eventName = "message";
+            const dataLines: string[] = [];
             for (const line of frame.split(/\r?\n/)) {
               if (line.startsWith("event:")) {
                 eventName = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trim());
               }
             }
             if (eventName === "notification") {
-              invalidateNotificationRelatedQueries();
+              let parsedPayload: { type?: string; metadata?: string | Record<string, unknown> } | undefined;
+              const rawData = dataLines.join("\n");
+              if (rawData) {
+                try {
+                  parsedPayload = JSON.parse(rawData) as {
+                    type?: string;
+                    metadata?: string | Record<string, unknown>;
+                  };
+                } catch {
+                  parsedPayload = undefined;
+                }
+              }
+              scheduleInvalidation(parsedPayload);
             }
           }
         }
@@ -203,6 +335,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       window.clearInterval(presenceInterval);
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
+      }
+      if (invalidateDebounceTimer !== null) {
+        window.clearTimeout(invalidateDebounceTimer);
       }
       if (activeController) {
         if (getLoggingOutSession()) {
