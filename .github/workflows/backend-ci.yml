@@ -91,7 +91,7 @@ jobs:
 
       - name: Setup JDK 17
         if: steps.changes.outputs.run_all == 'true' || steps.changes.outputs.services != '' || steps.changes.outputs.ai_changed == 'true'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
