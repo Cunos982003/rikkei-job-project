@@ -88,7 +88,7 @@ fi
 echo ">>> [2/11] Xác định Docker volumes, UID/GID non-root & backup 10 DB + globals + 3 volumes -> ${BACKUP_DIR}..."
 resolve_volume() {
   local svc="$1" dest="$2" fallback="$3" cid name=""
-  cid="$("${COMPOSE_CMD[@]}" ps -q "$svc" 2>/dev/null || true)"
+  cid="$("${COMPOSE_CMD[@]}" ps -a -q "$svc" 2>/dev/null || true)"
   if [ -n "$cid" ]; then
     name="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"${dest}\"}}{{.Name}}{{end}}{{end}}" "$cid" 2>/dev/null || true)"
   fi
@@ -221,7 +221,7 @@ seed_vol() {
       if [ -z "$OWNER" ]; then
         OWNER="$(stat -c "%u:%g" /data)"
       fi
-      find /data -mindepth 1 -delete
+      rm -rf /data/* /data/.[!.]* /data/..?* 2>/dev/null || true
       cp -a /src/. /data/
       if [ "$OWNER" != "0:0" ]; then
         chown -R "$OWNER" /data
