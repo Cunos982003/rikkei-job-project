@@ -19,6 +19,14 @@ vi.mock("sonner", () => ({
   },
 }));
 
+function getFutureOfferDates(daysAhead = 7) {
+  const future = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`;
+  const dateTime = `${date}T10:00`;
+  return { date, dateTime };
+}
+
 function renderSendOfferForm() {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -68,9 +76,10 @@ describe("SendOfferForm", () => {
       target: { value: "Hà Nội" },
     });
 
+    const { date, dateTime } = getFutureOfferDates(7);
     const dateInputs = document.querySelectorAll('input[type="date"], input[type="datetime-local"]');
-    fireEvent.change(dateInputs[0], { target: { value: "2026-12-31" } });
-    fireEvent.change(dateInputs[1], { target: { value: "2026-12-31T10:00" } });
+    fireEvent.change(dateInputs[0], { target: { value: date } });
+    fireEvent.change(dateInputs[1], { target: { value: dateTime } });
 
     fireEvent.submit(screen.getByRole("button", { name: /Gửi thư mời nhận việc/i }).closest("form")!);
 
@@ -110,13 +119,15 @@ describe("SendOfferForm", () => {
       target: { value: "Hà Nội" },
     });
 
+    const { date, dateTime } = getFutureOfferDates(7);
     const dateInputs = document.querySelectorAll('input[type="date"], input[type="datetime-local"]');
-    fireEvent.change(dateInputs[0], { target: { value: "2026-12-31" } });
-    fireEvent.change(dateInputs[1], { target: { value: "2026-12-31T10:00" } });
+    fireEvent.change(dateInputs[0], { target: { value: date } });
+    fireEvent.change(dateInputs[1], { target: { value: dateTime } });
 
     fireEvent.submit(screen.getByRole("button", { name: /Gửi thư mời nhận việc/i }).closest("form")!);
 
     await waitFor(() => {
+      expect(offersApi.sendOffer).toHaveBeenCalledTimes(1);
       expect(toast.error).toHaveBeenCalledTimes(1);
     });
   });
