@@ -38,6 +38,7 @@ import java.util.Set;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -62,6 +63,10 @@ class StaffPrivateJdProposalTest {
     @Mock private JobService jobService;
 
     private InternalProposalService service;
+
+    private static LocalDate futureDeadline(int daysAhead) {
+        return LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(daysAhead);
+    }
 
     @BeforeEach
     void setUp() {
@@ -100,7 +105,7 @@ class StaffPrivateJdProposalTest {
                 companyId, targetHrId, "Thực tập Java IOC đề xuất từ Staff", "Java Intern",
                 JobLevel.INTERN, 1, "Hà Nội", null, WorkMode.HYBRID,
                 new BigDecimal("3000000"), new BigDecimal("6000000"),
-                "Mô tả", "Yêu cầu", "Phúc lợi", LocalDate.of(2027, 2, 1),
+                "Mô tả", "Yêu cầu", "Phúc lợi", futureDeadline(30),
                 "IOC-2026-B2", "Đợt B2", 12, mentorId, null, null,
                 List.of(candId), List.of(new JobSkillItem("JAVA", true, 70)),
                 "Nhờ HR Hai xem xét tiếp nhận nhóm thực tập này");
@@ -158,7 +163,7 @@ class StaffPrivateJdProposalTest {
         CreateStaffPrivateJdProposalRequest req = new CreateStaffPrivateJdProposalRequest(
                 companyId, strangerHrId, "Title", "Pos", JobLevel.INTERN, 1,
                 null, null, WorkMode.ONSITE, null, null, null, null, null,
-                LocalDate.of(2027, 2, 1), "IOC-2026-B2", null, 12, UUID.randomUUID(),
+                futureDeadline(30), "IOC-2026-B2", null, 12, UUID.randomUUID(),
                 null, null, List.of(UUID.randomUUID()), List.of(new JobSkillItem("JAVA", true, 60)), null);
         UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "staff@rikkei.test", "Staff", "STAFF", null, false, null);
 
@@ -613,7 +618,7 @@ class StaffPrivateJdProposalTest {
         ProposalResponse step1 = service.createHrPrivateJdProposal(hr, new CreateHrPrivateJdProposalRequest(
                 "Thực tập Frontend React", "Frontend Intern", JobLevel.INTERN, 2,
                 "Hà Nội", null, WorkMode.ONSITE, new BigDecimal("3000000"), new BigDecimal("5000000"),
-                "Mô tả", "Yêu cầu", "Phúc lợi", LocalDate.of(2027, 2, 1),
+                "Mô tả", "Yêu cầu", "Phúc lợi", futureDeadline(30),
                 List.of(new JobSkillItem("REACT", true, 65)), null));
         assertNull(step1.createdJobId());
         assertEquals("STAFF", step1.awaitingParty());
@@ -637,7 +642,7 @@ class StaffPrivateJdProposalTest {
         ProposalResponse step3 = service.reviewProposalByHr(proposalId, hr, new HrProposalReviewRequest(
                 "Thực tập Frontend React", "Frontend Intern", JobLevel.INTERN, 2,
                 "Hà Nội", null, WorkMode.ONSITE, new BigDecimal("4000000"), new BigDecimal("6000000"),
-                "Mô tả", "Yêu cầu", "Phúc lợi", LocalDate.of(2027, 2, 1),
+                "Mô tả", "Yêu cầu", "Phúc lợi", futureDeadline(30),
                 List.of(new JobSkillItem("REACT", true, 65)), "Điều chỉnh tăng phụ cấp"));
         assertEquals("STAFF", step3.awaitingParty());
         assertEquals(2, step3.revisionCount());
@@ -739,7 +744,7 @@ class StaffPrivateJdProposalTest {
         ProposalResponse s2 = service.reviewProposalByHr(proposalId, hr, new HrProposalReviewRequest(
                 "Thực tập Java Backend IOC", "Java Intern", JobLevel.INTERN, 1,
                 "Hà Nội", null, WorkMode.HYBRID, null, null,
-                "Phát triển API Spring Boot", "Biết Java Core", "Trợ cấp", LocalDate.of(2027, 2, 15),
+                "Phát triển API Spring Boot", "Biết Java Core", "Trợ cấp", futureDeadline(45),
                 List.of(new JobSkillItem("JAVA", true, 70)), null));
         assertEquals("STAFF", s2.awaitingParty());
         assertNull(s2.createdJobId());
@@ -779,7 +784,7 @@ class StaffPrivateJdProposalTest {
         ProposalResponse ext1 = service.createStaffPrivateJdProposal(staff, new CreateStaffPrivateJdProposalRequest(
                 companyId, targetHrId, "JD Gợi ý Đầy đủ", "Intern", JobLevel.INTERN, 1,
                 "Hà Nội", null, WorkMode.ONSITE, null, null, "Mô tả", "Yêu cầu", "Quyền lợi",
-                LocalDate.of(2027, 2, 15), "IOC-2026-B2", "Đợt B2", 12, mentorId, null, null,
+                futureDeadline(45), "IOC-2026-B2", "Đợt B2", 12, mentorId, null, null,
                 List.of(candId), List.of(new JobSkillItem("JAVA", true, 70)), null));
         assertEquals("HR", ext1.awaitingParty());
 

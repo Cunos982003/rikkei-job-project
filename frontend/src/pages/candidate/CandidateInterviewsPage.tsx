@@ -95,17 +95,42 @@ export function CandidateInterviewsPage() {
     queryKey: candidateKeys.interviews.list(user?.id),
     queryFn: () => interviewsApi.listMyInterviews(),
     enabled: Boolean(user?.id),
-    staleTime: 0,
-    refetchOnMount: "always",
+    staleTime: 10_000,
+    refetchOnMount: true,
   });
 
   const pickMutation = useMutation({
     mutationFn: ({ roundId, slotId }: { roundId: string; slotId: string }) =>
       interviewsApi.pickSlot(roundId, slotId),
-    onSuccess: () => {
+    onSuccess: (response, variables) => {
       toast.success(
         `Đã chốt lịch phỏng vấn! Phòng họp Rikkei Meet đã sẵn sàng.`
       );
+      if (response?.data) {
+        queryClient.setQueryData(
+          candidateKeys.interviews.list(user?.id),
+          (prev: { data?: CandidateInterviewItem[] } | undefined) => {
+            if (!prev?.data) return prev;
+            return {
+              ...prev,
+              data: prev.data.map((item) => {
+                if (item.roundId !== variables.roundId) return item;
+                return {
+                  ...item,
+                  schedule: response.data,
+                  slots: item.slots.map((slot) =>
+                    slot.id === variables.slotId
+                      ? { ...slot, status: "PICKED" as const }
+                      : slot.status === "OPEN"
+                      ? { ...slot, status: "CANCELLED" as const }
+                      : slot
+                  ),
+                };
+              }),
+            };
+          }
+        );
+      }
       queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
     },
     onError: (err: any) => {

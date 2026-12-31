@@ -184,8 +184,8 @@ export function HrInterviewSchedulePage() {
     queryKey: ["companyInterviews", weekStart.toISOString(), weekEnd.toISOString()],
     queryFn: () =>
       interviewsApi.listCompanyInterviews(weekStart.toISOString(), weekEnd.toISOString()),
-    staleTime: 0,
-    refetchOnMount: "always",
+    staleTime: 10_000,
+    refetchOnMount: true,
     refetchInterval: (query) =>
       (query.state.data?.data ?? []).some((item) => item.recordingStatus === "PROCESSING")
         ? 3000

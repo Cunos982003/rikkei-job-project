@@ -120,6 +120,8 @@ public class SecurityConfig {
                                 HttpMethod.GET,
                                 "/api/v1/recruitments/*",
                                 "/api/v1/applications/*",
+                                "/api/v1/recruitments/*/rounds",
+                                "/api/v1/applications/*/rounds",
                                 "/api/v1/jobs/*/board",
                                 "/api/v1/hr/jobs/*/applicants",
                                 "/api/v1/rounds/*/slots",
@@ -152,6 +154,7 @@ public class SecurityConfig {
                                 "/api/v1/recruitments/*/offer/confirm-onboard",
                                 "/api/v1/rounds/*/slots",
                                 "/api/v1/rounds/*/reschedule",
+                                "/api/v1/interviews/quick-schedule",
                                 "/api/v1/interviews/*/complete",
                                 "/api/v1/interviews/*/recordings/segments",
                                 "/api/v1/interviews/*/recordings/finalize")

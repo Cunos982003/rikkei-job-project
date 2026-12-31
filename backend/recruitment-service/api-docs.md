@@ -95,6 +95,7 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
+| `POST` | `/api/v1/interviews/quick-schedule` | JWT: HR | JSON body (`applicationId`, `roundId?`, `roundName?`, `interviewerEmail?`, `slots`, `responseDeadline?`) | Đặt lịch phỏng vấn nhanh trong 1 yêu cầu (tự chuyển trạng thái `SUBMITTED`/`SCREENING` → `INTERVIEW`, tạo/dùng vòng và đề xuất khung giờ) |
 | `POST` | `/api/v1/rounds/{roundId}/slots` | JWT Bearer | JSON body | Tạo mới / gửi propose khung giờ phỏng vấn |
 | `GET` | `/api/v1/rounds/{roundId}/slots` | JWT Bearer | — | Lấy danh sách vòng phỏng vấn khung giờ phỏng vấn |
 | `POST` | `/api/v1/rounds/{roundId}/reschedule` | JWT Bearer | JSON body | Đổi lịch phỏng vấn lịch phỏng vấn |
@@ -119,7 +120,7 @@
 |:---:|---|---|---|---|
 | `POST` | `/api/v1` | JWT Bearer | JSON body | Gửi thư mời nhận việc (Offer) |
 | `POST` | `/api/v1` | JWT Bearer | — | Xác nhận onboard |
-| `GET` | `/api/v1/hr/applications` / `/api/v1/applications` | JWT: HR (hoặc STAFF/ADMIN) | query: `jobId`, `status` | Lấy danh sách cho HR |
+| `GET` | `/api/v1/hr/applications` / `/api/v1/applications` | JWT: HR (hoặc STAFF/ADMIN) | query: `jobId`, `status`, `statuses` (danh sách nhiều trạng thái cách nhau bởi dấu phẩy), `page`, `size` (mặc định `20`, tối đa `100`) | Lấy danh sách cho HR |
 | `GET` | `/api/v1/me/offers` | JWT Bearer | — | Lấy danh sách thư mời nhận việc (Offer) của tôi |
 | `GET` | `/api/v1/me/offers/{id}` | JWT Bearer | — | Lấy thư mời nhận việc (Offer) của tôi |
 | `POST` | `/api/v1/me/offers/{id}/accept` | JWT Bearer | — | Chấp nhận thư mời nhận việc (Offer) |
@@ -135,6 +136,7 @@
 | `GET` | `/api/v1/me/recruitments/{id}` | JWT Bearer | — | Lấy đơn ứng tuyển |
 | `GET` | `/api/v1` | JWT Bearer | — | Lấy cho duyệt |
 | `POST` | `/api/v1` | JWT Bearer | JSON body | Chuyển trạng thái đơn ứng tuyển |
+| `GET` | `/api/v1/applications/{id}/rounds` / `/api/v1/recruitments/{id}/rounds` | JWT: HR, STAFF, ADMIN | — | Lấy danh sách vòng phỏng vấn nhẹ của đơn ứng tuyển (không gọi AI match score) |
 | `POST` | `/api/v1` | JWT Bearer | JSON body | Tạo mới vòng phỏng vấn |
 | `PUT` | `/api/v1` | JWT Bearer | JSON body | Cập nhật vòng phỏng vấn |
 | `DELETE` | `/api/v1` | JWT Bearer | — | Xóa vòng phỏng vấn |

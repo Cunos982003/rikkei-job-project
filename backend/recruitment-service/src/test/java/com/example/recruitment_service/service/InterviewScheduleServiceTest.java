@@ -36,6 +36,8 @@ import com.example.recruitment_service.dto.InterviewConfirmationResponse;
 import com.example.recruitment_service.dto.InterviewRoomAccessResponse;
 import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
+import com.example.recruitment_service.dto.QuickScheduleRequest;
+import com.example.recruitment_service.dto.QuickScheduleResponse;
 import com.example.recruitment_service.entity.InterviewRound;
 import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.entity.InterviewSlot;
@@ -738,7 +740,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/candidate/interviews"),
-                any());
+                any(),
+                anyString());
     }
 
     @Test
@@ -772,7 +775,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/candidate/interviews"),
-                any());
+                any(),
+                anyString());
     }
 
     @Test
@@ -803,7 +807,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/hr/interviews"),
-                any());
+                any(),
+                anyString());
         verify(authHrClient, never()).findActiveHrUserIdsByCompany(any());
     }
 
@@ -837,7 +842,8 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 anyString(),
                 eq("/hr/interviews"),
-                any());
+                any(),
+                anyString());
     }
 
     @Test
@@ -1312,6 +1318,140 @@ class InterviewScheduleServiceTest {
                 () -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, null, null, null));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
         verify(scheduleRepository, never()).save(any());
+    }
+
+    @Test
+    void quickSchedule_autoAdvancesSubmittedApplicationCreatesRoundAndSlotsInOneCall() {
+        Recruitment recruitment = new Recruitment();
+        recruitment.setId(RECRUITMENT_ID);
+        recruitment.setJob_id(JOB_ID);
+        recruitment.setUser_id(CANDIDATE_ID);
+        recruitment.setCompany_id(COMPANY_ID);
+        recruitment.setCandidate_email("candidate1@rikkeijobs.test");
+        recruitment.setStatus(RecruitmentStatus.SUBMITTED);
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(Optional.of(recruitment));
+        when(recruitmentRepository.findByIdForUpdate(RECRUITMENT_ID)).thenReturn(Optional.of(recruitment));
+        when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(
+                new JobServiceClient.JobDetails("APPROVED", FIXED_NOW.plus(48, ChronoUnit.HOURS), COMPANY_ID, List.of()));
+        when(roundRepository.findByRecruitment_IdOrderByRoundNoAsc(RECRUITMENT_ID)).thenReturn(List.of());
+        when(roundRepository.save(any(InterviewRound.class))).thenAnswer(inv -> {
+            InterviewRound r = inv.getArgument(0);
+            if (r.getId() == null) r.setId(ROUND_ID);
+            return r;
+        });
+        when(slotRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<InterviewSlot> list = inv.getArgument(0);
+            for (InterviewSlot s : list) {
+                if (s.getId() == null) s.setId(UUID.randomUUID());
+            }
+            return list;
+        });
+
+        QuickScheduleRequest req = new QuickScheduleRequest(
+                RECRUITMENT_ID,
+                null,
+                "Vòng 1 - Kỹ thuật",
+                "mentor1@rikkeijobs.test",
+                List.of(slotInput(2, 3), slotInput(6, 7)),
+                FIXED_NOW.plus(12, ChronoUnit.HOURS));
+
+        QuickScheduleResponse response = service.quickSchedule(
+                req, hrActor, "Bearer tok", HR_ID.toString(), "HR");
+
+        assertEquals(RECRUITMENT_ID, response.applicationId());
+        assertEquals(RecruitmentStatus.INTERVIEW, response.applicationStatus());
+        assertEquals(RecruitmentStatus.INTERVIEW, recruitment.getStatus());
+        assertEquals(2, response.slots().size());
+        verify(historyRepository, times(2)).save(any(RecruitmentStatusHistory.class));
+
+        ArgumentCaptor<RecruitmentStatusChangedEvent> statusCaptor = ArgumentCaptor.forClass(RecruitmentStatusChangedEvent.class);
+        verify(eventPublisher, times(2)).publishEvent(statusCaptor.capture());
+        assertTrue(statusCaptor.getAllValues().stream().allMatch(e -> e.skipCandidateEmail() && e.skipCandidateInApp()));
+        verify(notificationClient, times(1)).sendNotification(
+                eq(CANDIDATE_ID), eq("CANDIDATE"), eq("INTERVIEW_INVITATION"), anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void quickSchedule_rejectsAlreadyScoredRoundWith409() {
+        InterviewRound scoredRound = sampleRound();
+        scoredRound.setResult(InterviewRoundResult.PASS);
+        Recruitment recruitment = scoredRound.getRecruitment();
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(Optional.of(recruitment));
+        when(recruitmentRepository.findByIdForUpdate(RECRUITMENT_ID)).thenReturn(Optional.of(recruitment));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(
+                new JobServiceClient.JobDetails("APPROVED", FIXED_NOW.plus(48, ChronoUnit.HOURS), COMPANY_ID, List.of()));
+        when(roundRepository.findByIdForUpdate(ROUND_ID)).thenReturn(Optional.of(scoredRound));
+
+        QuickScheduleRequest req = new QuickScheduleRequest(
+                RECRUITMENT_ID,
+                ROUND_ID,
+                null,
+                null,
+                List.of(slotInput(2, 3)),
+                FIXED_NOW.plus(12, ChronoUnit.HOURS));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.quickSchedule(req, hrActor, "Bearer tok", HR_ID.toString(), "HR"));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("ROUND_ALREADY_SCORED", ex.getCode());
+        verify(slotRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void proposeSlots_batchConflictCheckIgnoresGapBetweenSlotsAndRejectsActualOverlap() {
+        InterviewRound round = sampleRound();
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(slotRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<InterviewSlot> list = inv.getArgument(0);
+            for (InterviewSlot s : list) {
+                if (s.getId() == null) s.setId(UUID.randomUUID());
+            }
+            return list;
+        });
+
+        // Existing interview sits strictly in the gap (+4h to +5h) between proposed slots (+2h..+3h) and (+6h..+7h)
+        InterviewRound otherRound = sampleRound();
+        otherRound.setId(UUID.randomUUID());
+        otherRound.setName("Gap Interview");
+        InterviewSlot gapSlot = sampleSlot(otherRound, FIXED_NOW.plus(4, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule gapSchedule = new InterviewSchedule();
+        gapSchedule.setId(UUID.randomUUID());
+        gapSchedule.setRound(otherRound);
+        gapSchedule.setSlot(gapSlot);
+        gapSchedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+
+        when(scheduleRepository.findConflictingCandidateSchedules(
+                CANDIDATE_ID, ROUND_ID, FIXED_NOW.plus(2, ChronoUnit.HOURS), FIXED_NOW.plus(7, ChronoUnit.HOURS)))
+                .thenReturn(List.of(gapSchedule));
+
+        var okResult = service.proposeSlots(
+                ROUND_ID, List.of(slotInput(2, 3), slotInput(6, 7)),
+                FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR");
+        assertEquals(2, okResult.size());
+
+        // Now an existing schedule actually overlaps slot 2 (+6h30 to +7h30) -> MUST throw conflict
+        InterviewSlot overlappingSlot = sampleSlot(
+                otherRound, FIXED_NOW.plus(6, ChronoUnit.HOURS).plus(30, ChronoUnit.MINUTES), InterviewSlotStatus.PICKED);
+        InterviewSchedule overlapSchedule = new InterviewSchedule();
+        overlapSchedule.setId(UUID.randomUUID());
+        overlapSchedule.setRound(otherRound);
+        overlapSchedule.setSlot(overlappingSlot);
+        overlapSchedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+
+        when(scheduleRepository.findConflictingCandidateSchedules(
+                CANDIDATE_ID, ROUND_ID, FIXED_NOW.plus(2, ChronoUnit.HOURS), FIXED_NOW.plus(7, ChronoUnit.HOURS)))
+                .thenReturn(List.of(gapSchedule, overlapSchedule));
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.proposeSlots(
+                ROUND_ID, List.of(slotInput(2, 3), slotInput(6, 7)),
+                FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR"));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("CANDIDATE_SCHEDULE_CONFLICT", ex.getCode());
     }
 
     private InterviewSlotInput slotInput(long plusStartHours, long plusEndHours) {

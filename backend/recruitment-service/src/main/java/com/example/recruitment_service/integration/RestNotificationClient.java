@@ -1,6 +1,8 @@
 package com.example.recruitment_service.integration;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,13 +12,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-import com.example.common.logging.TracingClientHttpRequestInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
@@ -37,11 +37,9 @@ public class RestNotificationClient implements NotificationClient {
     }
 
     private static RestClient createRestClient(String notificationServiceUrl) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(2000);
-        factory.setReadTimeout(4000);
-        return RestClient.builder().requestFactory(factory).baseUrl(notificationServiceUrl)
-                .requestInterceptor(new TracingClientHttpRequestInterceptor()).build();
+        return UpstreamResilienceSupport.defaultRestClientBuilder(3000, 4000)
+                .baseUrl(notificationServiceUrl)
+                .build();
     }
 
     RestNotificationClient(RestClient restClient) {
@@ -78,28 +76,8 @@ public class RestNotificationClient implements NotificationClient {
         if (userId == null) {
             return;
         }
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("userId", userId.toString());
-        if (recipientRole != null && !recipientRole.isBlank()) {
-            payload.put("recipientRole", recipientRole);
-        }
-        payload.put("type", type);
-        payload.put("title", title);
-        payload.put("body", body);
-        if (actionUrl != null && !actionUrl.isBlank()) {
-            payload.put("actionUrl", actionUrl);
-        }
-        if (metadata != null && !metadata.isEmpty()) {
-            try {
-                payload.put("metadata", objectMapper.writeValueAsString(metadata));
-            } catch (Exception ex) {
-                log.warn("Failed to serialize notification metadata for userId={}, type={}: {}",
-                        userId, type, ex.getMessage());
-            }
-        }
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            payload.put("idempotencyKey", idempotencyKey.trim());
-        }
+        Map<String, Object> payload = buildNotificationPayload(
+                userId, recipientRole, type, title, body, actionUrl, metadata, idempotencyKey);
 
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
@@ -135,6 +113,115 @@ public class RestNotificationClient implements NotificationClient {
                 return;
             }
         }
+    }
+
+    @Override
+    public void sendNotificationsBatch(List<BatchNotificationItem> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        List<BatchNotificationItem> validItems = items.stream()
+                .filter(i -> i != null && i.userId() != null)
+                .toList();
+        if (validItems.isEmpty()) {
+            return;
+        }
+        if (validItems.size() == 1) {
+            NotificationClient.super.sendNotificationsBatch(validItems);
+            return;
+        }
+        int chunkSize = 100;
+        for (int start = 0; start < validItems.size(); start += chunkSize) {
+            List<BatchNotificationItem> chunk = validItems.subList(start, Math.min(start + chunkSize, validItems.size()));
+            List<Map<String, Object>> payloads = new ArrayList<>(chunk.size());
+            for (BatchNotificationItem item : chunk) {
+                payloads.add(buildNotificationPayload(
+                        item.userId(),
+                        item.recipientRole(),
+                        item.type(),
+                        item.title(),
+                        item.body(),
+                        item.actionUrl(),
+                        item.metadata(),
+                        item.idempotencyKey()));
+            }
+            boolean delivered = false;
+            boolean fallbackSingle = false;
+            for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+                try {
+                    var requestSpec = restClient.post()
+                            .uri("/api/v1/notifications/internal/send-batch")
+                            .contentType(MediaType.APPLICATION_JSON);
+                    if (!internalServiceToken.isBlank()) {
+                        requestSpec.header("X-Internal-Service-Token", internalServiceToken);
+                    }
+                    requestSpec.body(payloads)
+                            .retrieve()
+                            .toBodilessEntity();
+                    delivered = true;
+                    break;
+                } catch (RestClientResponseException ex) {
+                    if (ex.getStatusCode().value() == 404 || ex.getStatusCode().value() == 405) {
+                        fallbackSingle = true;
+                        break;
+                    }
+                    boolean retryable = ex.getStatusCode().is5xxServerError();
+                    if (!retryable || attempt == MAX_ATTEMPTS) {
+                        log.warn("Failed to deliver notification batch (size={}, status={}, attempt={}/{}): {}",
+                                chunk.size(), ex.getStatusCode().value(), attempt, MAX_ATTEMPTS, ex.getMessage());
+                        break;
+                    }
+                    sleepBeforeRetry(attempt);
+                } catch (ResourceAccessException ex) {
+                    if (attempt == MAX_ATTEMPTS) {
+                        log.warn("Failed to deliver notification batch (size={}) after {} attempts: {}",
+                                chunk.size(), MAX_ATTEMPTS, ex.getMessage());
+                        break;
+                    }
+                    sleepBeforeRetry(attempt);
+                } catch (Exception ex) {
+                    log.warn("Failed to deliver notification batch (size={}): {}", chunk.size(), ex.getMessage());
+                    break;
+                }
+            }
+            if (!delivered && fallbackSingle) {
+                NotificationClient.super.sendNotificationsBatch(chunk);
+            }
+        }
+    }
+
+    private Map<String, Object> buildNotificationPayload(
+            UUID userId,
+            String recipientRole,
+            String type,
+            String title,
+            String body,
+            String actionUrl,
+            Map<String, String> metadata,
+            String idempotencyKey) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("userId", userId.toString());
+        if (recipientRole != null && !recipientRole.isBlank()) {
+            payload.put("recipientRole", recipientRole);
+        }
+        payload.put("type", type);
+        payload.put("title", title);
+        payload.put("body", body);
+        if (actionUrl != null && !actionUrl.isBlank()) {
+            payload.put("actionUrl", actionUrl);
+        }
+        if (metadata != null && !metadata.isEmpty()) {
+            try {
+                payload.put("metadata", objectMapper.writeValueAsString(metadata));
+            } catch (Exception ex) {
+                log.warn("Failed to serialize notification metadata for userId={}, type={}: {}",
+                        userId, type, ex.getMessage());
+            }
+        }
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            payload.put("idempotencyKey", idempotencyKey.trim());
+        }
+        return payload;
     }
 
     private void sleepBeforeRetry(int attempt) {

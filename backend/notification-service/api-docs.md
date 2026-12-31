@@ -60,6 +60,7 @@
 | `PUT` | `/api/v1/notifications/read-by-context` | JWT Bearer | JSON body | Đánh dấu as đã đọc theo context |
 | `DELETE` | `/api/v1/notifications/{id}` | JWT Bearer | — | Xóa thông báo |
 | `POST` | `/api/v1/notifications/internal/send` | `X-Internal-Service-Token` (Internal) | JSON body | Tạo mới thông báo (nội bộ) |
+| `POST` | `/api/v1/notifications/internal/send-batch` | `X-Internal-Service-Token` (Internal) | JSON array (tối đa 200 phần tử) | Tạo mới hàng loạt thông báo (nội bộ, xử lý idempotency độc lập từng phần tử) |
 
 ---
 

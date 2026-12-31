@@ -35,6 +35,8 @@ import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
 import com.example.recruitment_service.dto.InterviewSlotResponse;
 import com.example.recruitment_service.dto.PickInterviewSlotRequest;
+import com.example.recruitment_service.dto.QuickScheduleRequest;
+import com.example.recruitment_service.dto.QuickScheduleResponse;
 import com.example.recruitment_service.dto.RescheduleResponse;
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.service.InterviewRecordingService;
@@ -60,6 +62,19 @@ public class InterviewScheduleController {
 
     public InterviewScheduleController(InterviewScheduleService interviewScheduleService) {
         this(interviewScheduleService, null);
+    }
+
+    @Operation(summary = "Đặt lịch phỏng vấn nhanh (chuyển trạng thái, tạo vòng và đề xuất khung giờ)")
+    @PostMapping("/interviews/quick-schedule")
+    public ResponseEntity<ApiResponse<QuickScheduleResponse>> quickSchedule(
+            @Valid @RequestBody QuickScheduleRequest request,
+            @AuthenticationPrincipal UserPrincipal actor,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
+        QuickScheduleResponse result = interviewScheduleService.quickSchedule(
+                request, actor, authorization, trustedUserId, trustedUserRole);
+        return ResponseEntity.status(201).body(ApiResponse.created("Đặt lịch phỏng vấn nhanh thành công", result));
     }
 
     @Operation(summary = "Tạo mới / gửi propose khung giờ phỏng vấn")

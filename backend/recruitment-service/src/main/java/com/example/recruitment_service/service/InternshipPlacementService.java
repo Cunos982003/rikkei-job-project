@@ -1,5 +1,6 @@
 package com.example.recruitment_service.service;
 
+import com.example.recruitment_service.config.AsyncContextSupport;
 import com.example.recruitment_service.entity.InternshipBatch;
 import com.example.recruitment_service.entity.InternshipPlacement;
 import com.example.recruitment_service.entity.Recruitment;
@@ -9,6 +10,7 @@ import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.PmBatchClient;
 import com.example.recruitment_service.integration.RecruitmentAuditClient;
+import com.example.recruitment_service.integration.UpstreamResilienceSupport;
 import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.InternshipBatchRepository;
 import com.example.recruitment_service.repository.InternshipPlacementRepository;
@@ -16,10 +18,10 @@ import com.example.recruitment_service.repository.RecruitmentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
@@ -59,6 +62,25 @@ public class InternshipPlacementService {
     private AuthHrClient authHrClient;
     private RecruitmentAuditClient recruitmentAuditClient;
     private TransactionTemplate txTemplate;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("recruitmentAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
+
+    private void runAsync(Runnable task) {
+        AsyncContextSupport.execute(asyncExecutor, task);
+    }
+
+    private record PlacementNotificationSnapshot(
+            UUID placementId,
+            UUID userId,
+            UUID mentorId,
+            String batchId,
+            UUID companyId,
+            String candidateEmail,
+            String eventType) {}
 
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactionManager) {
@@ -137,14 +159,9 @@ public class InternshipPlacementService {
     }
 
     private static RestClient createRestClient(String baseUrl) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(3000);
-        factory.setReadTimeout(8000);
         String resolved = StringUtils.hasText(baseUrl) ? baseUrl.trim().replaceAll("/+$", "") : "";
-        return RestClient.builder()
+        return UpstreamResilienceSupport.defaultRestClientBuilder(3000, 8000)
                 .baseUrl(resolved)
-                .requestFactory(factory)
-                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
     }
 
@@ -288,7 +305,8 @@ public class InternshipPlacementService {
             }
         });
 
-        notifyPlacementLifecycle(saved, recruitment, "PLACED");
+        PlacementNotificationSnapshot snapshot = toPlacementNotificationSnapshot(saved, recruitment, "PLACED");
+        runAsync(() -> notifyPlacementLifecycle(snapshot));
         return PlacementResponse.from(saved, lmsUserId);
     }
 
@@ -311,20 +329,24 @@ public class InternshipPlacementService {
         Recruitment recruitment = saved.getApplicationId() != null
                 ? recruitmentRepository.findById(saved.getApplicationId()).orElse(null)
                 : null;
-        runAfterCommit(() -> {
-            notifyPlacementLifecycle(saved, recruitment, "CANCELLED");
+        PlacementNotificationSnapshot snapshot = toPlacementNotificationSnapshot(saved, recruitment, "CANCELLED");
+        UUID savedId = saved.getId();
+        String savedBatchId = String.valueOf(saved.getBatchId());
+        String savedUserId = String.valueOf(saved.getUserId());
+        runAfterCommit(() -> runAsync(() -> {
+            notifyPlacementLifecycle(snapshot);
             if (recruitmentAuditClient != null) {
                 recruitmentAuditClient.recordEvent(
                         "STAFF",
                         actorId,
                         "STAFF_CANCEL_INTERNSHIP_PLACEMENT",
                         "INTERNSHIP_PLACEMENT",
-                        saved.getId(),
-                        Map.of("batchId", String.valueOf(saved.getBatchId()),
-                                "userId", String.valueOf(saved.getUserId()),
-                                "summary", "Hủy ghép thực tập IOC đợt " + saved.getBatchId()));
+                        savedId,
+                        Map.of("batchId", savedBatchId,
+                                "userId", savedUserId,
+                                "summary", "Hủy ghép thực tập IOC đợt " + savedBatchId));
             }
-        });
+        }));
         return PlacementResponse.from(saved, null);
     }
 
@@ -352,30 +374,54 @@ public class InternshipPlacementService {
                 "COMPLETED",
                 actorId,
                 "Hoàn thành thực tập IOC đợt " + saved.getBatchId());
-        runAfterCommit(() -> {
-            notifyPlacementLifecycle(saved, recruitment, "COMPLETED");
+        PlacementNotificationSnapshot snapshot = toPlacementNotificationSnapshot(saved, recruitment, "COMPLETED");
+        UUID savedId = saved.getId();
+        String savedBatchId = String.valueOf(saved.getBatchId());
+        String savedUserId = String.valueOf(saved.getUserId());
+        runAfterCommit(() -> runAsync(() -> {
+            notifyPlacementLifecycle(snapshot);
             if (recruitmentAuditClient != null) {
                 recruitmentAuditClient.recordEvent(
                         "STAFF",
                         actorId,
                         "STAFF_COMPLETE_INTERNSHIP_PLACEMENT",
                         "INTERNSHIP_PLACEMENT",
-                        saved.getId(),
-                        Map.of("batchId", String.valueOf(saved.getBatchId()),
-                                "userId", String.valueOf(saved.getUserId()),
-                                "summary", "Hoàn thành thực tập IOC đợt " + saved.getBatchId()));
+                        savedId,
+                        Map.of("batchId", savedBatchId,
+                                "userId", savedUserId,
+                                "summary", "Hoàn thành thực tập IOC đợt " + savedBatchId));
             }
-        });
+        }));
         return PlacementResponse.from(saved, null);
     }
 
+    private PlacementNotificationSnapshot toPlacementNotificationSnapshot(
+            InternshipPlacement placement, Recruitment recruitment, String eventType) {
+        if (placement == null) {
+            return null;
+        }
+        return new PlacementNotificationSnapshot(
+                placement.getId(),
+                placement.getUserId(),
+                placement.getMentorId(),
+                placement.getBatchId(),
+                recruitment != null ? recruitment.getCompany_id() : null,
+                recruitment != null ? recruitment.getCandidate_email() : null,
+                eventType);
+    }
+
     private void notifyPlacementLifecycle(InternshipPlacement placement, Recruitment recruitment, String eventType) {
-        if (notificationClient == null || placement == null) return;
+        notifyPlacementLifecycle(toPlacementNotificationSnapshot(placement, recruitment, eventType));
+    }
+
+    private void notifyPlacementLifecycle(PlacementNotificationSnapshot snapshot) {
+        if (notificationClient == null || snapshot == null) return;
         try {
-            String batchId = StringUtils.hasText(placement.getBatchId()) ? placement.getBatchId() : "IOC";
+            String eventType = snapshot.eventType();
+            String batchId = StringUtils.hasText(snapshot.batchId()) ? snapshot.batchId() : "IOC";
             Map<String, String> meta = Map.of(
                     "kind", "INTERNSHIP_PLACEMENT_" + eventType,
-                    "placementId", String.valueOf(placement.getId()),
+                    "placementId", String.valueOf(snapshot.placementId()),
                     "batchId", batchId);
             String candTitle = switch (eventType) {
                 case "PLACED" -> "Bạn đã được ghép vào đợt thực tập IOC";
@@ -388,20 +434,20 @@ public class InternshipPlacementService {
                 case "COMPLETED" -> "Đợt thực tập " + batchId + " của bạn đã được xác nhận hoàn thành.";
                 default -> "Bản ghi ghép vào đợt thực tập " + batchId + " của bạn đã được Cán bộ vận hành hủy bỏ.";
             };
-            if (placement.getUserId() != null) {
+            if (snapshot.userId() != null) {
                 notificationClient.sendNotification(
-                        placement.getUserId(),
+                        snapshot.userId(),
                         "CANDIDATE",
                         "INTERNSHIP_PLACEMENT",
                         candTitle,
                         candBody,
                         "/profile/internships",
                         meta,
-                        "placement-" + eventType.toLowerCase(Locale.ROOT) + "-cand:" + placement.getId());
+                        "placement-" + eventType.toLowerCase(Locale.ROOT) + "-cand:" + snapshot.placementId());
             }
-            if (authHrClient != null && recruitment != null && recruitment.getCompany_id() != null) {
-                String candLabel = StringUtils.hasText(recruitment.getCandidate_email())
-                        ? recruitment.getCandidate_email() : "Thực tập sinh";
+            if (authHrClient != null && snapshot.companyId() != null) {
+                String candLabel = StringUtils.hasText(snapshot.candidateEmail())
+                        ? snapshot.candidateEmail() : "Thực tập sinh";
                 String hrTitle = switch (eventType) {
                     case "PLACED" -> "Thực tập sinh đã được ghép vào đợt IOC";
                     case "COMPLETED" -> "Thực tập sinh đã hoàn thành đợt IOC";
@@ -412,8 +458,12 @@ public class InternshipPlacementService {
                     case "COMPLETED" -> candLabel + " đã được xác nhận hoàn thành đợt thực tập " + batchId + ".";
                     default -> "Cán bộ vận hành đã hủy ghép " + candLabel + " khỏi đợt thực tập " + batchId + ".";
                 };
-                for (UUID hrId : authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())) {
-                    if (hrId == null) continue;
+                List<UUID> hrIds = authHrClient.findActiveHrUserIdsByCompany(snapshot.companyId()).stream()
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                if (hrIds.size() == 1) {
+                    UUID hrId = hrIds.get(0);
                     notificationClient.sendNotification(
                             hrId,
                             "HR",
@@ -422,13 +472,25 @@ public class InternshipPlacementService {
                             hrBody,
                             "/hr/interns",
                             meta,
-                            "placement-" + eventType.toLowerCase(Locale.ROOT) + "-hr:" + placement.getId() + ":" + hrId);
+                            "placement-" + eventType.toLowerCase(Locale.ROOT) + "-hr:" + snapshot.placementId() + ":" + hrId);
+                } else if (!hrIds.isEmpty()) {
+                    notificationClient.sendNotificationsBatch(hrIds.stream()
+                            .map(hrId -> new NotificationClient.BatchNotificationItem(
+                                    hrId,
+                                    "HR",
+                                    "INTERNSHIP_PLACEMENT",
+                                    hrTitle,
+                                    hrBody,
+                                    "/hr/interns",
+                                    meta,
+                                    "placement-" + eventType.toLowerCase(Locale.ROOT) + "-hr:" + snapshot.placementId() + ":" + hrId))
+                            .toList());
                 }
             }
-            if (placement.getMentorId() != null && ("CANCELLED".equals(eventType) || "COMPLETED".equals(eventType))) {
+            if (snapshot.mentorId() != null && ("CANCELLED".equals(eventType) || "COMPLETED".equals(eventType))) {
                 boolean isCompleted = "COMPLETED".equals(eventType);
-                String candName = recruitment != null && StringUtils.hasText(recruitment.getCandidate_email())
-                        ? recruitment.getCandidate_email()
+                String candName = StringUtils.hasText(snapshot.candidateEmail())
+                        ? snapshot.candidateEmail()
                         : "Thực tập sinh";
                 String mentorTitle = isCompleted
                         ? "Thực tập sinh đã hoàn thành đợt " + batchId + " — nhắc chấm điểm"
@@ -438,18 +500,18 @@ public class InternshipPlacementService {
                                 + " đã hoàn thành thực tập. Vui lòng hoàn tất chấm điểm phiếu đánh giá cho học viên này."
                         : "Một thực tập sinh trong đợt " + batchId + " bạn phụ trách đã bị hủy ghép khỏi đợt.";
                 notificationClient.sendNotification(
-                        placement.getMentorId(),
+                        snapshot.mentorId(),
                         "MENTOR",
                         "INTERNSHIP_PLACEMENT",
                         mentorTitle,
                         mentorBody,
                         isCompleted ? "/mentor/evaluations" : "/mentor/interns",
                         meta,
-                        "placement-" + eventType.toLowerCase(Locale.ROOT) + "-mentor:" + placement.getId());
+                        "placement-" + eventType.toLowerCase(Locale.ROOT) + "-mentor:" + snapshot.placementId());
             }
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo vòng đời thực tập ({}, placementId={}): {}",
-                    eventType, placement.getId(), ex.getMessage());
+                    snapshot.eventType(), snapshot.placementId(), ex.getMessage());
         }
     }
 

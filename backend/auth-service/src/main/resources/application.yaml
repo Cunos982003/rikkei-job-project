@@ -44,9 +44,9 @@ spring:
           starttls:
             enable: true
             required: true
-          connectiontimeout: 10000
-          timeout: 10000
-          writetimeout: 10000
+          connectiontimeout: ${SMTP_CONNECTION_TIMEOUT_MS:3000}
+          timeout: ${SMTP_TIMEOUT_MS:5000}
+          writetimeout: ${SMTP_WRITE_TIMEOUT_MS:5000}
 
 app:
   internal-service-token: ${INTERNAL_SERVICE_TOKEN:}

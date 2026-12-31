@@ -1,6 +1,10 @@
 import { api, fetchWithAuthRetry, handleUnauthorizedSession } from "../client";
 import type { ApiResponse } from "../types/api";
-import type { InterviewRoundResult, RecruitmentStatus } from "./recruitment.api";
+import type {
+  InterviewRoundResult,
+  InterviewRoundSummary,
+  RecruitmentStatus,
+} from "./recruitment.api";
 
 export type InterviewSlotStatus = "OPEN" | "PICKED" | "CANCELLED" | "EXPIRED";
 export type InterviewScheduleStatus = "SCHEDULED" | "DONE" | "CANCELLED";
@@ -157,7 +161,29 @@ export interface InterviewRoomAccess {
   iceServers: IceServerConfig[];
 }
 
+export interface QuickSchedulePayload {
+  applicationId: string;
+  roundId?: string;
+  roundName?: string;
+  interviewerEmail?: string;
+  slots: InterviewSlotInput[];
+  responseDeadline?: string;
+}
+
+export interface QuickScheduleResult {
+  applicationId: string;
+  applicationStatus: RecruitmentStatus;
+  round: InterviewRoundSummary;
+  slots: InterviewSlotItem[];
+}
+
 export const interviewsApi = {
+  quickSchedule: (
+    payload: QuickSchedulePayload
+  ): Promise<ApiResponse<QuickScheduleResult>> => {
+    return api.post<QuickScheduleResult>("/interviews/quick-schedule", payload);
+  },
+
   proposeSlots: (
     roundId: string,
     slots: InterviewSlotInput[],

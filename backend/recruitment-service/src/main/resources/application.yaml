@@ -39,11 +39,16 @@ spring:
           auth: ${SMTP_AUTH:false}
           starttls:
             enable: ${SMTP_STARTTLS:false}
+          connectiontimeout: ${SMTP_CONNECTION_TIMEOUT_MS:3000}
+          timeout: ${SMTP_TIMEOUT_MS:5000}
+          writetimeout: ${SMTP_WRITE_TIMEOUT_MS:5000}
 
 server:
   port: ${SERVER_PORT:8086}
 
 app:
+  async:
+    enabled: ${RECRUITMENT_ASYNC_ENABLED:true}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
   integrations:

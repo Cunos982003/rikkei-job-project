@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -19,11 +21,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
+
+import com.example.recruitment_service.config.AsyncContextSupport;
 
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
 import com.example.recruitment_service.dto.EmploymentRecordResponse;
@@ -104,6 +109,17 @@ public class RecruitmentService {
     private InterviewRoomSignalingHandler signalingHandler;
     private JdbcTemplate jdbcTemplate;
     private TransactionTemplate txTemplate;
+    private TransactionTemplate readOnlyTxTemplate;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("recruitmentAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
+
+    private void runAsync(Runnable task) {
+        AsyncContextSupport.execute(asyncExecutor, task);
+    }
 
     @Autowired(required = false)
     public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
@@ -112,12 +128,26 @@ public class RecruitmentService {
 
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactionManager) {
-        this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+        if (transactionManager != null) {
+            this.txTemplate = new TransactionTemplate(transactionManager);
+            TransactionTemplate ro = new TransactionTemplate(transactionManager);
+            ro.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+            ro.setReadOnly(true);
+            this.readOnlyTxTemplate = ro;
+        } else {
+            this.txTemplate = null;
+            this.readOnlyTxTemplate = null;
+        }
     }
 
     private <T> T runInTx(java.util.function.Supplier<T> action) {
-        if (txTemplate != null) {
-            return txTemplate.execute(status -> action.get());
+        return runInTx(false, action);
+    }
+
+    private <T> T runInTx(boolean readOnly, java.util.function.Supplier<T> action) {
+        TransactionTemplate template = readOnly ? readOnlyTxTemplate : txTemplate;
+        if (template != null) {
+            return template.execute(status -> action.get());
         }
         return action.get();
     }
@@ -348,15 +378,14 @@ public class RecruitmentService {
                 history);
     }
 
-    @Transactional(readOnly = true)
     public RecruitmentReviewDetails getReviewDetails(
             UUID recruitmentId,
             UserPrincipal actor,
             String authorization,
             String userId,
             String userRole) {
-        Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+        Recruitment recruitment = runInTx(true, () -> recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found")));
         JobServiceClient.JobDetails resolvedJob = null;
         if ("HR".equals(actor.role())) {
             if (actor.companyId() == null) {
@@ -380,35 +409,58 @@ public class RecruitmentService {
             log.warn("Could not fetch match score for recruitment {} (user={}, job={}): {}",
                     recruitmentId, recruitment.getUser_id(), recruitment.getJob_id(), ex.getMessage());
         }
-        List<InterviewRound> roundEntities = interviewRoundRepository
-                .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
-        List<InterviewRoundSummary> rounds = mapRoundSummaries(roundEntities);
-        List<RecruitmentHistoryItem> history = historyRepository.findHistory(recruitmentId)
-                .stream().map(RecruitmentHistoryItem::from).toList();
-        EmploymentRecordResponse employmentRecord = employmentRecordRepository == null
-                ? null
-                : employmentRecordRepository.findByApplicationId(recruitmentId)
-                        .map(EmploymentRecordResponse::from)
-                        .orElse(null);
-        OfferResponse offer = offerRepository == null
-                ? null
-                : offerRepository.findByRecruitment_Id(recruitmentId)
-                        .map(o -> OfferResponse.from(o,
-                                employmentRecord != null ? employmentRecord.confirmedAt() : null))
-                        .orElse(null);
-        String jobStatus = resolvedJob != null ? resolvedJob.status() : null;
-        return new RecruitmentReviewDetails(
-                RecruitmentSummary.from(recruitment, jobStatus),
-                recruitment.getUser_id(),
-                recruitment.getCandidate_email(),
-                recruitment.getCover_letter(),
-                recruitment.getCv_snapshot_url(),
-                matchScoreValue,
-                rounds,
-                history,
-                offer,
-                employmentRecord,
-                jobStatus);
+        final Double resolvedMatchScore = matchScoreValue;
+        final String jobStatus = resolvedJob != null ? resolvedJob.status() : null;
+        return runInTx(true, () -> {
+            List<InterviewRound> roundEntities = interviewRoundRepository
+                    .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
+            List<InterviewRoundSummary> rounds = mapRoundSummaries(roundEntities);
+            List<RecruitmentHistoryItem> history = historyRepository.findHistory(recruitmentId)
+                    .stream().map(RecruitmentHistoryItem::from).toList();
+            EmploymentRecordResponse employmentRecord = employmentRecordRepository == null
+                    ? null
+                    : employmentRecordRepository.findByApplicationId(recruitmentId)
+                            .map(EmploymentRecordResponse::from)
+                            .orElse(null);
+            OfferResponse offer = offerRepository == null
+                    ? null
+                    : offerRepository.findByRecruitment_Id(recruitmentId)
+                            .map(o -> OfferResponse.from(o,
+                                    employmentRecord != null ? employmentRecord.confirmedAt() : null))
+                            .orElse(null);
+            return new RecruitmentReviewDetails(
+                    RecruitmentSummary.from(recruitment, jobStatus),
+                    recruitment.getUser_id(),
+                    recruitment.getCandidate_email(),
+                    recruitment.getCover_letter(),
+                    recruitment.getCv_snapshot_url(),
+                    resolvedMatchScore,
+                    rounds,
+                    history,
+                    offer,
+                    employmentRecord,
+                    jobStatus);
+        });
+    }
+
+    public List<InterviewRoundSummary> listRoundsForReview(
+            UUID recruitmentId,
+            UserPrincipal actor) {
+        Recruitment recruitment = runInTx(true, () -> recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found")));
+        if ("HR".equals(actor.role())) {
+            if (actor.companyId() == null) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can view this recruitment");
+            }
+            verifyHrOwnsRecruitmentAndGetJob(recruitment, actor);
+        } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
+        }
+        return runInTx(true, () -> {
+            List<InterviewRound> roundEntities = interviewRoundRepository
+                    .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
+            return mapRoundSummaries(roundEntities);
+        });
     }
 
     public Page<RecruitmentStaffSummary> listForHr(
@@ -416,19 +468,47 @@ public class RecruitmentService {
             UUID jobId,
             RecruitmentStatus status,
             int page) {
+        return listForHrByStatuses(actor, jobId, status != null ? List.of(status) : null, page, 20);
+    }
+
+    public Page<RecruitmentStaffSummary> listForHrByStatuses(
+            UserPrincipal actor,
+            UUID jobId,
+            java.util.Collection<RecruitmentStatus> statuses,
+            int page) {
+        return listForHrByStatuses(actor, jobId, statuses, page, 20);
+    }
+
+    public Page<RecruitmentStaffSummary> listForHrByStatuses(
+            UserPrincipal actor,
+            UUID jobId,
+            java.util.Collection<RecruitmentStatus> statuses,
+            int page,
+            int size) {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can list applications");
         }
         if (page < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Page must be zero or greater", "INVALID_PAGE");
         }
+        int safeSize = Math.max(1, Math.min(100, size));
         Set<UUID> excludedJobIds = jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id());
         if (jobId != null && excludedJobIds.contains(jobId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
         }
-        PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
-        Page<Recruitment> rawPage = runInTx(
-                () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable));
+        PageRequest pageable = PageRequest.of(page, safeSize, Sort.by(Sort.Direction.DESC, "created_at"));
+        Page<Recruitment> rawPage;
+        if (statuses == null || statuses.isEmpty()) {
+            rawPage = runInTx(true,
+                    () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, null, pageable));
+        } else if (statuses.size() == 1) {
+            RecruitmentStatus single = statuses.iterator().next();
+            rawPage = runInTx(true,
+                    () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, single, pageable));
+        } else {
+            rawPage = runInTx(true,
+                    () -> recruitmentRepository.findForHrByStatuses(actor.companyId(), jobId, excludedJobIds, statuses, pageable));
+        }
         return mapAndEnrichSummaryPage(rawPage);
     }
 
@@ -778,7 +858,6 @@ public class RecruitmentService {
         return traceId != null ? traceId : "N/A";
     }
 
-    @Transactional
     public InterviewRound createRound(
             UUID recruitmentId,
             CreateInterviewRoundRequest request,
@@ -786,22 +865,9 @@ public class RecruitmentService {
             String authorization,
             String userId,
             String userRole) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
-        requireInterviewStatus(recruitment);
-
-        List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
-        int nextRoundNo = rounds.stream()
-                .map(InterviewRound::getRoundNo)
-                .filter(java.util.Objects::nonNull)
-                .mapToInt(Integer::intValue)
-                .max()
-                .orElse(0) + 1;
-        InterviewRound round = new InterviewRound();
-        round.setRecruitment(recruitment);
-        round.setRoundNo(nextRoundNo);
-        round.setResult(InterviewRoundResult.PENDING);
-        round.setName(request.name());
-        round.setInterviewerEmail(request.interviewerEmail());
+        Recruitment precheck = runInTx(true, () -> recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found")));
+        verifyHrOwnsOpenRecruitment(precheck, actor);
         if (request.scheduledAt() != null
                 && request.scheduledAt().isBefore(java.time.LocalDateTime.now().minusMinutes(2))) {
             throw new ApiException(
@@ -809,28 +875,60 @@ public class RecruitmentService {
                     "Thời gian phỏng vấn không được ở trong quá khứ",
                     "INVALID_SCHEDULE_TIME");
         }
-        round.setScheduledAt(request.scheduledAt());
-        InterviewRound savedRound = interviewRoundRepository.save(round);
-        if (interviewMetricsService != null) {
-            interviewMetricsService.recordRoundCreated();
-        }
-        if (emailNotifier != null && StringUtils.hasText(savedRound.getInterviewerEmail())) {
-            String interviewerEmail = savedRound.getInterviewerEmail().trim();
+
+        record CreateRoundOutcome(
+                InterviewRound savedRound,
+                String interviewerEmail,
+                String roundLabel,
+                String candidateEmail,
+                UUID savedRoundId) {}
+
+        CreateRoundOutcome outcome = runInTx(false, () -> {
+            Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+            requireInterviewStatus(recruitment);
+
+            List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
+            int nextRoundNo = rounds.stream()
+                    .map(InterviewRound::getRoundNo)
+                    .filter(java.util.Objects::nonNull)
+                    .mapToInt(Integer::intValue)
+                    .max()
+                    .orElse(0) + 1;
+            InterviewRound round = new InterviewRound();
+            round.setRecruitment(recruitment);
+            round.setRoundNo(nextRoundNo);
+            round.setResult(InterviewRoundResult.PENDING);
+            round.setName(request.name());
+            round.setInterviewerEmail(request.interviewerEmail());
+            round.setScheduledAt(request.scheduledAt());
+            InterviewRound savedRound = interviewRoundRepository.save(round);
+            if (interviewMetricsService != null) {
+                interviewMetricsService.recordRoundCreated();
+            }
+            String interviewerEmail = StringUtils.hasText(savedRound.getInterviewerEmail())
+                    ? savedRound.getInterviewerEmail().trim() : null;
             String roundLabel = "Vòng " + savedRound.getRoundNo() + " - " + savedRound.getName();
-            String candidateEmail = recruitment.getCandidate_email();
-            UUID savedRoundId = savedRound.getId();
-            runAfterCommit(() -> emailNotifier.sendInterviewerEmail(
+            return new CreateRoundOutcome(
+                    savedRound,
                     interviewerEmail,
-                    "Bạn được phân công phỏng vấn: " + roundLabel,
-                    "Nhà tuyển dụng vừa phân công bạn làm người phỏng vấn cho " + roundLabel
-                            + (StringUtils.hasText(candidateEmail) ? " (Ứng viên: " + candidateEmail + ")" : "")
+                    roundLabel,
+                    recruitment.getCandidate_email(),
+                    savedRound.getId());
+        });
+
+        if (emailNotifier != null && StringUtils.hasText(outcome.interviewerEmail())) {
+            emailNotifier.sendInterviewerEmail(
+                    outcome.interviewerEmail(),
+                    "Bạn được phân công phỏng vấn: " + outcome.roundLabel(),
+                    "Nhà tuyển dụng vừa phân công bạn làm người phỏng vấn cho " + outcome.roundLabel()
+                            + (StringUtils.hasText(outcome.candidateEmail()) ? " (Ứng viên: " + outcome.candidateEmail() + ")" : "")
                             + ".\nVui lòng theo dõi lịch phỏng vấn trên Rikkei Jobs.",
-                    savedRoundId));
+                    outcome.savedRoundId());
         }
-        return savedRound;
+        return outcome.savedRound();
     }
 
-    @Transactional
     public InterviewRound updateRound(
             UUID recruitmentId,
             UUID roundId,
@@ -839,9 +937,9 @@ public class RecruitmentService {
             String authorization,
             String userId,
             String userRole) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
-        requireInterviewStatus(recruitment);
-
+        Recruitment precheck = runInTx(true, () -> recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found")));
+        verifyHrOwnsOpenRecruitment(precheck, actor);
         if (request.result() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Interview result is required");
         }
@@ -850,107 +948,112 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Interview score must be between 0 and 100");
         }
 
-        InterviewRound round = interviewRoundRepository.findById(roundId)
-                .filter(existing -> existing.getRecruitment() != null
-                        && recruitmentId.equals(existing.getRecruitment().getId()))
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+        return runInTx(false, () -> {
+            Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+            requireInterviewStatus(recruitment);
 
-        boolean wasScored = isRoundScored(round);
-        int currentEdits = round.getScoreEditCount() != null ? round.getScoreEditCount() : 0;
-        String trimmedReason = request.editReason() != null ? request.editReason().trim() : "";
+            InterviewRound round = interviewRoundRepository.findById(roundId)
+                    .filter(existing -> existing.getRecruitment() != null
+                            && recruitmentId.equals(existing.getRecruitment().getId()))
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
 
-        if (wasScored) {
-            if (currentEdits >= MAX_SCORE_EDITS) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Vòng phỏng vấn này đã sử dụng tối đa " + MAX_SCORE_EDITS + "/" + MAX_SCORE_EDITS
-                                + " lần sửa điểm và đã bị khóa",
-                        "ROUND_SCORE_EDIT_LOCKED");
-            }
-            if (trimmedReason.isEmpty()) {
-                throw new ApiException(
-                        HttpStatus.BAD_REQUEST,
-                        "Vui lòng nhập lý do khi sửa điểm phỏng vấn",
-                        "ROUND_SCORE_EDIT_REASON_REQUIRED");
-            }
+            boolean wasScored = isRoundScored(round);
+            int currentEdits = round.getScoreEditCount() != null ? round.getScoreEditCount() : 0;
+            String trimmedReason = request.editReason() != null ? request.editReason().trim() : "";
 
-            InterviewRoundResult previousResult = round.getResult() != null
-                    ? round.getResult()
-                    : InterviewRoundResult.PENDING;
-            Integer previousScore = round.getScore();
-            String previousNote = round.getNote();
-            String nextNote = request.note() != null ? request.note() : previousNote;
-
-            if (interviewRoundScoreEditRepository != null) {
-                InterviewRoundScoreEdit editRecord = new InterviewRoundScoreEdit();
-                editRecord.setRoundId(round.getId());
-                editRecord.setRecruitmentId(recruitment.getId());
-                editRecord.setPreviousResult(previousResult);
-                editRecord.setPreviousScore(previousScore);
-                editRecord.setPreviousNote(previousNote);
-                editRecord.setNewResult(request.result());
-                editRecord.setNewScore(score);
-                editRecord.setNewNote(nextNote);
-                editRecord.setEditReason(trimmedReason);
-                if (actor != null) {
-                    editRecord.setEditedBy(actor.id());
-                    editRecord.setEditedByEmail(actor.email());
+            if (wasScored) {
+                if (currentEdits >= MAX_SCORE_EDITS) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "Vòng phỏng vấn này đã sử dụng tối đa " + MAX_SCORE_EDITS + "/" + MAX_SCORE_EDITS
+                                    + " lần sửa điểm và đã bị khóa",
+                            "ROUND_SCORE_EDIT_LOCKED");
                 }
-                interviewRoundScoreEditRepository.save(editRecord);
-            }
+                if (trimmedReason.isEmpty()) {
+                    throw new ApiException(
+                            HttpStatus.BAD_REQUEST,
+                            "Vui lòng nhập lý do khi sửa điểm phỏng vấn",
+                            "ROUND_SCORE_EDIT_REASON_REQUIRED");
+                }
 
-            round.setScoreEditCount(currentEdits + 1);
-            String roundLabel = "Vòng " + (round.getRoundNo() != null ? round.getRoundNo() : "")
-                    + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
-            String prevScoreLabel = previousScore != null ? previousScore + "/100" : "chưa có điểm";
-            String nextScoreLabel = score != null ? score + "/100" : "chưa có điểm";
-            UUID actorId = actor != null ? actor.id() : null;
-            recordStatus(
-                    recruitment,
-                    actorId,
-                    recruitment.getStatus(),
-                    "[Sửa điểm " + roundLabel + " (" + (currentEdits + 1) + "/" + MAX_SCORE_EDITS + ")] "
-                            + previousResult.name() + " (" + prevScoreLabel + ") -> "
-                            + request.result().name() + " (" + nextScoreLabel + "). Lý do: " + trimmedReason);
-        }
+                InterviewRoundResult previousResult = round.getResult() != null
+                        ? round.getResult()
+                        : InterviewRoundResult.PENDING;
+                Integer previousScore = round.getScore();
+                String previousNote = round.getNote();
+                String nextNote = request.note() != null ? request.note() : previousNote;
 
-        round.setResult(request.result());
-        round.setScore(score);
-        if (request.note() != null) {
-            round.setNote(request.note());
-        }
-        if (request.scheduledAt() != null) {
-            round.setScheduledAt(request.scheduledAt());
-        }
-        InterviewRound saved = interviewRoundRepository.save(round);
-
-        if (request.result() != InterviewRoundResult.PENDING) {
-            if (interviewScheduleRepository != null) {
-                var activeSchedules = interviewScheduleRepository.findByRound_IdAndStatus(
-                        roundId, InterviewScheduleStatus.SCHEDULED);
-                if (!activeSchedules.isEmpty()) {
-                    for (InterviewSchedule schedule : activeSchedules) {
-                        schedule.setStatus(InterviewScheduleStatus.DONE);
+                if (interviewRoundScoreEditRepository != null) {
+                    InterviewRoundScoreEdit editRecord = new InterviewRoundScoreEdit();
+                    editRecord.setRoundId(round.getId());
+                    editRecord.setRecruitmentId(recruitment.getId());
+                    editRecord.setPreviousResult(previousResult);
+                    editRecord.setPreviousScore(previousScore);
+                    editRecord.setPreviousNote(previousNote);
+                    editRecord.setNewResult(request.result());
+                    editRecord.setNewScore(score);
+                    editRecord.setNewNote(nextNote);
+                    editRecord.setEditReason(trimmedReason);
+                    if (actor != null) {
+                        editRecord.setEditedBy(actor.id());
+                        editRecord.setEditedByEmail(actor.email());
                     }
-                    interviewScheduleRepository.saveAll(activeSchedules);
+                    interviewRoundScoreEditRepository.save(editRecord);
                 }
-            }
-            eventPublisher.publishEvent(new InterviewResultReportedEvent(
-                    recruitmentId,
-                    recruitment.getUser_id(),
-                    saved.getId(),
-                    saved.getRoundNo(),
-                    saved.getName(),
-                    recruitment.getCandidate_email(),
-                    saved.getResult(),
-                    saved.getScore(),
-                    saved.getNote()));
-        }
 
-        return saved;
+                round.setScoreEditCount(currentEdits + 1);
+                String roundLabel = "Vòng " + (round.getRoundNo() != null ? round.getRoundNo() : "")
+                        + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
+                String prevScoreLabel = previousScore != null ? previousScore + "/100" : "chưa có điểm";
+                String nextScoreLabel = score != null ? score + "/100" : "chưa có điểm";
+                UUID actorId = actor != null ? actor.id() : null;
+                recordStatus(
+                        recruitment,
+                        actorId,
+                        recruitment.getStatus(),
+                        "[Sửa điểm " + roundLabel + " (" + (currentEdits + 1) + "/" + MAX_SCORE_EDITS + ")] "
+                                + previousResult.name() + " (" + prevScoreLabel + ") -> "
+                                + request.result().name() + " (" + nextScoreLabel + "). Lý do: " + trimmedReason);
+            }
+
+            round.setResult(request.result());
+            round.setScore(score);
+            if (request.note() != null) {
+                round.setNote(request.note());
+            }
+            if (request.scheduledAt() != null) {
+                round.setScheduledAt(request.scheduledAt());
+            }
+            InterviewRound saved = interviewRoundRepository.save(round);
+
+            if (request.result() != InterviewRoundResult.PENDING) {
+                if (interviewScheduleRepository != null) {
+                    var activeSchedules = interviewScheduleRepository.findByRound_IdAndStatus(
+                            roundId, InterviewScheduleStatus.SCHEDULED);
+                    if (!activeSchedules.isEmpty()) {
+                        for (InterviewSchedule schedule : activeSchedules) {
+                            schedule.setStatus(InterviewScheduleStatus.DONE);
+                        }
+                        interviewScheduleRepository.saveAll(activeSchedules);
+                    }
+                }
+                eventPublisher.publishEvent(new InterviewResultReportedEvent(
+                        recruitmentId,
+                        recruitment.getUser_id(),
+                        saved.getId(),
+                        saved.getRoundNo(),
+                        saved.getName(),
+                        recruitment.getCandidate_email(),
+                        saved.getResult(),
+                        saved.getScore(),
+                        saved.getNote()));
+            }
+
+            return saved;
+        });
     }
 
-    @Transactional
     public void deleteRound(
             UUID recruitmentId,
             UUID roundId,
@@ -958,89 +1061,124 @@ public class RecruitmentService {
             String authorization,
             String userId,
             String userRole) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
-        requireInterviewStatus(recruitment);
+        Recruitment precheck = runInTx(true, () -> recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found")));
+        verifyHrOwnsOpenRecruitment(precheck, actor);
 
-        InterviewRound round = interviewRoundRepository.findById(roundId)
-                .filter(existing -> existing.getRecruitment() != null
-                        && recruitmentId.equals(existing.getRecruitment().getId()))
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+        record DeleteRoundOutcome(
+                List<UUID> deletedScheduleIds,
+                boolean notifyCandidateCancel,
+                UUID candidateUserId,
+                String candidateEmail,
+                String deletedInterviewerEmail,
+                String deletedRoundLabel) {}
 
-        String deletedRoundLabel = "Vòng " + (round.getRoundNo() != null ? round.getRoundNo() : "")
-                + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
-        String deletedInterviewerEmail = round.getInterviewerEmail();
-        boolean hadActiveScheduleOrSlots = false;
-        List<UUID> deletedScheduleIds = new ArrayList<>();
+        DeleteRoundOutcome outcome = runInTx(false, () -> {
+            Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+            requireInterviewStatus(recruitment);
 
-        if (interviewScheduleRepository != null) {
-            var schedules = interviewScheduleRepository.findAllWithDetailsByRoundIds(List.of(roundId));
-            if (!schedules.isEmpty()) {
-                hadActiveScheduleOrSlots = true;
-                for (InterviewSchedule s : schedules) {
-                    if (s.getStatus() == InterviewScheduleStatus.SCHEDULED) {
-                        deletedScheduleIds.add(s.getId());
+            InterviewRound round = interviewRoundRepository.findById(roundId)
+                    .filter(existing -> existing.getRecruitment() != null
+                            && recruitmentId.equals(existing.getRecruitment().getId()))
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+
+            String deletedRoundLabel = "Vòng " + (round.getRoundNo() != null ? round.getRoundNo() : "")
+                    + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
+            String deletedInterviewerEmail = round.getInterviewerEmail();
+            boolean hadActiveScheduleOrSlots = false;
+            List<UUID> deletedScheduleIds = new ArrayList<>();
+
+            if (interviewScheduleRepository != null) {
+                var schedules = interviewScheduleRepository.findAllWithDetailsByRoundIds(List.of(roundId));
+                if (!schedules.isEmpty()) {
+                    hadActiveScheduleOrSlots = true;
+                    for (InterviewSchedule s : schedules) {
+                        if (s.getStatus() == InterviewScheduleStatus.SCHEDULED) {
+                            deletedScheduleIds.add(s.getId());
+                        }
                     }
-                }
-                interviewScheduleRepository.deleteAll(schedules);
-            }
-        }
-
-        if (interviewSlotRepository != null) {
-            var slots = interviewSlotRepository.findByRound_IdOrderByStartAtAsc(roundId);
-            if (!slots.isEmpty()) {
-                hadActiveScheduleOrSlots = true;
-                interviewSlotRepository.deleteAll(slots);
-            }
-        }
-
-        interviewRoundRepository.delete(round);
-        interviewRoundRepository.flush();
-
-        List<InterviewRound> remaining = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
-        for (int i = 0; i < remaining.size(); i++) {
-            InterviewRound r = remaining.get(i);
-            if (r.getRoundNo() == null || r.getRoundNo() != i + 1) {
-                r.setRoundNo(i + 1);
-                interviewRoundRepository.save(r);
-            }
-        }
-
-        UUID candidateUserId = recruitment.getUser_id();
-        String candidateEmail = recruitment.getCandidate_email();
-        boolean notifyCandidateCancel = hadActiveScheduleOrSlots || round.getScheduledAt() != null;
-        runAfterCommit(() -> {
-            if (signalingHandler != null && !deletedScheduleIds.isEmpty()) {
-                for (UUID sid : deletedScheduleIds) {
-                    try {
-                        signalingHandler.closeRoom(sid, "Vòng phỏng vấn đã bị hủy");
-                    } catch (Exception ex) {
-                        log.warn("Không thể đóng phòng phỏng vấn {}: {}", sid, ex.getMessage());
-                    }
+                    interviewScheduleRepository.deleteAll(schedules);
                 }
             }
-            if (notifyCandidateCancel && notificationClient != null && candidateUserId != null) {
-                try {
-                    notificationClient.sendNotification(
-                            candidateUserId,
-                            "CANDIDATE",
-                            "INTERVIEW_SCHEDULED",
-                            "Vòng phỏng vấn đã bị hủy",
-                            "Nhà tuyển dụng đã hủy " + deletedRoundLabel
-                                    + " cùng các khung giờ/lịch phỏng vấn liên quan.",
-                            "/candidate/interviews",
-                            Map.of(
-                                    "kind", "INTERVIEW_ROUND_DELETED",
-                                    "recruitmentId", recruitmentId.toString(),
-                                    "roundId", roundId.toString()),
-                            "round-deleted:" + roundId);
-                } catch (Exception ex) {
-                    log.warn("Không gửi được thông báo hủy vòng phỏng vấn {}: {}", roundId, ex.getMessage());
+
+            if (interviewSlotRepository != null) {
+                var slots = interviewSlotRepository.findByRound_IdOrderByStartAtAsc(roundId);
+                if (!slots.isEmpty()) {
+                    hadActiveScheduleOrSlots = true;
+                    interviewSlotRepository.deleteAll(slots);
                 }
             }
-            if (notifyCandidateCancel && emailNotifier != null) {
-                emailNotifier.sendRoundCancelledEmails(candidateEmail, deletedInterviewerEmail, deletedRoundLabel, roundId);
+
+            interviewRoundRepository.delete(round);
+            interviewRoundRepository.flush();
+
+            List<InterviewRound> remaining = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
+            for (int i = 0; i < remaining.size(); i++) {
+                InterviewRound r = remaining.get(i);
+                if (r.getRoundNo() == null || r.getRoundNo() != i + 1) {
+                    r.setRoundNo(i + 1);
+                    interviewRoundRepository.save(r);
+                }
             }
+
+            boolean notifyCandidateCancel = hadActiveScheduleOrSlots || round.getScheduledAt() != null;
+            return new DeleteRoundOutcome(
+                    deletedScheduleIds,
+                    notifyCandidateCancel,
+                    recruitment.getUser_id(),
+                    recruitment.getCandidate_email(),
+                    deletedInterviewerEmail,
+                    deletedRoundLabel);
         });
+
+        if (signalingHandler != null && !outcome.deletedScheduleIds().isEmpty()) {
+            for (UUID sid : outcome.deletedScheduleIds()) {
+                try {
+                    signalingHandler.closeRoom(sid, "Vòng phỏng vấn đã bị hủy");
+                } catch (Exception ex) {
+                    log.warn("Không thể đóng phòng phỏng vấn {}: {}", sid, ex.getMessage());
+                }
+            }
+        }
+        if (outcome.notifyCandidateCancel()) {
+            runAsync(() -> {
+                if (notificationClient != null && outcome.candidateUserId() != null) {
+                    try {
+                        notificationClient.sendNotification(
+                                outcome.candidateUserId(),
+                                "CANDIDATE",
+                                "INTERVIEW_SCHEDULED",
+                                "Vòng phỏng vấn đã bị hủy",
+                                "Nhà tuyển dụng đã hủy " + outcome.deletedRoundLabel()
+                                        + " cùng các khung giờ/lịch phỏng vấn liên quan.",
+                                "/candidate/interviews",
+                                Map.of(
+                                        "kind", "INTERVIEW_ROUND_DELETED",
+                                        "recruitmentId", recruitmentId.toString(),
+                                        "roundId", roundId.toString()),
+                                "round-deleted:" + roundId);
+                    } catch (Exception ex) {
+                        log.warn("Không gửi được thông báo hủy vòng phỏng vấn {}: {}", roundId, ex.getMessage());
+                    }
+                }
+                if (emailNotifier != null) {
+                    emailNotifier.sendRoundCancelledEmails(
+                            outcome.candidateEmail(),
+                            outcome.deletedInterviewerEmail(),
+                            outcome.deletedRoundLabel(),
+                            roundId);
+                }
+            });
+        }
+    }
+
+    private void verifyHrOwnsOpenRecruitment(Recruitment recruitment, UserPrincipal actor) {
+        if (!"HR".equals(actor.role()) || actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
+        }
+        JobServiceClient.JobDetails job = verifyHrOwnsRecruitmentAndGetJob(recruitment, actor);
+        JobServiceClient.ensureJobNotClosed(job);
     }
 
     @Transactional(readOnly = true)
@@ -1070,22 +1208,6 @@ public class RecruitmentService {
     private Recruitment getOwnedRecruitment(UUID recruitmentId, UUID candidateId) {
         return recruitmentRepository.findForUserById(recruitmentId, candidateId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
-    }
-
-    private Recruitment getHrOwnedRecruitment(
-            UUID recruitmentId,
-            UserPrincipal actor,
-            String authorization,
-            String userId,
-            String userRole) {
-        Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
-        if (!"HR".equals(actor.role()) || actor.companyId() == null) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
-        }
-        JobServiceClient.JobDetails job = verifyHrOwnsRecruitmentAndGetJob(recruitment, actor);
-        JobServiceClient.ensureJobNotClosed(job);
-        return recruitment;
     }
 
     private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor) {

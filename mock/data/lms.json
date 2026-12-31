@@ -26,7 +26,7 @@
       "fullName": "Nguyễn Văn An",
       "role": "STUDENT",
       "program": "Lập trình Java Fullstack Chuyên sâu",
-      "classCode": "RA-JAVA-2026",
+      "classCode": "JV-2026-01",
       "courseName": "Khóa đào tạo Kỹ sư Phần mềm Java",
       "results": [
         {
@@ -56,7 +56,7 @@
         {
           "subjectCode": "GIT-01",
           "subjectName": "Quản trị mã nguồn Git & GitHub",
-          "score": 8,
+          "score": 8.4,
           "attendanceRate": 100,
           "homeworkRate": 95,
           "rpoint": 90
@@ -68,41 +68,41 @@
       "email": "candidate2@rikkeijobs.test",
       "fullName": "Trần Thị Bình",
       "role": "STUDENT",
-      "program": "Lập trình Web Frontend Chuyên nghiệp",
-      "classCode": "RA-FE-2026",
-      "courseName": "Khóa đào tạo Chuyên viên Frontend React",
+      "program": "Phát triển Frontend ReactJS Chuyên nghiệp",
+      "classCode": "FE-2026-01",
+      "courseName": "Khóa đào tạo Kỹ sư Frontend React",
       "results": [
         {
           "subjectCode": "FE-01",
-          "subjectName": "HTML5, CSS3 & Responsive Design",
+          "subjectName": "HTML5, CSS3 & Responsive UI",
           "score": 8.6,
-          "attendanceRate": 96,
+          "attendanceRate": 98,
           "homeworkRate": 95,
           "rpoint": 125
         },
         {
           "subjectCode": "JS-01",
-          "subjectName": "JavaScript ES6+ & Asynchronous Programming",
-          "score": 8,
-          "attendanceRate": 92,
-          "homeworkRate": 88,
-          "rpoint": 100
-        },
-        {
-          "subjectCode": "RC-01",
-          "subjectName": "React 19 & TypeScript",
-          "score": 7.8,
-          "attendanceRate": 95,
-          "homeworkRate": 90,
+          "subjectName": "JavaScript ES6+ & Async",
+          "score": 8.2,
+          "attendanceRate": 96,
+          "homeworkRate": 92,
           "rpoint": 115
         },
         {
-          "subjectCode": "TW-01",
-          "subjectName": "Tailwind CSS & UI Components",
+          "subjectCode": "RC-01",
+          "subjectName": "React 19 & State Management",
           "score": 8.3,
-          "attendanceRate": 100,
+          "attendanceRate": 98,
           "homeworkRate": 94,
-          "rpoint": 105
+          "rpoint": 130
+        },
+        {
+          "subjectCode": "TS-01",
+          "subjectName": "TypeScript cho Frontend",
+          "score": 7.6,
+          "attendanceRate": 92,
+          "homeworkRate": 88,
+          "rpoint": 100
         }
       ]
     },
@@ -111,9 +111,9 @@
       "email": "candidate3@rikkeijobs.test",
       "fullName": "Lê Hoàng Cường",
       "role": "STUDENT",
-      "program": "Đào tạo Kỹ sư Phần mềm Toàn diện",
-      "classCode": "RA-FS-2026",
-      "courseName": "Khóa đào tạo Kỹ sư Phần mềm Fullstack",
+      "program": "Kỹ sư Phần mềm Fullstack (Java + React)",
+      "classCode": "FS-2026-01",
+      "courseName": "Khóa đào tạo Fullstack Enterprise",
       "results": [
         {
           "subjectCode": "JV-01",
@@ -121,31 +121,31 @@
           "score": 9.2,
           "attendanceRate": 100,
           "homeworkRate": 98,
-          "rpoint": 180
+          "rpoint": 170
         },
         {
           "subjectCode": "SB-01",
-          "subjectName": "Spring Boot & Cloud Native",
+          "subjectName": "Spring Boot RESTful Microservices",
           "score": 8.9,
-          "attendanceRate": 98,
+          "attendanceRate": 100,
           "homeworkRate": 95,
-          "rpoint": 160
+          "rpoint": 155
         },
         {
           "subjectCode": "RC-01",
           "subjectName": "React 19 & State Management",
           "score": 8.5,
-          "attendanceRate": 96,
-          "homeworkRate": 92,
-          "rpoint": 130
-        },
-        {
-          "subjectCode": "DK-01",
-          "subjectName": "Docker & Kafka Message Queue",
-          "score": 8.7,
-          "attendanceRate": 97,
+          "attendanceRate": 98,
           "homeworkRate": 94,
           "rpoint": 140
+        },
+        {
+          "subjectCode": "DB-01",
+          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
+          "score": 8.6,
+          "attendanceRate": 98,
+          "homeworkRate": 94,
+          "rpoint": 135
         }
       ]
     },
@@ -154,41 +154,41 @@
       "email": "candidate4@rikkeijobs.test",
       "fullName": "Phạm Thu Dung",
       "role": "STUDENT",
-      "program": "Kỹ sư Dữ liệu & AI Khởi tạo",
-      "classCode": "RA-AI-2026",
-      "courseName": "Khóa đào tạo Kỹ sư Trí tuệ Nhân tạo & Data",
+      "program": "Lập trình Java Backend Nền tảng",
+      "classCode": "JV-2026-01",
+      "courseName": "Khóa đào tạo Kỹ sư Phần mềm Java",
       "results": [
         {
-          "subjectCode": "PY-01",
-          "subjectName": "Python & Data Analysis Fundamentals",
-          "score": 9.8,
-          "attendanceRate": 94,
-          "homeworkRate": 96,
-          "rpoint": 167
+          "subjectCode": "JV-01",
+          "subjectName": "Java Core & OOP",
+          "score": 6.5,
+          "attendanceRate": 86,
+          "homeworkRate": 80,
+          "rpoint": 75
         },
         {
-          "subjectCode": "ML-01",
-          "subjectName": "Machine Learning & Deep Learning",
-          "score": 9.2,
-          "attendanceRate": 97,
-          "homeworkRate": 85,
-          "rpoint": 138
+          "subjectCode": "SB-01",
+          "subjectName": "Spring Boot RESTful Microservices",
+          "score": 5.2,
+          "attendanceRate": 80,
+          "homeworkRate": 72,
+          "rpoint": 55
         },
         {
-          "subjectCode": "AI-01",
-          "subjectName": "RAG & LLM Application Development",
-          "score": 9.8,
-          "attendanceRate": 100,
-          "homeworkRate": 90,
-          "rpoint": 147
+          "subjectCode": "DB-01",
+          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
+          "score": 5.5,
+          "attendanceRate": 82,
+          "homeworkRate": 75,
+          "rpoint": 60
         },
         {
-          "subjectCode": "ML-02",
-          "subjectName": "Data Pipeline & MLOps Architecture",
-          "score": 9.1,
-          "attendanceRate": 92,
-          "homeworkRate": 95,
-          "rpoint": 157
+          "subjectCode": "DK-01",
+          "subjectName": "Docker & Container Cơ bản",
+          "score": 3.8,
+          "attendanceRate": 75,
+          "homeworkRate": 65,
+          "rpoint": 40
         }
       ]
     },
@@ -197,41 +197,41 @@
       "email": "candidate5@rikkeijobs.test",
       "fullName": "Vũ Đức Giang",
       "role": "STUDENT",
-      "program": "Lập trình Di động Đa nền tảng",
-      "classCode": "RA-MOB-2026",
-      "courseName": "Khóa đào tạo Lập trình Di động Flutter & React Native",
+      "program": "Phát triển Frontend & Analytics Dashboard",
+      "classCode": "FE-2026-01",
+      "courseName": "Khóa đào tạo Kỹ sư Frontend React",
       "results": [
         {
-          "subjectCode": "FL-01",
-          "subjectName": "Dart & Flutter Architecture",
-          "score": 8.3,
-          "attendanceRate": 99,
-          "homeworkRate": 89,
+          "subjectCode": "RC-01",
+          "subjectName": "React 19 & State Management",
+          "score": 8.6,
+          "attendanceRate": 98,
+          "homeworkRate": 96,
+          "rpoint": 140
+        },
+        {
+          "subjectCode": "TS-01",
+          "subjectName": "TypeScript cho Frontend",
+          "score": 8.2,
+          "attendanceRate": 96,
+          "homeworkRate": 92,
+          "rpoint": 120
+        },
+        {
+          "subjectCode": "JS-01",
+          "subjectName": "JavaScript ES6+ & Async",
+          "score": 8.4,
+          "attendanceRate": 96,
+          "homeworkRate": 92,
           "rpoint": 125
         },
         {
-          "subjectCode": "RN-01",
-          "subjectName": "React Native & Expo Ecosystem",
-          "score": 9,
-          "attendanceRate": 91,
-          "homeworkRate": 94,
-          "rpoint": 155
-        },
-        {
-          "subjectCode": "MOB-01",
-          "subjectName": "Mobile UI/UX & State Management",
-          "score": 8.2,
-          "attendanceRate": 94,
-          "homeworkRate": 99,
-          "rpoint": 143
-        },
-        {
-          "subjectCode": "MOB-02",
-          "subjectName": "REST API & Offline SQLite Storage",
-          "score": 8.9,
-          "attendanceRate": 97,
-          "homeworkRate": 88,
-          "rpoint": 134
+          "subjectCode": "FE-01",
+          "subjectName": "HTML5, CSS3 & Responsive UI",
+          "score": 8.5,
+          "attendanceRate": 98,
+          "homeworkRate": 95,
+          "rpoint": 130
         }
       ]
     },
@@ -240,41 +240,41 @@
       "email": "candidate6@rikkeijobs.test",
       "fullName": "Đỗ Thị Hương",
       "role": "STUDENT",
-      "program": "Kiểm thử Phần mềm & Tự động hóa QA/QC",
-      "classCode": "RA-QA-2026",
-      "courseName": "Khóa đào tạo Chuyên viên Kiểm thử Tự động",
+      "program": "Kỹ sư Phần mềm Fullstack (Java + React)",
+      "classCode": "FE-2026-02",
+      "courseName": "Khóa đào tạo Fullstack Enterprise",
       "results": [
         {
-          "subjectCode": "QA-01",
-          "subjectName": "Software Testing Fundamentals",
-          "score": 8.8,
-          "attendanceRate": 93,
-          "homeworkRate": 98,
-          "rpoint": 152
+          "subjectCode": "JV-01",
+          "subjectName": "Java Core & OOP",
+          "score": 7.8,
+          "attendanceRate": 94,
+          "homeworkRate": 90,
+          "rpoint": 105
         },
         {
-          "subjectCode": "QA-02",
-          "subjectName": "Selenium & Playwright Automation",
-          "score": 9.5,
-          "attendanceRate": 96,
-          "homeworkRate": 87,
-          "rpoint": 143
+          "subjectCode": "SB-01",
+          "subjectName": "Spring Boot RESTful Microservices",
+          "score": 7.5,
+          "attendanceRate": 92,
+          "homeworkRate": 88,
+          "rpoint": 98
         },
         {
-          "subjectCode": "QA-03",
-          "subjectName": "API Testing with Postman & RestAssured",
-          "score": 8.7,
-          "attendanceRate": 99,
+          "subjectCode": "RC-01",
+          "subjectName": "React 19 & State Management",
+          "score": 8.1,
+          "attendanceRate": 95,
           "homeworkRate": 92,
-          "rpoint": 151
+          "rpoint": 115
         },
         {
-          "subjectCode": "QA-04",
-          "subjectName": "Performance Testing with JMeter",
-          "score": 9.4,
-          "attendanceRate": 91,
-          "homeworkRate": 97,
-          "rpoint": 161
+          "subjectCode": "GIT-01",
+          "subjectName": "Quản trị mã nguồn Git & GitHub",
+          "score": 8.2,
+          "attendanceRate": 98,
+          "homeworkRate": 94,
+          "rpoint": 100
         }
       ]
     },
@@ -283,41 +283,33 @@
       "email": "candidate7@rikkeijobs.test",
       "fullName": "Hoàng Văn Hải",
       "role": "STUDENT",
-      "program": "Kỹ sư Điện toán Đám mây & DevOps",
-      "classCode": "RA-CLOUD-2026",
-      "courseName": "Khóa đào tạo Kỹ sư DevOps & Cloud AWS",
+      "program": "Lập trình Java Backend Nền tảng",
+      "classCode": "JV-2026-02",
+      "courseName": "Khóa đào tạo Kỹ sư Phần mềm Java",
       "results": [
         {
-          "subjectCode": "LX-01",
-          "subjectName": "Linux System Administration",
-          "score": 9.3,
-          "attendanceRate": 98,
-          "homeworkRate": 91,
-          "rpoint": 160
+          "subjectCode": "JV-01",
+          "subjectName": "Java Core & OOP",
+          "score": 7.4,
+          "attendanceRate": 92,
+          "homeworkRate": 88,
+          "rpoint": 95
         },
         {
-          "subjectCode": "K8S-01",
-          "subjectName": "Docker & Kubernetes Orchestration",
-          "score": 9.8,
+          "subjectCode": "SB-01",
+          "subjectName": "Spring Boot RESTful Microservices",
+          "score": 7.0,
           "attendanceRate": 90,
-          "homeworkRate": 96,
-          "rpoint": 167
+          "homeworkRate": 84,
+          "rpoint": 85
         },
         {
-          "subjectCode": "AWS-01",
-          "subjectName": "AWS Cloud Infrastructure & Terraform",
-          "score": 9.2,
-          "attendanceRate": 93,
-          "homeworkRate": 85,
-          "rpoint": 138
-        },
-        {
-          "subjectCode": "CICD-01",
-          "subjectName": "CI/CD Pipeline with GitHub Actions",
-          "score": 9.8,
-          "attendanceRate": 96,
-          "homeworkRate": 90,
-          "rpoint": 147
+          "subjectCode": "DB-01",
+          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
+          "score": 7.2,
+          "attendanceRate": 90,
+          "homeworkRate": 86,
+          "rpoint": 88
         }
       ]
     },
@@ -326,41 +318,33 @@
       "email": "candidate8@rikkeijobs.test",
       "fullName": "Bùi Thị Khánh",
       "role": "STUDENT",
-      "program": "Lập trình Golang & Microservices Hiệu năng cao",
-      "classCode": "RA-GO-2026",
-      "courseName": "Khóa đào tạo Golang Backend Developer",
+      "program": "Kiểm thử Phần mềm QA Automation",
+      "classCode": "QA-2026-01",
+      "courseName": "Khóa đào tạo QA Automation Engineer",
       "results": [
         {
-          "subjectCode": "GO-01",
-          "subjectName": "Golang Core & Concurrency Patterns",
+          "subjectCode": "QA-01",
+          "subjectName": "Manual Testing & Test Design",
           "score": 7.6,
-          "attendanceRate": 92,
-          "homeworkRate": 100,
-          "rpoint": 134
-        },
-        {
-          "subjectCode": "GO-02",
-          "subjectName": "Gin / Echo REST APIs & GORM",
-          "score": 8.3,
-          "attendanceRate": 95,
-          "homeworkRate": 89,
-          "rpoint": 125
-        },
-        {
-          "subjectCode": "DB-02",
-          "subjectName": "PostgreSQL & Redis Caching High Load",
-          "score": 7.5,
-          "attendanceRate": 98,
-          "homeworkRate": 94,
-          "rpoint": 133
-        },
-        {
-          "subjectCode": "GRPC-01",
-          "subjectName": "Microservices Architecture with gRPC",
-          "score": 8.2,
           "attendanceRate": 90,
-          "homeworkRate": 99,
-          "rpoint": 143
+          "homeworkRate": 86,
+          "rpoint": 92
+        },
+        {
+          "subjectCode": "QA-02",
+          "subjectName": "Automation Testing với Selenium",
+          "score": 6.8,
+          "attendanceRate": 85,
+          "homeworkRate": 80,
+          "rpoint": 78
+        },
+        {
+          "subjectCode": "DB-01",
+          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
+          "score": 6.5,
+          "attendanceRate": 86,
+          "homeworkRate": 78,
+          "rpoint": 70
         }
       ]
     },
@@ -370,40 +354,40 @@
       "fullName": "Đặng Quốc Khánh",
       "role": "STUDENT",
       "program": "Lập trình Java Fullstack Chuyên sâu",
-      "classCode": "RA-JAVA-2026",
+      "classCode": "JV-2026-02",
       "courseName": "Khóa đào tạo Kỹ sư Phần mềm Java",
       "results": [
         {
           "subjectCode": "JV-01",
           "subjectName": "Java Core & OOP",
-          "score": 9.6,
-          "attendanceRate": 97,
-          "homeworkRate": 93,
-          "rpoint": 164
-        },
-        {
-          "subjectCode": "DB-01",
-          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
-          "score": 8.8,
-          "attendanceRate": 100,
-          "homeworkRate": 98,
-          "rpoint": 152
+          "score": 8.4,
+          "attendanceRate": 96,
+          "homeworkRate": 94,
+          "rpoint": 132
         },
         {
           "subjectCode": "SB-01",
           "subjectName": "Spring Boot RESTful Microservices",
-          "score": 9.5,
-          "attendanceRate": 92,
-          "homeworkRate": 87,
-          "rpoint": 143
+          "score": 8.0,
+          "attendanceRate": 95,
+          "homeworkRate": 92,
+          "rpoint": 120
+        },
+        {
+          "subjectCode": "DB-01",
+          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
+          "score": 7.8,
+          "attendanceRate": 94,
+          "homeworkRate": 90,
+          "rpoint": 110
         },
         {
           "subjectCode": "GIT-01",
-          "subjectName": "Quản trị mã nguồn Git & Docker",
-          "score": 8.7,
-          "attendanceRate": 95,
+          "subjectName": "Quản trị mã nguồn Git & GitHub",
+          "score": 8.1,
+          "attendanceRate": 96,
           "homeworkRate": 92,
-          "rpoint": 151
+          "rpoint": 102
         }
       ]
     },
@@ -412,41 +396,25 @@
       "email": "candidate10@rikkeijobs.test",
       "fullName": "Ngô Mai Linh",
       "role": "STUDENT",
-      "program": "Lập trình Web Frontend Chuyên nghiệp",
-      "classCode": "RA-FE-2026",
-      "courseName": "Khóa đào tạo Chuyên viên Frontend React",
+      "program": "Phân tích Dữ liệu Data Analytics",
+      "classCode": "DA-2026-01",
+      "courseName": "Khóa đào tạo Data Analytics",
       "results": [
         {
-          "subjectCode": "FE-01",
-          "subjectName": "HTML5, CSS3 & Responsive Design",
-          "score": 9.8,
-          "attendanceRate": 91,
-          "homeworkRate": 86,
-          "rpoint": 147
+          "subjectCode": "PY-01",
+          "subjectName": "Python cho Phân tích Dữ liệu",
+          "score": 6.2,
+          "attendanceRate": 80,
+          "homeworkRate": 74,
+          "rpoint": 65
         },
         {
-          "subjectCode": "JS-01",
-          "subjectName": "JavaScript ES6+ & Asynchronous",
-          "score": 9.3,
-          "attendanceRate": 94,
-          "homeworkRate": 91,
-          "rpoint": 160
-        },
-        {
-          "subjectCode": "RC-01",
-          "subjectName": "React 19 & TypeScript",
-          "score": 9.8,
-          "attendanceRate": 97,
-          "homeworkRate": 96,
-          "rpoint": 167
-        },
-        {
-          "subjectCode": "TW-01",
-          "subjectName": "Tailwind CSS & UI Components",
-          "score": 9.2,
-          "attendanceRate": 100,
-          "homeworkRate": 85,
-          "rpoint": 138
+          "subjectCode": "DB-01",
+          "subjectName": "Cơ sở dữ liệu SQL & PostgreSQL",
+          "score": 6.4,
+          "attendanceRate": 82,
+          "homeworkRate": 76,
+          "rpoint": 68
         }
       ]
     },
@@ -1788,18 +1756,62 @@
     {
       "id": "enr-001",
       "studentId": "std-001",
-      "courseId": "CRS-04",
-      "status": "IN_PROGRESS",
-      "progress": 45,
-      "enrolledAt": "2026-10-15T08:00:00Z"
+      "courseId": "CRS-01",
+      "status": "COMPLETED",
+      "progress": 100,
+      "enrolledAt": "2026-10-10T08:00:00Z",
+      "completedAt": "2026-11-25T17:00:00Z"
     },
     {
       "id": "enr-002",
       "studentId": "std-002",
+      "courseId": "CRS-02",
+      "status": "COMPLETED",
+      "progress": 100,
+      "enrolledAt": "2026-10-12T08:00:00Z",
+      "completedAt": "2026-11-28T17:00:00Z"
+    },
+    {
+      "id": "enr-003",
+      "studentId": "std-003",
+      "courseId": "CRS-01",
+      "status": "COMPLETED",
+      "progress": 100,
+      "enrolledAt": "2026-10-05T08:00:00Z",
+      "completedAt": "2026-11-18T17:00:00Z"
+    },
+    {
+      "id": "enr-004",
+      "studentId": "std-003",
+      "courseId": "CRS-04",
+      "status": "COMPLETED",
+      "progress": 100,
+      "enrolledAt": "2026-10-20T08:00:00Z",
+      "completedAt": "2026-12-05T17:00:00Z"
+    },
+    {
+      "id": "enr-005",
+      "studentId": "std-004",
+      "courseId": "CRS-04",
+      "status": "IN_PROGRESS",
+      "progress": 50,
+      "enrolledAt": "2026-12-10T08:00:00Z"
+    },
+    {
+      "id": "enr-006",
+      "studentId": "std-004",
+      "courseId": "CRS-01",
+      "status": "ENROLLED",
+      "progress": 0,
+      "enrolledAt": "2026-12-22T08:00:00Z"
+    },
+    {
+      "id": "enr-007",
+      "studentId": "std-006",
       "courseId": "CRS-03",
       "status": "IN_PROGRESS",
-      "progress": 30,
-      "enrolledAt": "2026-10-20T08:00:00Z"
+      "progress": 65,
+      "enrolledAt": "2026-12-16T08:00:00Z"
     }
   ]
 }

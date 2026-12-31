@@ -127,6 +127,47 @@ public interface RecruitmentRepository
         return findAll(spec, unsorted);
     }
 
+    default Page<Recruitment> findForHrByStatuses(
+            UUID companyId,
+            UUID jobId,
+            Collection<UUID> excludedJobIds,
+            Collection<RecruitmentStatus> statuses,
+            Pageable pageable) {
+        if (statuses == null || statuses.isEmpty()) {
+            return findForHr(companyId, jobId, excludedJobIds, null, pageable);
+        }
+        if (statuses.size() == 1) {
+            return findForHr(companyId, jobId, excludedJobIds, statuses.iterator().next(), pageable);
+        }
+        Specification<Recruitment> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (companyId != null) {
+                predicates.add(cb.equal(root.get("company_id"), companyId));
+            }
+            if (jobId != null) {
+                predicates.add(cb.equal(root.get("job_id"), jobId));
+            }
+            if (excludedJobIds != null && !excludedJobIds.isEmpty()) {
+                predicates.add(cb.not(root.get("job_id").in(excludedJobIds)));
+            }
+            predicates.add(root.get("status").in(statuses));
+            if (query != null && query.getResultType() != Long.class && query.getResultType() != long.class
+                    && pageable != null && pageable.getSort().isSorted()) {
+                List<Order> orders = new ArrayList<>();
+                for (Sort.Order sortOrder : pageable.getSort()) {
+                    var expr = root.get(sortOrder.getProperty());
+                    orders.add(sortOrder.isAscending() ? cb.asc(expr) : cb.desc(expr));
+                }
+                query.orderBy(orders);
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        Pageable unsorted = pageable != null && pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())
+                : Pageable.unpaged();
+        return findAll(spec, unsorted);
+    }
+
     default Page<Recruitment> findForStaff(
             UUID companyId,
             UUID jobId,
@@ -310,4 +351,9 @@ public interface RecruitmentRepository
 
     @Query("select r from Recruitment r where r.job_id = :jobId order by r.created_at desc")
     List<Recruitment> findByJobIdOrderByCreatedAtDesc(@Param("jobId") UUID jobId);
+
+    @Query("select r from Recruitment r where r.job_id = :jobId and r.status = :status order by r.created_at desc")
+    List<Recruitment> findByJobIdAndStatusOrderByCreatedAtDesc(
+            @Param("jobId") UUID jobId,
+            @Param("status") RecruitmentStatus status);
 }

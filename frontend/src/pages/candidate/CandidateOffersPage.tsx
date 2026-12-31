@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -59,12 +59,62 @@ function formatCountdown(msRemaining: number): string {
   return `Còn ${parts.join(" ")}`;
 }
 
+function OfferCountdownBadge({
+  deadline,
+  onExpired,
+}: {
+  deadline: string;
+  onExpired: () => void;
+}) {
+  const deadlineMs = useMemo(() => new Date(deadline).getTime(), [deadline]);
+  const [remainingMs, setRemainingMs] = useState(() => deadlineMs - Date.now());
+  const notifiedExpiredRef = useRef(false);
+
+  useEffect(() => {
+    notifiedExpiredRef.current = false;
+    const update = () => {
+      const next = deadlineMs - Date.now();
+      setRemainingMs(next);
+      if (next <= 0) {
+        if (!notifiedExpiredRef.current) {
+          notifiedExpiredRef.current = true;
+          onExpired();
+        }
+        return true;
+      }
+      return false;
+    };
+    if (update()) return;
+    const timer = window.setInterval(() => {
+      if (update()) {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deadlineMs, onExpired]);
+
+  const expired = remainingMs <= 0;
+  return (
+    <div
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+        expired
+          ? "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-500/30"
+          : "bg-primary-light text-primary border-primary-border"
+      }`}
+    >
+      <Clock className="h-3.5 w-3.5" />
+      <span>{formatCountdown(remainingMs)}</span>
+    </div>
+  );
+}
+
 export function CandidateOffersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const handleOfferExpired = useCallback(() => setNowMs(Date.now()), []);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | OfferStatus>("ALL");
   const [sortBy, setSortBy] = useState<"newest" | "salary_desc" | "deadline_asc">("newest");
@@ -74,7 +124,7 @@ export function CandidateOffersPage() {
   const [declineError, setDeclineError] = useState("");
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -85,9 +135,21 @@ export function CandidateOffersPage() {
 
   const acceptMutation = useMutation({
     mutationFn: (offerId: string) => offersApi.acceptOffer(offerId),
-    onSuccess: () => {
+    onSuccess: (res) => {
       toast.success("Chúc mừng! Bạn đã chấp nhận Offer. Kinh nghiệm mới đã được ghi nhận vào hồ sơ của bạn.");
       setAcceptTarget(null);
+      if (res?.data) {
+        queryClient.setQueryData(
+          candidateKeys.offers.list(user?.id),
+          (prev: { data?: OfferItem[] } | undefined) => {
+            if (!prev?.data) return prev;
+            return {
+              ...prev,
+              data: prev.data.map((item) => (item.id === res.data.id ? res.data : item)),
+            };
+          }
+        );
+      }
       queryClient.invalidateQueries({ queryKey: candidateKeys.offers.all() });
       queryClient.invalidateQueries({ queryKey: candidateKeys.profile.all() });
       queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
@@ -103,11 +165,23 @@ export function CandidateOffersPage() {
   const declineMutation = useMutation({
     mutationFn: ({ offerId, reason }: { offerId: string; reason: string }) =>
       offersApi.declineOffer(offerId, reason),
-    onSuccess: () => {
+    onSuccess: (res) => {
       toast.success("Bạn đã từ chối Offer và gửi phản hồi tới nhà tuyển dụng.");
       setDeclineTarget(null);
       setDeclineReason("");
       setDeclineError("");
+      if (res?.data) {
+        queryClient.setQueryData(
+          candidateKeys.offers.list(user?.id),
+          (prev: { data?: OfferItem[] } | undefined) => {
+            if (!prev?.data) return prev;
+            return {
+              ...prev,
+              data: prev.data.map((item) => (item.id === res.data.id ? res.data : item)),
+            };
+          }
+        );
+      }
       queryClient.invalidateQueries({ queryKey: candidateKeys.offers.all() });
       queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
       queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.all() });
@@ -279,16 +353,10 @@ export function CandidateOffersPage() {
 
                     {/* Đếm ngược hạn trả lời */}
                     {offer.status === "SENT" && !isJobClosed && (
-                      <div
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                          isExpiredNow
-                            ? "bg-amber-50 text-amber-800 border-amber-200"
-                            : "bg-primary-light text-primary border-primary-border"
-                        }`}
-                      >
-                        <Clock className="h-3.5 w-3.5" />
-                        <span>{formatCountdown(remainingMs)}</span>
-                      </div>
+                      <OfferCountdownBadge
+                        deadline={offer.responseDeadline}
+                        onExpired={handleOfferExpired}
+                      />
                     )}
                   </div>
                 </CardHeader>

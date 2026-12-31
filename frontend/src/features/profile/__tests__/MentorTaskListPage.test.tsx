@@ -31,6 +31,12 @@ function renderPage() {
   );
 }
 
+function getFutureDateInput(daysAhead = 30): string {
+  const future = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`;
+}
+
 const SAMPLE_RESPONSE: MentorEvaluationTasksResponse = {
   batches: [
     { batchId: "1212", batchName: "Đợt 1212" },
@@ -51,7 +57,7 @@ const SAMPLE_RESPONSE: MentorEvaluationTasksResponse = {
       batchOrRoundName: "Đợt 1212",
       topicOrPosition: "Backend",
       interviewRoundId: null,
-      deadline: "2027-01-09",
+      deadline: getFutureDateInput(14),
       status: "PENDING",
       periodLabel: null,
       averageScore: null,
@@ -70,7 +76,7 @@ const SAMPLE_RESPONSE: MentorEvaluationTasksResponse = {
       batchOrRoundName: "Đợt 1213",
       topicOrPosition: "Frontend",
       interviewRoundId: null,
-      deadline: "2027-02-01",
+      deadline: getFutureDateInput(30),
       status: "SUBMITTED",
       periodLabel: "Cuối kỳ",
       averageScore: 90,

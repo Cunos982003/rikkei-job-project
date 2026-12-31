@@ -19,13 +19,19 @@ function makeClient() {
   });
 }
 
+function getFutureDateInput(daysAhead = 30): string {
+  const future = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`;
+}
+
 const baseDraft = {
   title: "Thực tập React Nội bộ",
   position: "Frontend Intern",
   level: "INTERN" as const,
   quantity: 2,
   workMode: "ONSITE" as const,
-  deadline: "2026-12-31",
+  deadline: getFutureDateInput(30),
   skills: [{ skillId: "REACT", skillName: "React", required: true, minScore: 60 }],
 };
 
@@ -736,7 +742,7 @@ describe("Bilateral Private JD Handshake Pages", () => {
         quantity: 2,
         city: "Hà Nội",
         workMode: "ONSITE",
-        deadline: "2027-02-01",
+        deadline: getFutureDateInput(45),
         skills: [{ skillId: "REACT", skillCode: "REACT", skillName: "React", required: true, minScore: 65 }],
       },
       candidates: [{ userId: "cand-1", candidateName: "Nguyễn Văn An", candidateEmail: "an@rikkei.test" }],

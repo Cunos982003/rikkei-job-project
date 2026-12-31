@@ -209,6 +209,13 @@ export const recruitmentApi = {
   },
 
   /**
+   * Lấy danh sách vòng phỏng vấn nhẹ (không gọi AI match score)
+   */
+  listRounds: (id: string): Promise<ApiResponse<InterviewRoundSummary[]>> => {
+    return api.get<InterviewRoundSummary[]>(`/applications/${id}/rounds`);
+  },
+
+  /**
    * Tạo vòng phỏng vấn mới (chỉ HR khi đang INTERVIEW)
    */
   createRound: (id: string, data: CreateInterviewRoundRequest): Promise<ApiResponse<InterviewRoundSummary>> => {
@@ -239,9 +246,22 @@ export const recruitmentApi = {
   listForHr: (params?: {
     jobId?: string;
     status?: RecruitmentStatus;
+    statuses?: RecruitmentStatus[];
     page?: number;
+    size?: number;
   }): Promise<ApiResponse<SpringPage<RecruitmentStaffSummary>>> => {
-    return api.get<SpringPage<RecruitmentStaffSummary>>("/hr/applications", { params });
+    const queryParams = params
+      ? {
+          jobId: params.jobId,
+          status: params.status,
+          statuses: params.statuses?.length ? params.statuses.join(",") : undefined,
+          page: params.page,
+          size: params.size,
+        }
+      : undefined;
+    return api.get<SpringPage<RecruitmentStaffSummary>>("/hr/applications", {
+      params: queryParams,
+    });
   },
 
   /**
