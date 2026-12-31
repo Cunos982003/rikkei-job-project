@@ -216,18 +216,18 @@ async function runTests() {
   assert(res19Verify.statusCode === 200 && res19Verify.body.lmsUserId === 'std-004' && res19Verify.body.email === 'candidate4@rikkeijobs.test',
     '19. Xác thực vé SSO động qua /lms/sso/verify chính xác cho std-004 (Phạm Thu Dung)');
 
-  // TEST 20: Đăng nhập SSO qua /api/v1/auth/sso cho sinh viên std-020 (Hà Thị Trang)
+  // TEST 20: Đăng nhập SSO qua /api/v1/auth/sso cho sinh viên std-010 (Ngô Mai Linh)
   const res20Ticket = await simulateRequest({
     method: 'POST',
     url: '/lms/sso/tickets',
     headers: { 'x-service-key': TEST_SERVICE_KEY }
-  }, { lmsUserId: 'std-020' });
+  }, { lmsUserId: 'std-010' });
   const res20Login = await simulateRequest({
     method: 'POST',
     url: '/api/v1/auth/sso'
   }, { ticket: res20Ticket.body.ticket });
-  assert(res20Login.statusCode === 200 && res20Login.body.user.email === 'candidate20@rikkeijobs.test',
-    '20. Đăng nhập SSO tự động qua /api/v1/auth/sso thành công cho std-020 (Hà Thị Trang)');
+  assert(res20Login.statusCode === 200 && res20Login.body.user.email === 'candidate10@rikkeijobs.test',
+    '20. Đăng nhập SSO tự động qua /api/v1/auth/sso thành công cho std-010 (Ngô Mai Linh)');
 
   // TEST 21: Kiểm tra Giao diện LMS Portal chứa cả Quick Select và Tab Đăng Nhập Email/Password
   const res21 = await simulateRequest({ method: 'GET', url: '/lms/portal' });
@@ -237,7 +237,7 @@ async function runTests() {
     htmlContent.includes('tabBtnEmail') &&
     htmlContent.includes('seedAccountsList') &&
     htmlContent.includes('studentSelectDropdown'),
-    '21. Giao diện LMS Portal hiển thị đầy đủ Tab Đăng Nhập Email, Datalist Seed và Dropdown 40 sinh viên'
+    '21. Giao diện LMS Portal hiển thị đầy đủ Tab Đăng Nhập Email, Datalist Seed và Dropdown 10 sinh viên'
   );
 
   // TEST 22 [UT-07]: Gửi offer khi vòng phỏng vấn cuối chưa PASS -> 409

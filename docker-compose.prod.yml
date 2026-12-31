@@ -860,7 +860,6 @@ services:
       - --listening-port=${TURN_PORT:-3478}
       - --min-port=${TURN_MIN_PORT:-49152}
       - --max-port=${TURN_MAX_PORT:-49252}
-      - --no-loopback-peers
       - --no-multicast-peers
       - --denied-peer-ip=127.0.0.0-127.255.255.255
       - --denied-peer-ip=0.0.0.0-0.255.255.255
