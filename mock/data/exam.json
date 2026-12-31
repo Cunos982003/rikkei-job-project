@@ -1,18 +1,160 @@
 {
   "std-001": [
-    { "examCode": "EXAM-JV-2026", "subjectCode": "JV-01", "score": 88.0, "takenAt": "2026-09-20T09:00:00Z" },
-    { "examCode": "EXAM-DB-2026", "subjectCode": "DB-01", "score": 82.0, "takenAt": "2026-09-25T09:00:00Z" },
-    { "examCode": "EXAM-SB-2026", "subjectCode": "SB-01", "score": 85.0, "takenAt": "2026-10-05T09:00:00Z" }
+    {
+      "examCode": "EXAM-JV-2026",
+      "subjectCode": "JV-01",
+      "score": 88.0,
+      "takenAt": "2026-09-20T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-DB-2026",
+      "subjectCode": "DB-01",
+      "score": 82.0,
+      "takenAt": "2026-09-25T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-SB-2026",
+      "subjectCode": "SB-01",
+      "score": 85.0,
+      "takenAt": "2026-10-05T09:00:00Z"
+    }
   ],
   "std-002": [
-    { "examCode": "EXAM-FE-2026", "subjectCode": "FE-01", "score": 85.0, "takenAt": "2026-09-22T09:00:00Z" },
-    { "examCode": "EXAM-JS-2026", "subjectCode": "JS-01", "score": 80.0, "takenAt": "2026-09-28T09:00:00Z" },
-    { "examCode": "EXAM-RC-2026", "subjectCode": "RC-01", "score": 78.0, "takenAt": "2026-10-08T09:00:00Z" }
+    {
+      "examCode": "EXAM-FE-2026",
+      "subjectCode": "FE-01",
+      "score": 84.0,
+      "takenAt": "2026-09-22T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-JS-2026",
+      "subjectCode": "JS-01",
+      "score": 82.0,
+      "takenAt": "2026-09-28T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-RC-2026",
+      "subjectCode": "RC-01",
+      "score": 83.0,
+      "takenAt": "2026-10-08T09:00:00Z"
+    }
   ],
   "std-003": [
-    { "examCode": "EXAM-JV-2026", "subjectCode": "JV-01", "score": 92.0, "takenAt": "2026-09-20T09:00:00Z" },
-    { "examCode": "EXAM-SB-2026", "subjectCode": "SB-01", "score": 89.0, "takenAt": "2026-10-05T09:00:00Z" },
-    { "examCode": "EXAM-RC-2026", "subjectCode": "RC-01", "score": 86.0, "takenAt": "2026-10-08T09:00:00Z" }
+    {
+      "examCode": "EXAM-JV-2026",
+      "subjectCode": "JV-01",
+      "score": 92.0,
+      "takenAt": "2026-09-20T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-SB-2026",
+      "subjectCode": "SB-01",
+      "score": 89.0,
+      "takenAt": "2026-10-05T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-RC-2026",
+      "subjectCode": "RC-01",
+      "score": 85.0,
+      "takenAt": "2026-10-08T09:00:00Z"
+    }
+  ],
+  "std-004": [
+    {
+      "examCode": "EXAM-JV-2026",
+      "subjectCode": "JV-01",
+      "score": 65.0,
+      "takenAt": "2026-09-20T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-SB-2026",
+      "subjectCode": "SB-01",
+      "score": 52.0,
+      "takenAt": "2026-10-05T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-DB-2026",
+      "subjectCode": "DB-01",
+      "score": 55.0,
+      "takenAt": "2026-09-25T09:00:00Z"
+    }
+  ],
+  "std-005": [
+    {
+      "examCode": "EXAM-RC-2026",
+      "subjectCode": "RC-01",
+      "score": 86.0,
+      "takenAt": "2026-10-08T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-TS-2026",
+      "subjectCode": "TS-01",
+      "score": 82.0,
+      "takenAt": "2026-10-12T09:00:00Z"
+    }
+  ],
+  "std-006": [
+    {
+      "examCode": "EXAM-JV-2026",
+      "subjectCode": "JV-01",
+      "score": 78.0,
+      "takenAt": "2026-11-10T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-RC-2026",
+      "subjectCode": "RC-01",
+      "score": 81.0,
+      "takenAt": "2026-11-14T09:00:00Z"
+    }
+  ],
+  "std-007": [
+    {
+      "examCode": "EXAM-JV-2026",
+      "subjectCode": "JV-01",
+      "score": 74.0,
+      "takenAt": "2026-11-12T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-DB-2026",
+      "subjectCode": "DB-01",
+      "score": 72.0,
+      "takenAt": "2026-11-18T09:00:00Z"
+    }
+  ],
+  "std-008": [
+    {
+      "examCode": "EXAM-QA-2026",
+      "subjectCode": "QA-01",
+      "score": 76.0,
+      "takenAt": "2026-11-15T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-DB-2026",
+      "subjectCode": "DB-01",
+      "score": 65.0,
+      "takenAt": "2026-11-18T09:00:00Z"
+    }
+  ],
+  "std-009": [
+    {
+      "examCode": "EXAM-JV-2026",
+      "subjectCode": "JV-01",
+      "score": 84.0,
+      "takenAt": "2026-11-12T09:00:00Z"
+    },
+    {
+      "examCode": "EXAM-SB-2026",
+      "subjectCode": "SB-01",
+      "score": 80.0,
+      "takenAt": "2026-11-16T09:00:00Z"
+    }
+  ],
+  "std-010": [
+    {
+      "examCode": "EXAM-DB-2026",
+      "subjectCode": "DB-01",
+      "score": 64.0,
+      "takenAt": "2026-11-20T09:00:00Z"
+    }
   ]
 }
-
