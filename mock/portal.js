@@ -12,6 +12,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
     .replace(/>/g, '&gt;');
   const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '').replace(/</g, '\\u003c');
   const students = lmsData.students || {};
+  const studentCount = Object.keys(students).length;
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
   
   const usersList = (usersData && usersData.length > 0)
@@ -34,6 +35,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
         password: 'Test@123'
       }));
 
+  const usersCount = usersList.length;
   const usersJson = JSON.stringify(usersList).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
@@ -131,7 +133,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
           Cổng Sinh Viên Rikkei Education & Tích Hợp Việc Làm
         </h1>
         <p class="text-sm text-slate-300 leading-relaxed">
-          Trang mô phỏng giao diện LMS thực tế. Bạn có thể chọn nhanh từ <strong class="text-white">40 học viên</strong>, hoặc sử dụng tính năng mới 
+          Trang mô phỏng giao diện LMS thực tế. Bạn có thể chọn nhanh từ <strong class="text-white">${studentCount} học viên</strong>, hoặc sử dụng tính năng mới 
           <strong class="text-rose-300">Đăng nhập bằng Email & Mật khẩu</strong> để thử nghiệm tất cả các tài khoản seed (Học viên, HR, Cán bộ tuyển dụng, Admin) và kích hoạt luồng 
           <strong>Đăng nhập SSO 1-chạm</strong> sang nền tảng <strong>Rikkei Jobs</strong>.
         </p>
@@ -147,12 +149,12 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
           <button id="tabBtnQuick" type="button" onclick="switchTab('quick')"
             class="px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 bg-white text-slate-900 shadow-xs cursor-pointer">
             <span>⚡ 1-Chạm Học Viên Mẫu</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-brand-700 font-extrabold" id="tabQuickCountBadge">40 Học viên</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-brand-700 font-extrabold" id="tabQuickCountBadge">${studentCount} Học viên</span>
           </button>
           <button id="tabBtnEmail" type="button" onclick="switchTab('email')"
             class="px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 text-slate-600 hover:text-slate-900 hover:bg-white/60 cursor-pointer">
             <span>🔑 Đăng Nhập Email & Mật Khẩu</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-extrabold" id="tabEmailCountBadge">51 Tài khoản Seed</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-extrabold" id="tabEmailCountBadge">${usersCount} Tài khoản Seed</span>
           </button>
         </div>
         <div class="text-xs text-slate-500 flex items-center gap-2">
@@ -181,7 +183,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
             <svg class="w-4 h-4 text-brand-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
             </svg>
-            <span>Hoặc chọn từ toàn bộ danh sách 40 học viên:</span>
+            <span>Hoặc chọn từ toàn bộ danh sách ${studentCount} học viên:</span>
           </label>
           <select id="studentSelectDropdown" onchange="selectStudent(this.value)"
             class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 cursor-pointer">
@@ -251,13 +253,13 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
               class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 code-font text-[11px] font-medium transition-colors cursor-pointer">
               std-004 (Phạm Thu Dung)
             </button>
-            <button type="button" onclick="fillLoginForm('candidate15@rikkeijobs.test', 'Test@123')"
+            <button type="button" onclick="fillLoginForm('candidate7@rikkeijobs.test', 'Test@123')"
               class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 code-font text-[11px] font-medium transition-colors cursor-pointer">
-              std-015 (Tạ Hoàng Phúc)
+              std-007 (Hoàng Văn Hải)
             </button>
-            <button type="button" onclick="fillLoginForm('candidate40@rikkeijobs.test', 'Test@123')"
+            <button type="button" onclick="fillLoginForm('candidate10@rikkeijobs.test', 'Test@123')"
               class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 code-font text-[11px] font-medium transition-colors cursor-pointer">
-              std-040 (Tạ Văn Long)
+              std-010 (Ngô Mai Linh)
             </button>
             <button type="button" onclick="fillLoginForm('hr1@rikkeijobs.test', 'Test@123')"
               class="px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold border border-amber-200 transition-colors cursor-pointer">
