@@ -39,6 +39,8 @@ INSERT INTO courses (id, code, name, description, level, created_at) VALUES
     ('52000001-0000-4000-8000-000000000004', 'CRS-04', 'DevOps cơ bản: Docker, CI/CD và Linux', 'Docker Compose, GitHub Actions CI/CD và quản trị Linux.', 'BEGINNER', TIMESTAMPTZ '2026-09-01 08:00:00+07')
 ON CONFLICT (code) DO NOTHING;
 
+SELECT (to_regclass('public.course_skill_map') IS NOT NULL) AS has_course_skill_map \gset
+\if :has_course_skill_map
 INSERT INTO course_skill_map (course_id, skill_id, weight) VALUES
     ('52000001-0000-4000-8000-000000000001', 'SPRING_BOOT', 0.50),
     ('52000001-0000-4000-8000-000000000001', 'JAVA_CORE', 0.30),
@@ -51,6 +53,7 @@ INSERT INTO course_skill_map (course_id, skill_id, weight) VALUES
     ('52000001-0000-4000-8000-000000000004', 'CI_CD', 0.30),
     ('52000001-0000-4000-8000-000000000004', 'LINUX_BASH', 0.20)
 ON CONFLICT (course_id, skill_id) DO NOTHING;
+\endif
 
 INSERT INTO skill_course_mappings (id, skill_id, lms_course_id, course_name, lesson_hint, level_from, level_to, created_at) VALUES
     ('53000001-0000-4000-8000-000000000001', 'JAVA_CORE', 'CRS-01', 'Lập trình Spring Boot nâng cao & Microservices', 'Module 1: OOP & Stream API thực chiến', 0, 80, NOW()),

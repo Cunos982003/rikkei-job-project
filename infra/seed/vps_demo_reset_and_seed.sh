@@ -141,14 +141,31 @@ backup_vol recruitment-uploads "$RECRUITMENT_VOL"
 echo "Backup OK: $BACKUP_DIR"
 
 echo ">>> [3/11] Trích xuất password_hash live của ducanhn2810@gmail.com..."
+HASH_RE='^(\{argon2\}\$argon2(id|i|d)?\$|\{bcrypt\}\$2[aby]\$|\$2[aby]\$)'
 docker exec "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -d auth_db -At \
   -c "SELECT password_hash FROM users WHERE lower(email) = 'ducanhn2810@gmail.com' LIMIT 1;" > "$HASH_FILE"
 DUCANH_HASH="$(tr -d '\r\n' < "$HASH_FILE")"
 if [ -z "$DUCANH_HASH" ]; then
-  echo "ERROR: Không tìm thấy tài khoản ducanhn2810@gmail.com trong auth_db.users trên VPS!" >&2
+  echo "WARN: Không thấy ducanhn2810@gmail.com trong auth_db sống (có thể do lần chạy trước dừng giữa chừng). Tìm trong backup ${BACKUP_ROOT}/pre_demo_reset_*/auth_db.dump..."
+  for dump in $(ls -1dt "${BACKUP_ROOT}"/pre_demo_reset_*/auth_db.dump 2>/dev/null || true); do
+    CANDIDATE_HASH="$(
+      docker exec -i "$POSTGRES_CONTAINER" pg_restore --data-only --table=users -f - < "$dump" 2>/dev/null \
+        | grep -i 'ducanhn2810@gmail\.com' \
+        | grep -Eo '(\{argon2\}\$argon2(id|i|d)?\$[^[:space:]]+|\{bcrypt\}\$2[aby]\$[^[:space:]]+|\$2[aby]\$[^[:space:]]+)' \
+        | head -n1 || true
+    )"
+    if [ -n "$CANDIDATE_HASH" ] && [[ "$CANDIDATE_HASH" =~ $HASH_RE ]]; then
+      DUCANH_HASH="$CANDIDATE_HASH"
+      printf '%s' "$DUCANH_HASH" > "$HASH_FILE"
+      echo "Đã khôi phục password_hash hợp lệ từ backup: $dump"
+      break
+    fi
+  done
+fi
+if [ -z "$DUCANH_HASH" ]; then
+  echo "ERROR: Không tìm thấy tài khoản ducanhn2810@gmail.com trong auth_db sống lẫn backup ${BACKUP_ROOT}/pre_demo_reset_*/auth_db.dump!" >&2
   exit 1
 fi
-HASH_RE='^(\{argon2\}\$argon2(id|i|d)?\$|\{bcrypt\}\$2[aby]\$|\$2[aby]\$)'
 if [[ ! "$DUCANH_HASH" =~ $HASH_RE ]]; then
   echo "ERROR: password_hash của ducanhn2810@gmail.com không thuộc định dạng argon2/bcrypt hợp lệ (len=${#DUCANH_HASH})!" >&2
   exit 1
