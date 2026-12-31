@@ -326,7 +326,7 @@ INSERT INTO internal_internship_proposal_messages (id, proposal_id, sender_id, s
     ('a1b2c3d6-0000-4000-8000-000000000007', 'a1b2c3d4-0000-4000-8000-000000000004', '43bfec68-1546-4b8d-a501-c18fe69a01e5', 'HR', 'HR Account Four', 'Cảm ơn Mentor, quý này đơn vị tạm ngưng tuyển thực tập SecOps.', TIMESTAMPTZ '2026-12-14 16:00:00+07')
 ON CONFLICT (id) DO NOTHING;
 
--- 5 job_enrolled_candidates (khớp V26 CHECK: ACTIVE/COMPLETED/CLOSED/REMOVED)
+-- 8 job_enrolled_candidates (khớp 1-1 internship_placements & intern_complaints; V26 CHECK: ACTIVE/COMPLETED/CLOSED/REMOVED)
 INSERT INTO job_enrolled_candidates (
     id, job_id, user_id, candidate_email, candidate_name, batch_id, status,
     enrolled_by, enrolled_at, removed_at, removal_reason, source_complaint_id
@@ -336,7 +336,9 @@ INSERT INTO job_enrolled_candidates (
     ('e2000001-0000-4000-8000-000000000003', 'd0000000-0000-4000-8000-000000000091', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'candidate3@rikkeijobs.test', 'Lê Hoàng Cường', 'IOC-2026-B1', 'COMPLETED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-09-15 08:30:00+07', NULL, NULL, NULL),
     ('e2000001-0000-4000-8000-000000000004', 'd0000000-0000-4000-8000-000000000091', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'candidate4@rikkeijobs.test', 'Phạm Thu Dung', 'IOC-2026-B1', 'COMPLETED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-09-15 08:30:00+07', NULL, NULL, NULL),
     ('e2000001-0000-4000-8000-000000000005', 'd0000000-0000-4000-8000-000000000093', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'candidate5@rikkeijobs.test', 'Vũ Đức Giang', 'IOC-2026-B1', 'COMPLETED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-09-15 08:30:00+07', NULL, NULL, NULL),
-    ('e2000001-0000-4000-8000-000000000006', 'd0000000-0000-4000-8000-000000000092', '797c5663-386b-4e96-9112-6d3e414b4449', 'candidate2@rikkeijobs.test', 'Trần Thị Bình', 'IOC-2026-B2', 'REMOVED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-12-15 09:00:00+07', TIMESTAMPTZ '2026-12-18 10:00:00+07', 'Ứng viên chuyển sang theo quy trình tuyển dụng chính thức Frontend React.', NULL)
+    ('e2000001-0000-4000-8000-000000000006', 'd0000000-0000-4000-8000-000000000092', '797c5663-386b-4e96-9112-6d3e414b4449', 'candidate2@rikkeijobs.test', 'Trần Thị Bình', 'IOC-2026-B2', 'REMOVED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-12-15 09:00:00+07', TIMESTAMPTZ '2026-12-18 10:00:00+07', 'Ứng viên chuyển sang theo quy trình tuyển dụng chính thức Frontend React.', NULL),
+    ('e2000001-0000-4000-8000-000000000007', 'd0000000-0000-4000-8000-000000000091', '797c5663-386b-4e96-9112-6d3e414b4449', 'candidate2@rikkeijobs.test', 'Trần Thị Bình', 'IOC-2026-B1', 'COMPLETED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-09-15 08:30:00+07', NULL, NULL, NULL),
+    ('e2000001-0000-4000-8000-000000000008', 'd0000000-0000-4000-8000-000000000091', '1c1cae0c-2691-4876-a05e-e1c133a1f013', 'candidate10@rikkeijobs.test', 'Ngô Mai Linh', 'IOC-2026-B1', 'REMOVED', 'febb9201-6c38-4ee4-a293-4144ef2c6142', TIMESTAMPTZ '2026-09-15 08:30:00+07', TIMESTAMPTZ '2026-11-28 16:00:00+07', 'Rút khỏi đợt IOC-2026-B1 theo quyết định xử lý khiếu nại vi phạm quy chế.', '99000003-0000-4000-8000-000000000004')
 ON CONFLICT (job_id, user_id) DO NOTHING;
 
 -- 4 job_shortlists
@@ -347,10 +349,10 @@ INSERT INTO job_shortlists (job_id, user_id, created_at) VALUES
     ('d0000000-0000-4000-8000-000000000009', 'f848319f-9e6e-4815-a697-2fe2400fd32f', TIMESTAMPTZ '2026-12-23 11:00:00+07')
 ON CONFLICT (job_id, user_id) DO NOTHING;
 
--- 3 job_invitations (status: PENDING | APPLIED | DECLINED)
+-- 3 job_invitations (status: PENDING | APPLIED | DECLINED — APPLIED khớp đúng đơn r-06 của candidate4 -> j-pub-04)
 INSERT INTO job_invitations (id, job_id, company_id, candidate_user_id, status, message, created_at, updated_at) VALUES
     ('e3000001-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'PENDING', 'Rikkeisoft mời bạn xem xét vị trí Java Backend Fresher sau khi hoàn thành bổ sung kỹ năng.', TIMESTAMPTZ '2026-12-27 09:00:00+07', NOW()),
-    ('e3000001-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000004', '22222222-2222-4222-8222-222222222222', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'APPLIED', 'Hồ sơ của bạn phù hợp với vị trí DevOps Junior tại Rikkei Digital Solutions.', TIMESTAMPTZ '2026-12-22 10:00:00+07', TIMESTAMPTZ '2026-12-23 08:30:00+07'),
+    ('e3000001-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000004', '22222222-2222-4222-8222-222222222222', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'APPLIED', 'Rikkei Digital Solutions mời bạn ứng tuyển vị trí DevOps Junior song song lộ trình học Docker.', TIMESTAMPTZ '2026-12-26 10:00:00+07', TIMESTAMPTZ '2026-12-29 15:00:00+07'),
     ('e3000001-0000-4000-8000-000000000003', 'd0000000-0000-4000-8000-000000000005', '33333333-3333-4333-8333-333333333333', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'DECLINED', 'FPT Software mời bạn phỏng vấn vị trí QA Automation.', TIMESTAMPTZ '2026-12-19 14:00:00+07', TIMESTAMPTZ '2026-12-20 09:00:00+07')
 ON CONFLICT (id) DO NOTHING;
 

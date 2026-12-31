@@ -31,9 +31,11 @@ INSERT INTO match_scores (job_id, user_id, score, below_minimum, detail, stale, 
     -- j-pub-06 Data Engineer
     ('d0000000-0000-4000-8000-000000000006', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 70.0, TRUE, 'Đạt SQL (82/75), thiếu Python.', FALSE, NOW()),
     ('d0000000-0000-4000-8000-000000000006', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 73.0, TRUE, 'Đạt SQL (86/75), thiếu Python.', FALSE, NOW()),
+    ('d0000000-0000-4000-8000-000000000006', '7d26abe3-98c9-4af8-a904-e57f81783d54', 52.0, TRUE, 'Có nền tảng SQL (65/75), thiếu bằng chứng Python ETL.', FALSE, NOW()),
     -- j-pub-07 Mobile React Native
     ('d0000000-0000-4000-8000-000000000007', '797c5663-386b-4e96-9112-6d3e414b4449', 77.0, TRUE, 'Mạnh React & TypeScript, thiếu React Native.', FALSE, NOW()),
     ('d0000000-0000-4000-8000-000000000007', '6257a31f-e618-4ec1-ad25-67574b41a04e', 79.0, TRUE, 'Mạnh React & TypeScript, thiếu React Native.', FALSE, NOW()),
+    ('d0000000-0000-4000-8000-000000000007', '7d26abe3-98c9-4af8-a904-e57f81783d54', 35.0, TRUE, 'Nền tảng QA Automation, chưa có bằng chứng React Native & TypeScript.', FALSE, NOW()),
     -- j-pub-08 Java Mid
     ('d0000000-0000-4000-8000-000000000008', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 88.5, TRUE, 'Vượt chuẩn Java Core (92), Spring Boot (89), SQL (86).', FALSE, NOW()),
     ('d0000000-0000-4000-8000-000000000008', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 84.0, TRUE, 'Đạt Java Core, Spring Boot, SQL; cần bổ sung Microservices.', FALSE, NOW()),
