@@ -4,6 +4,9 @@ on:
   workflow_call:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: '22'
 
@@ -16,8 +19,42 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect frontend changes
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "frontend_changed=true" >> "$GITHUB_OUTPUT"
+            echo "Running full Frontend CI (manual dispatch or shallow history)."
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.event.pull_request.base.sha }}" ] && git cat-file -e "${{ github.event.pull_request.base.sha }}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")"
+          else
+            BEFORE_SHA="${{ github.event.before }}"
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+              changed="$(git diff --name-only "$BEFORE_SHA" "${{ github.sha }}")"
+            else
+              changed="$(git diff --name-only HEAD~1 HEAD)"
+            fi
+          fi
+
+          if echo "$changed" | grep -qE '^(frontend/|\.github/workflows/(frontend-ci|ci)\.yml)'; then
+            echo "frontend_changed=true" >> "$GITHUB_OUTPUT"
+            echo "Frontend changes detected — running lint, typecheck, tests, and build."
+          else
+            echo "frontend_changed=false" >> "$GITHUB_OUTPUT"
+            echo "No frontend changes detected — skipping Frontend CI steps."
+          fi
 
       - name: Setup Node.js ${{ env.NODE_VERSION }}
+        if: steps.changes.outputs.frontend_changed == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -25,32 +62,37 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
+        if: steps.changes.outputs.frontend_changed == 'true'
         run: |
           cd frontend
           npm ci
 
       - name: Run linting
+        if: steps.changes.outputs.frontend_changed == 'true'
         run: |
           cd frontend
           npm run lint
 
       - name: Run type check
+        if: steps.changes.outputs.frontend_changed == 'true'
         run: |
           cd frontend
           npx tsc -b --noEmit
 
       - name: Run unit tests
+        if: steps.changes.outputs.frontend_changed == 'true'
         run: |
           cd frontend
           npm test
 
       - name: Build production bundle
+        if: steps.changes.outputs.frontend_changed == 'true'
         run: |
           cd frontend
           npm run build
 
       - name: Upload build output
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && github.event_name == 'workflow_dispatch' && steps.changes.outputs.frontend_changed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: frontend-dist

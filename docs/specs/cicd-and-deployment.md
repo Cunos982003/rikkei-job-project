@@ -10,7 +10,7 @@ Tài liệu này mô tả pipeline **GitHub Actions CI/CD**, quy trình triển 
 |---|---|---|
 | `ci.yml` | `push` / `pull_request` (`dev`, `main`) | Orchestrator chính: `validate-yaml` → `backend` + `frontend` → `docker` → `deploy` → `summary` |
 | `backend-ci.yml` | Gọi bởi `ci.yml` hoặc `workflow_dispatch` | Chạy Gradle build & unit/context test cho từng backend service (path filter theo thay đổi) |
-| `frontend-ci.yml` | Gọi bởi `ci.yml` hoặc `workflow_dispatch` | `npm ci`, kiểm tra kiểu (`tsc -b tsconfig.json --noEmit`), lint (`oxlint`), Vitest & `vite build` |
+| `frontend-ci.yml` | Gọi bởi `ci.yml` hoặc `workflow_dispatch` | `npm ci`, kiểm tra kiểu (`tsc -b tsconfig.json --noEmit`), lint (`oxlint`), Vitest & `vite build` (path filter theo thay đổi `frontend/` & workflow CI) |
 | `docker-build.yml` | Gọi bởi `ci.yml` sau khi test xanh | Phát hiện service thay đổi (`detect-changes`), build & push Docker image lên `ghcr.io/cunos982003/rikkei-job-project-<service>:<git-sha>` và `:latest` |
 | `deploy.yml` | Gọi bởi `ci.yml` khi merge vào nhánh triển khai / chạy tay | SSH lên VPS, validate compose, pull image mới và chạy `docker compose up -d` |
 | `integration-test.yml` | `workflow_dispatch` | Chạy bộ kiểm thử tích hợp đa service |
