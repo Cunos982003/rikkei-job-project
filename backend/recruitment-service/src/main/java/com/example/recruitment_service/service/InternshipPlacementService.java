@@ -458,8 +458,12 @@ public class InternshipPlacementService {
                     case "COMPLETED" -> candLabel + " đã được xác nhận hoàn thành đợt thực tập " + batchId + ".";
                     default -> "Cán bộ vận hành đã hủy ghép " + candLabel + " khỏi đợt thực tập " + batchId + ".";
                 };
-                for (UUID hrId : authHrClient.findActiveHrUserIdsByCompany(snapshot.companyId())) {
-                    if (hrId == null) continue;
+                List<UUID> hrIds = authHrClient.findActiveHrUserIdsByCompany(snapshot.companyId()).stream()
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                if (hrIds.size() == 1) {
+                    UUID hrId = hrIds.get(0);
                     notificationClient.sendNotification(
                             hrId,
                             "HR",
@@ -469,6 +473,18 @@ public class InternshipPlacementService {
                             "/hr/interns",
                             meta,
                             "placement-" + eventType.toLowerCase(Locale.ROOT) + "-hr:" + snapshot.placementId() + ":" + hrId);
+                } else if (!hrIds.isEmpty()) {
+                    notificationClient.sendNotificationsBatch(hrIds.stream()
+                            .map(hrId -> new NotificationClient.BatchNotificationItem(
+                                    hrId,
+                                    "HR",
+                                    "INTERNSHIP_PLACEMENT",
+                                    hrTitle,
+                                    hrBody,
+                                    "/hr/interns",
+                                    meta,
+                                    "placement-" + eventType.toLowerCase(Locale.ROOT) + "-hr:" + snapshot.placementId() + ":" + hrId))
+                            .toList());
                 }
             }
             if (snapshot.mentorId() != null && ("CANCELLED".equals(eventType) || "COMPLETED".equals(eventType))) {

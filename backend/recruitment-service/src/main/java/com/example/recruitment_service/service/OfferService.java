@@ -795,17 +795,35 @@ public class OfferService {
                 "status", status);
         List<AuthHrClient.HrAccount> hrAccounts = authHrClient.findActiveHrAccountsByCompany(snapshot.companyId());
         if (hrAccounts != null && !hrAccounts.isEmpty()) {
-            for (AuthHrClient.HrAccount hr : hrAccounts) {
-                if (hr == null || hr.id() == null) continue;
+            List<UUID> hrIds = hrAccounts.stream()
+                    .filter(hr -> hr != null && hr.id() != null)
+                    .map(AuthHrClient.HrAccount::id)
+                    .distinct()
+                    .toList();
+            if (hrIds.size() == 1) {
+                UUID hrId = hrIds.get(0);
                 notificationClient.sendNotification(
-                        hr.id(),
+                        hrId,
                         "HR",
                         "OFFER_STATUS_CHANGED",
                         title,
                         body,
                         "/hr/applications/" + snapshot.recruitmentId(),
                         metadata,
-                        "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hr.id());
+                        "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hrId);
+            } else if (!hrIds.isEmpty()) {
+                List<NotificationClient.BatchNotificationItem> batch = hrIds.stream()
+                        .map(hrId -> new NotificationClient.BatchNotificationItem(
+                                hrId,
+                                "HR",
+                                "OFFER_STATUS_CHANGED",
+                                title,
+                                body,
+                                "/hr/applications/" + snapshot.recruitmentId(),
+                                metadata,
+                                "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hrId))
+                        .toList();
+                notificationClient.sendNotificationsBatch(batch);
             }
             if (emailNotifier != null) {
                 List<String> hrEmails = hrAccounts.stream()
@@ -816,7 +834,9 @@ public class OfferService {
                 emailNotifier.sendHrOfferStatusEmail(hrEmails, title, body, snapshot.offerId());
             }
         } else {
-            for (UUID hrUserId : authHrClient.findActiveHrUserIdsByCompany(snapshot.companyId())) {
+            List<UUID> fallbackHrIds = authHrClient.findActiveHrUserIdsByCompany(snapshot.companyId());
+            if (fallbackHrIds.size() == 1) {
+                UUID hrUserId = fallbackHrIds.get(0);
                 notificationClient.sendNotification(
                         hrUserId,
                         "HR",
@@ -826,6 +846,19 @@ public class OfferService {
                         "/hr/applications/" + snapshot.recruitmentId(),
                         metadata,
                         "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hrUserId);
+            } else if (!fallbackHrIds.isEmpty()) {
+                List<NotificationClient.BatchNotificationItem> batch = fallbackHrIds.stream()
+                        .map(hrUserId -> new NotificationClient.BatchNotificationItem(
+                                hrUserId,
+                                "HR",
+                                "OFFER_STATUS_CHANGED",
+                                title,
+                                body,
+                                "/hr/applications/" + snapshot.recruitmentId(),
+                                metadata,
+                                "offer-status-hr:" + snapshot.offerId() + ":" + status + ":" + hrUserId))
+                        .toList();
+                notificationClient.sendNotificationsBatch(batch);
             }
         }
     }

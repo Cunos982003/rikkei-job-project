@@ -64,43 +64,95 @@ public class RestUserClient implements UserClient {
     @Override
     public Map<UUID, String> getUserNamesByIds(Iterable<UUID> userIds) {
         List<UUID> ids = new ArrayList<>();
-        userIds.forEach(ids::add);
+        Set<UUID> seen = new LinkedHashSet<>();
+        userIds.forEach(id -> {
+            if (id != null && seen.add(id)) {
+                ids.add(id);
+            }
+        });
         if (ids.isEmpty()) {
             return Collections.emptyMap();
         }
 
         Map<UUID, String> profileNames = fetchCandidateNamesFromProfile(ids);
         Map<UUID, String> result = new HashMap<>();
+        List<UUID> missingIds = new ArrayList<>();
 
         for (UUID userId : ids) {
             String profileName = profileNames.get(userId);
             if (profileName != null && !profileName.isBlank()) {
                 result.put(userId, profileName);
-                continue;
+            } else {
+                missingIds.add(userId);
             }
-            try {
-                UserDto user = resilience.execute(
-                        "auth-service",
-                        () -> fetchUser(userId),
-                        () -> new ApiException(
-                                HttpStatus.SERVICE_UNAVAILABLE,
-                                "Dịch vụ xác thực tạm thời gián đoạn",
-                                "SERVICE_UNAVAILABLE"));
+        }
+
+        if (!missingIds.isEmpty()) {
+            Map<UUID, UserDto> batchUsers = fetchUsersBatchFromAuth(missingIds);
+            for (UUID userId : missingIds) {
+                UserDto user = batchUsers.get(userId);
                 if (user != null && user.fullName() != null && !user.fullName().isBlank()) {
                     result.put(userId, user.fullName());
-                } else if (user != null && user.email() != null) {
+                } else if (user != null && user.email() != null && !user.email().isBlank()) {
                     result.put(userId, user.email());
                 } else {
                     result.put(userId, "Không có tên");
                 }
-            } catch (Exception ex) {
-                log.warn("Failed to fetch user {}: {}", userId, ex.getMessage());
-                result.put(userId, "Không có tên");
             }
         }
 
         return result;
     }
+
+    private Map<UUID, UserDto> fetchUsersBatchFromAuth(List<UUID> missingIds) {
+        Map<UUID, UserDto> resolved = new HashMap<>();
+        int chunkSize = 200;
+        for (int start = 0; start < missingIds.size(); start += chunkSize) {
+            List<UUID> chunk = missingIds.subList(start, Math.min(start + chunkSize, missingIds.size()));
+            try {
+                UsersBatchResponse response = resilience.execute(
+                        "auth-service",
+                        () -> restClient.post()
+                                .uri("/api/v1/auth/internal/users/batch")
+                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                .body(chunk)
+                                .retrieve()
+                                .body(UsersBatchResponse.class),
+                        () -> new ApiException(
+                                HttpStatus.SERVICE_UNAVAILABLE,
+                                "Dịch vụ xác thực tạm thời gián đoạn",
+                                "SERVICE_UNAVAILABLE"));
+                if (response != null && response.data() != null) {
+                    for (UserDto user : response.data()) {
+                        if (user != null && user.id() != null) {
+                            resolved.put(user.id(), user);
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Batch user lookup failed for {} ids ({}), falling back to single lookup",
+                        chunk.size(), ex.getMessage());
+                for (UUID userId : chunk) {
+                    try {
+                        UserDto user = fetchUser(userId);
+                        if (user != null) {
+                            resolved.put(userId, user);
+                        }
+                    } catch (Exception singleEx) {
+                        log.warn("Failed to fetch user {}: {}", userId, singleEx.getMessage());
+                    }
+                }
+            }
+        }
+        return resolved;
+    }
+
+    private record UsersBatchResponse(
+            boolean success,
+            int statusCode,
+            String message,
+            List<UserDto> data,
+            String timestamp) {}
 
     private Map<UUID, String> fetchCandidateNamesFromProfile(List<UUID> ids) {
         try {

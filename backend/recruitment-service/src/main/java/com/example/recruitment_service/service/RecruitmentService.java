@@ -443,10 +443,38 @@ public class RecruitmentService {
         });
     }
 
+    public List<InterviewRoundSummary> listRoundsForReview(
+            UUID recruitmentId,
+            UserPrincipal actor) {
+        Recruitment recruitment = runInTx(true, () -> recruitmentRepository.findById(recruitmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found")));
+        if ("HR".equals(actor.role())) {
+            if (actor.companyId() == null) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can view this recruitment");
+            }
+            verifyHrOwnsRecruitmentAndGetJob(recruitment, actor);
+        } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
+        }
+        return runInTx(true, () -> {
+            List<InterviewRound> roundEntities = interviewRoundRepository
+                    .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
+            return mapRoundSummaries(roundEntities);
+        });
+    }
+
     public Page<RecruitmentStaffSummary> listForHr(
             UserPrincipal actor,
             UUID jobId,
             RecruitmentStatus status,
+            int page) {
+        return listForHrByStatuses(actor, jobId, status != null ? List.of(status) : null, page);
+    }
+
+    public Page<RecruitmentStaffSummary> listForHrByStatuses(
+            UserPrincipal actor,
+            UUID jobId,
+            java.util.Collection<RecruitmentStatus> statuses,
             int page) {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can list applications");
@@ -459,8 +487,18 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.FORBIDDEN, JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
         }
         PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
-        Page<Recruitment> rawPage = runInTx(
-                () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable));
+        Page<Recruitment> rawPage;
+        if (statuses == null || statuses.isEmpty()) {
+            rawPage = runInTx(true,
+                    () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, null, pageable));
+        } else if (statuses.size() == 1) {
+            RecruitmentStatus single = statuses.iterator().next();
+            rawPage = runInTx(true,
+                    () -> recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, single, pageable));
+        } else {
+            rawPage = runInTx(true,
+                    () -> recruitmentRepository.findForHrByStatuses(actor.companyId(), jobId, excludedJobIds, statuses, pageable));
+        }
         return mapAndEnrichSummaryPage(rawPage);
     }
 

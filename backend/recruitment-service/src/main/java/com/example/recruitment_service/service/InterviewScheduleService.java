@@ -53,9 +53,12 @@ import com.example.recruitment_service.dto.CompanyInterviewInvitationResponse;
 import com.example.recruitment_service.dto.CompanyInterviewResponse;
 import com.example.recruitment_service.dto.InterviewConfirmationResponse;
 import com.example.recruitment_service.dto.InterviewRoomAccessResponse;
+import com.example.recruitment_service.dto.InterviewRoundSummary;
 import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
 import com.example.recruitment_service.dto.InterviewSlotResponse;
+import com.example.recruitment_service.dto.QuickScheduleRequest;
+import com.example.recruitment_service.dto.QuickScheduleResponse;
 import com.example.recruitment_service.dto.RescheduleResponse;
 import com.example.recruitment_service.entity.InterviewRound;
 import com.example.recruitment_service.entity.InterviewSchedule;
@@ -344,6 +347,211 @@ public class InterviewScheduleService {
         this.confirmationEmailService = confirmationEmailService;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
+    }
+
+    public QuickScheduleResponse quickSchedule(
+            QuickScheduleRequest request,
+            UserPrincipal actor,
+            String authorization,
+            String userId,
+            String userRole) {
+        if (actor == null || !"HR".equals(actor.role()) || actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can schedule interviews");
+        }
+        if (request == null || request.applicationId() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "applicationId là bắt buộc", "INVALID_REQUEST");
+        }
+        if (request.roundId() == null && !StringUtils.hasText(request.roundName())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng nhập tên vòng phỏng vấn", "ROUND_NAME_REQUIRED");
+        }
+        validateSlotInputs(request.slots());
+        Instant now = Instant.now(clock);
+        validateResponseDeadline(request.responseDeadline(), now);
+
+        Recruitment precheck = runInTx(true, () -> {
+            if (recruitmentRepository == null) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
+            }
+            Recruitment rec = recruitmentRepository.findById(request.applicationId())
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+            rec.getCompany_id();
+            rec.getJob_id();
+            return rec;
+        });
+        JobServiceClient.JobDetails job = verifyHrOwnsRecruitment(precheck, actor, authorization, userId, userRole);
+        JobServiceClient.ensureJobNotClosed(job);
+
+        record QuickScheduleOutcome(
+                QuickScheduleResponse response,
+                SlotsProposedSnapshot notificationSnapshot,
+                boolean createdNewRound,
+                String interviewerEmail,
+                String roundLabel,
+                String candidateEmail,
+                UUID roundId) {}
+
+        QuickScheduleOutcome outcome = runInTx(false, () -> {
+            Recruitment recruitment = recruitmentRepository.findByIdForUpdate(request.applicationId())
+                    .or(() -> recruitmentRepository.findById(request.applicationId()))
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
+
+            if (!StringUtils.hasText(recruitment.getCandidate_email())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before scheduling");
+            }
+
+            RecruitmentStatus currentStatus = recruitment.getStatus();
+            if (currentStatus == RecruitmentStatus.SUBMITTED) {
+                advanceQuickScheduleStatus(
+                        recruitment,
+                        actor.id(),
+                        RecruitmentStatus.SCREENING,
+                        "Chuyển sang sàng lọc trước khi đặt lịch phỏng vấn");
+                advanceQuickScheduleStatus(
+                        recruitment,
+                        actor.id(),
+                        RecruitmentStatus.INTERVIEW,
+                        "Chuyển sang phỏng vấn để gửi khung giờ cho ứng viên");
+            } else if (currentStatus == RecruitmentStatus.SCREENING) {
+                advanceQuickScheduleStatus(
+                        recruitment,
+                        actor.id(),
+                        RecruitmentStatus.INTERVIEW,
+                        "Chuyển sang phỏng vấn để gửi khung giờ cho ứng viên");
+            } else if (currentStatus != RecruitmentStatus.INTERVIEW) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Chỉ có thể đặt lịch phỏng vấn cho đơn ở trạng thái SUBMITTED, SCREENING hoặc INTERVIEW",
+                        "INVALID_STATUS");
+            }
+
+            InterviewRound round;
+            boolean createdNewRound = false;
+            if (request.roundId() != null) {
+                round = roundRepository.findByIdForUpdate(request.roundId())
+                        .or(() -> roundRepository.findById(request.roundId()))
+                        .filter(r -> r.getRecruitment() != null
+                                && request.applicationId().equals(r.getRecruitment().getId()))
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+                if (scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                        round.getId(), InterviewScheduleStatus.SCHEDULED).isPresent()) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "This round already has a scheduled interview. Use reschedule to propose new slots.",
+                            "ROUND_ALREADY_SCHEDULED");
+                }
+                ensureNoOverlapWithExistingOpenSlots(round.getId(), request.slots());
+            } else {
+                List<InterviewRound> existingRounds =
+                        roundRepository.findByRecruitment_IdOrderByRoundNoAsc(request.applicationId());
+                int nextRoundNo = existingRounds.stream()
+                        .map(InterviewRound::getRoundNo)
+                        .filter(Objects::nonNull)
+                        .mapToInt(Integer::intValue)
+                        .max()
+                        .orElse(0) + 1;
+                InterviewRound newRound = new InterviewRound();
+                newRound.setRecruitment(recruitment);
+                newRound.setRoundNo(nextRoundNo);
+                newRound.setResult(InterviewRoundResult.PENDING);
+                newRound.setName(request.roundName().trim());
+                newRound.setInterviewerEmail(StringUtils.hasText(request.interviewerEmail())
+                        ? request.interviewerEmail().trim() : null);
+                round = roundRepository.save(newRound);
+                createdNewRound = true;
+                if (interviewMetricsService != null) {
+                    interviewMetricsService.recordRoundCreated();
+                }
+            }
+
+            ensureNoScheduleConflictsForSlots(round, request.slots());
+
+            boolean hadPreviousExpiryWithoutPending = !round.isPendingInvitation()
+                    && recruitment.getInterviewExpiredCount() > 0;
+            if (!round.isPendingInvitation() || request.responseDeadline() != null) {
+                round.setSlotsResponseDeadline(request.responseDeadline());
+            }
+            round.setPendingInvitation(true);
+            round.setInvitedByUserId(actor.id());
+            round = roundRepository.save(round);
+
+            List<InterviewSlot> savedSlots = saveOpenSlots(round, request.slots());
+            List<InterviewSlotResponse> slotResponses = savedSlots.stream()
+                    .map(InterviewSlotResponse::from)
+                    .toList();
+            InterviewRoundSummary roundSummary = InterviewRoundSummary.from(round, slotResponses, null);
+
+            SlotsProposedSnapshot snapshot = new SlotsProposedSnapshot(
+                    round.getId(),
+                    round.getRoundNo() != null ? round.getRoundNo() : 0,
+                    round.getName(),
+                    round.getSlotsResponseDeadline(),
+                    recruitment.getId(),
+                    recruitment.getUser_id(),
+                    recruitment.getCandidate_email(),
+                    savedSlots.size(),
+                    hadPreviousExpiryWithoutPending,
+                    false);
+            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+            return new QuickScheduleOutcome(
+                    new QuickScheduleResponse(
+                            recruitment.getId(),
+                            recruitment.getStatus(),
+                            roundSummary,
+                            slotResponses),
+                    snapshot,
+                    createdNewRound,
+                    StringUtils.hasText(round.getInterviewerEmail()) ? round.getInterviewerEmail().trim() : null,
+                    roundLabel,
+                    recruitment.getCandidate_email(),
+                    round.getId());
+        });
+
+        runAsync(() -> {
+            notifyCandidateSlotsProposed(outcome.notificationSnapshot());
+            if (outcome.createdNewRound()
+                    && emailNotifier != null
+                    && StringUtils.hasText(outcome.interviewerEmail())) {
+                emailNotifier.sendInterviewerEmail(
+                        outcome.interviewerEmail(),
+                        "Bạn được phân công phỏng vấn: " + outcome.roundLabel(),
+                        "Nhà tuyển dụng vừa phân công bạn làm người phỏng vấn cho " + outcome.roundLabel()
+                                + (StringUtils.hasText(outcome.candidateEmail())
+                                        ? " (Ứng viên: " + outcome.candidateEmail() + ")" : "")
+                                + ".\nVui lòng theo dõi lịch phỏng vấn trên Rikkei Jobs.",
+                        outcome.roundId());
+            }
+        });
+        return outcome.response();
+    }
+
+    private void advanceQuickScheduleStatus(
+            Recruitment recruitment,
+            UUID actorId,
+            RecruitmentStatus nextStatus,
+            String note) {
+        RecruitmentStatus previousStatus = recruitment.getStatus();
+        recruitment.setStatus(nextStatus);
+        recruitmentRepository.save(recruitment);
+        if (historyRepository != null) {
+            RecruitmentStatusHistory history = new RecruitmentStatusHistory();
+            history.setRecruitment_id(recruitment.getId());
+            history.setFrom_status(previousStatus);
+            history.setTo_status(nextStatus);
+            history.setActor_id(actorId);
+            history.setNote(note);
+            historyRepository.save(history);
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
+                    recruitment.getId(),
+                    recruitment.getCompany_id(),
+                    recruitment.getUser_id(),
+                    recruitment.getCandidate_email(),
+                    previousStatus,
+                    nextStatus,
+                    true,
+                    true));
+        }
     }
 
     public List<InterviewSlotResponse> proposeSlots(
@@ -1460,8 +1668,70 @@ public class InterviewScheduleService {
     }
 
     private void ensureNoScheduleConflictsForSlots(InterviewRound round, List<InterviewSlotInput> inputs) {
-        for (InterviewSlotInput input : inputs) {
-            ensureNoScheduleConflict(round, input.startAt(), input.endAt());
+        if (inputs == null || inputs.isEmpty()) {
+            return;
+        }
+        if (inputs.size() == 1) {
+            InterviewSlotInput single = inputs.get(0);
+            ensureNoScheduleConflict(round, single.startAt(), single.endAt());
+            return;
+        }
+
+        Instant minStart = inputs.stream()
+                .map(InterviewSlotInput::startAt)
+                .min(Instant::compareTo)
+                .orElseThrow();
+        Instant maxEnd = inputs.stream()
+                .map(InterviewSlotInput::endAt)
+                .max(Instant::compareTo)
+                .orElseThrow();
+
+        Recruitment recruitment = round.getRecruitment();
+        List<InterviewSchedule> candidateConflicts = scheduleRepository.findConflictingCandidateSchedules(
+                recruitment.getUser_id(), round.getId(), minStart, maxEnd);
+        if (!candidateConflicts.isEmpty()) {
+            for (InterviewSlotInput input : inputs) {
+                for (InterviewSchedule conflict : candidateConflicts) {
+                    if (conflict.getSlot() != null
+                            && conflict.getSlot().getStartAt().isBefore(input.endAt())
+                            && conflict.getSlot().getEndAt().isAfter(input.startAt())) {
+                        throw new ApiException(
+                                HttpStatus.CONFLICT,
+                                "Khung giờ bị trùng với lịch phỏng vấn khác của ứng viên ("
+                                        + conflict.getRound().getName() + ": "
+                                        + formatConflictWindow(conflict.getSlot().getStartAt(), conflict.getSlot().getEndAt()) + ")",
+                                "CANDIDATE_SCHEDULE_CONFLICT");
+                    }
+                }
+            }
+        }
+
+        if (StringUtils.hasText(round.getInterviewerEmail())) {
+            List<InterviewSchedule> interviewerConflicts = scheduleRepository.findConflictingInterviewerSchedules(
+                    round.getInterviewerEmail().trim(), round.getId(), minStart, maxEnd);
+            if (!interviewerConflicts.isEmpty()) {
+                for (InterviewSlotInput input : inputs) {
+                    for (InterviewSchedule conflict : interviewerConflicts) {
+                        if (conflict.getSlot() == null
+                                || !conflict.getSlot().getStartAt().isBefore(input.endAt())
+                                || !conflict.getSlot().getEndAt().isAfter(input.startAt())) {
+                            continue;
+                        }
+                        UUID conflictCompanyId = conflict.getRound() != null && conflict.getRound().getRecruitment() != null
+                                ? conflict.getRound().getRecruitment().getCompany_id()
+                                : null;
+                        if (conflictCompanyId == null || !Objects.equals(conflictCompanyId, recruitment.getCompany_id())) {
+                            throw new ApiException(
+                                    HttpStatus.CONFLICT,
+                                    "Người phỏng vấn (" + round.getInterviewerEmail().trim()
+                                            + ") đã có lịch phỏng vấn trùng khung giờ ở công ty khác ("
+                                            + conflict.getRound().getName() + ": "
+                                            + formatConflictWindow(conflict.getSlot().getStartAt(), conflict.getSlot().getEndAt()) + ")",
+                                    "INTERVIEWER_SCHEDULE_CONFLICT");
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1845,7 +2115,8 @@ public class InterviewScheduleService {
                 "scheduleId", snapshot.scheduleId().toString(),
                 "roundId", snapshot.roundId().toString(),
                 "recruitmentId", snapshot.recruitmentId().toString());
-        for (UUID hrUserId : hrUserIds) {
+        if (hrUserIds.size() == 1) {
+            UUID hrUserId = hrUserIds.get(0);
             notificationClient.sendNotification(
                     hrUserId,
                     "HR",
@@ -1855,6 +2126,19 @@ public class InterviewScheduleService {
                     "/hr/interviews",
                     metadata,
                     keyPrefix + hrUserId);
+        } else {
+            List<NotificationClient.BatchNotificationItem> batch = hrUserIds.stream()
+                    .map(hrUserId -> new NotificationClient.BatchNotificationItem(
+                            hrUserId,
+                            "HR",
+                            "INTERVIEW_SCHEDULED",
+                            title,
+                            body,
+                            "/hr/interviews",
+                            metadata,
+                            keyPrefix + hrUserId))
+                    .toList();
+            notificationClient.sendNotificationsBatch(batch);
         }
     }
 
@@ -2183,15 +2467,28 @@ public class InterviewScheduleService {
                 "roundId", snapshot.roundId().toString(),
                 "recruitmentId", snapshot.recruitmentId().toString());
 
-        for (UUID hrUserId : hrUserIds) {
+        if (hrUserIds.size() == 1) {
             notificationClient.sendNotification(
-                    hrUserId,
+                    hrUserIds.get(0),
                     "HR",
                     "INTERVIEW_SCHEDULED",
                     "Ứng viên đã xác nhận lịch phỏng vấn",
                     body,
                     "/hr/interviews",
                     metadata);
+        } else {
+            List<NotificationClient.BatchNotificationItem> batch = hrUserIds.stream()
+                    .map(hrUserId -> new NotificationClient.BatchNotificationItem(
+                            hrUserId,
+                            "HR",
+                            "INTERVIEW_SCHEDULED",
+                            "Ứng viên đã xác nhận lịch phỏng vấn",
+                            body,
+                            "/hr/interviews",
+                            metadata,
+                            null))
+                    .toList();
+            notificationClient.sendNotificationsBatch(batch);
         }
     }
 
@@ -2220,7 +2517,8 @@ public class InterviewScheduleService {
                         "kind", kind,
                         "recruitmentId", recruitment.getId().toString(),
                         "roundId", round.getId().toString());
-        for (UUID hrUserId : hrUserIds) {
+        if (hrUserIds.size() == 1) {
+            UUID hrUserId = hrUserIds.get(0);
             notificationClient.sendNotification(
                     hrUserId,
                     "HR",
@@ -2230,6 +2528,19 @@ public class InterviewScheduleService {
                     "/hr/applications/" + recruitment.getId(),
                     metadata,
                     idempotencyPrefix + ":" + hrUserId);
+        } else {
+            List<NotificationClient.BatchNotificationItem> batch = hrUserIds.stream()
+                    .map(hrUserId -> new NotificationClient.BatchNotificationItem(
+                            hrUserId,
+                            "HR",
+                            "APPLICATION_STATUS_CHANGED",
+                            title,
+                            body,
+                            "/hr/applications/" + recruitment.getId(),
+                            metadata,
+                            idempotencyPrefix + ":" + hrUserId))
+                    .toList();
+            notificationClient.sendNotificationsBatch(batch);
         }
     }
 

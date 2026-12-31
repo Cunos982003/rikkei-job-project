@@ -107,6 +107,15 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Chuyển trạng thái tuyển dụng thành công", summary));
     }
 
+    @Operation(summary = "Lấy danh sách vòng phỏng vấn của đơn ứng tuyển")
+    @GetMapping({"/recruitments/{id}/rounds", "/applications/{id}/rounds"})
+    public ResponseEntity<ApiResponse<List<InterviewRoundSummary>>> listRounds(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        List<InterviewRoundSummary> rounds = recruitmentService.listRoundsForReview(id, principal);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách vòng phỏng vấn thành công", rounds));
+    }
+
     @Operation(summary = "Tạo mới vòng phỏng vấn")
     @PostMapping({"/recruitments/{id}/rounds", "/applications/{id}/rounds"})
     public ResponseEntity<ApiResponse<InterviewRoundSummary>> createRound(

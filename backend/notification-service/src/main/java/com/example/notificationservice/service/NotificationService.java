@@ -213,6 +213,29 @@ public class NotificationService {
         return dto;
     }
 
+    public List<NotificationDto> createNotificationsBatch(List<CreateNotificationRequest> requests) {
+        if (requests == null || requests.isEmpty()) {
+            return List.of();
+        }
+        List<NotificationDto> created = new ArrayList<>(requests.size());
+        for (CreateNotificationRequest req : requests) {
+            if (req == null
+                    || req.userId() == null || req.userId().isBlank()
+                    || req.type() == null
+                    || req.title() == null || req.title().isBlank()
+                    || req.body() == null || req.body().isBlank()) {
+                continue;
+            }
+            try {
+                created.add(createNotification(req));
+            } catch (Exception ex) {
+                log.warn("Bỏ qua thông báo lỗi trong batch (userId={}, type={}): {}",
+                        req.userId(), req.type(), ex.getMessage());
+            }
+        }
+        return created;
+    }
+
     public int countSystemAnnouncementRecipients(UUID announcementId) {
         if (announcementId == null) {
             return 0;

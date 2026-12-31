@@ -77,8 +77,14 @@ public class OfferController {
             @AuthenticationPrincipal UserPrincipal hr,
             @RequestParam(required = false) UUID jobId,
             @RequestParam(required = false) RecruitmentStatus status,
+            @RequestParam(required = false) List<RecruitmentStatus> statuses,
             @RequestParam(defaultValue = "0") @Min(0) int page) {
-        Page<RecruitmentStaffSummary> result = recruitmentService.listForHr(hr, jobId, status, page);
+        Page<RecruitmentStaffSummary> result;
+        if (statuses != null && !statuses.isEmpty()) {
+            result = recruitmentService.listForHrByStatuses(hr, jobId, statuses, page);
+        } else {
+            result = recruitmentService.listForHr(hr, jobId, status, page);
+        }
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đơn ứng tuyển của doanh nghiệp thành công", PageResult.from(result)));
     }
 

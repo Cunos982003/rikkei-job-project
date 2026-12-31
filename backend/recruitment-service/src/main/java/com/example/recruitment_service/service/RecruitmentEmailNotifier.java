@@ -259,18 +259,33 @@ public class RecruitmentEmailNotifier {
                 "jobId", event.jobId().toString());
         String actionUrl = "/hr/applications/" + event.recruitmentId();
 
-        activeHrAccounts.stream()
+        List<UUID> hrIds = activeHrAccounts.stream()
                 .map(AuthHrClient.HrAccount::id)
                 .filter(java.util.Objects::nonNull)
                 .distinct()
-                .forEach(hrUserId -> notificationClient.sendNotification(
-                        hrUserId,
-                        "HR",
-                        "APPLICATION_SUBMITTED",
-                        "Có hồ sơ ứng tuyển mới",
-                        body,
-                        actionUrl,
-                        metadata));
+                .toList();
+        if (hrIds.size() == 1) {
+            notificationClient.sendNotification(
+                    hrIds.get(0),
+                    "HR",
+                    "APPLICATION_SUBMITTED",
+                    "Có hồ sơ ứng tuyển mới",
+                    body,
+                    actionUrl,
+                    metadata);
+        } else if (!hrIds.isEmpty()) {
+            notificationClient.sendNotificationsBatch(hrIds.stream()
+                    .map(hrUserId -> new NotificationClient.BatchNotificationItem(
+                            hrUserId,
+                            "HR",
+                            "APPLICATION_SUBMITTED",
+                            "Có hồ sơ ứng tuyển mới",
+                            body,
+                            actionUrl,
+                            metadata,
+                            null))
+                    .toList());
+        }
     }
 
     private void sendInAppCandidateSubmittedNotification(RecruitmentSubmittedEvent event) {
@@ -403,17 +418,32 @@ public class RecruitmentEmailNotifier {
                 "recruitmentId", event.recruitmentId().toString(),
                 "fromStatus", String.valueOf(event.fromStatus()),
                 "toStatus", RecruitmentStatus.WITHDRAWN.name());
-        authHrClient.findActiveHrUserIdsByCompany(event.companyId()).stream()
+        List<UUID> hrIds = authHrClient.findActiveHrUserIdsByCompany(event.companyId()).stream()
                 .filter(java.util.Objects::nonNull)
                 .distinct()
-                .forEach(hrUserId -> notificationClient.sendNotification(
-                        hrUserId,
-                        "HR",
-                        "APPLICATION_STATUS_CHANGED",
-                        "Ứng viên đã rút hồ sơ ứng tuyển",
-                        candidateDisplay + " đã rút hồ sơ ứng tuyển.",
-                        "/hr/applications/" + event.recruitmentId(),
-                        metadata));
+                .toList();
+        if (hrIds.size() == 1) {
+            notificationClient.sendNotification(
+                    hrIds.get(0),
+                    "HR",
+                    "APPLICATION_STATUS_CHANGED",
+                    "Ứng viên đã rút hồ sơ ứng tuyển",
+                    candidateDisplay + " đã rút hồ sơ ứng tuyển.",
+                    "/hr/applications/" + event.recruitmentId(),
+                    metadata);
+        } else if (!hrIds.isEmpty()) {
+            notificationClient.sendNotificationsBatch(hrIds.stream()
+                    .map(hrUserId -> new NotificationClient.BatchNotificationItem(
+                            hrUserId,
+                            "HR",
+                            "APPLICATION_STATUS_CHANGED",
+                            "Ứng viên đã rút hồ sơ ứng tuyển",
+                            candidateDisplay + " đã rút hồ sơ ứng tuyển.",
+                            "/hr/applications/" + event.recruitmentId(),
+                            metadata,
+                            null))
+                    .toList());
+        }
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

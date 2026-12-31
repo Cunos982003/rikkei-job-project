@@ -162,6 +162,30 @@ public class NotificationController {
                 .body(ApiResponse.created("Tạo thông báo thành công", created));
     }
 
+    @Operation(summary = "Tạo mới hàng loạt thông báo (nội bộ)")
+    @PostMapping("/internal/send-batch")
+    public ResponseEntity<ApiResponse<List<NotificationDto>>> createNotificationsBatch(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @RequestBody(required = false) List<@Valid CreateNotificationRequest> requests) {
+        if (serviceToken == null || serviceToken.isBlank()
+                || internalServiceToken == null || internalServiceToken.isBlank()
+                || !MessageDigest.isEqual(
+                        serviceToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
+        }
+        if (requests == null || requests.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(ApiResponse.created("Tạo thông báo hàng loạt thành công", List.of()));
+        }
+        if (requests.size() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tối đa 200 thông báo mỗi batch");
+        }
+        List<NotificationDto> created = notificationService.createNotificationsBatch(requests);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Tạo thông báo hàng loạt thành công", created));
+    }
+
     @Operation(summary = "Kiểm tra danh sách tài khoản đang trực tuyến (nội bộ)")
     @PostMapping("/internal/online-users")
     public ResponseEntity<ApiResponse<Set<String>>> checkOnlineUsers(

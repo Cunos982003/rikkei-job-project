@@ -109,7 +109,9 @@ public class HrJobApplicantsService {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(100, Math.max(1, size));
 
-        List<Recruitment> recruitments = recruitmentRepository.findByJobIdOrderByCreatedAtDesc(jobId);
+        List<Recruitment> recruitments = statusFilter != null
+                ? recruitmentRepository.findByJobIdAndStatusOrderByCreatedAtDesc(jobId, statusFilter)
+                : recruitmentRepository.findByJobIdOrderByCreatedAtDesc(jobId);
         if (recruitments.isEmpty()) {
             return new HrJobApplicantsPageResponse(
                     List.of(),
